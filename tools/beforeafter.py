@@ -5,8 +5,8 @@
 
 Both go through the same steps in two emulated decks: next track, two hot
 cues, a memory point alone and one on a hot cue (all set on the original screen,
-which is the same for both), then playing, stopped, another zoom, and a loop with
-AUTO CUE on. Written to work/images/NAME/: STEP-1-avant.png, STEP-2-apres.png,
+which is the same for both), then playing, stopped, another zoom, a finger on the
+overview while playing, and a loop with AUTO CUE on. Written to work/images/NAME/: STEP-1-avant.png, STEP-2-apres.png,
 and all.png with every pair. REV: what "before" is (HEAD). FOLDER: a copy of the
 ANLZ files of a real track (.DAT, .2EX), shown in place of the test track's.
 """
@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WAVE_LEN, MARKS = 0x0DA7B920, 0x0DA7B920 + 0x2EE10
 ANLZ, POSMS, WAVEPOS, MODEW = 0x0B2268A4, 0x0B5DF804, 0x0E3413D4, 0x13BCB740
 PLAY, CUE = "0x10:0x01", "0x10:0x02"
-STEPS = ("lecture", "pause", "zoom", "boucle")
+STEPS = ("lecture", "pause", "zoom", "doigt", "boucle")
 
 
 def sections(path):
@@ -155,6 +155,9 @@ def run(build, out, suffix, folder):
         time.sleep(1)
         shot("zoom")
         play(True)
+        deck.touch(round(8 + 784 * .8), 440, 300)
+        time.sleep(1)
+        shot("doigt")
         key("0x13:0x02", 3, 2200)               # TIME MODE held: AUTO CUE
         key("0x10:0x10", 2.6, 1500)             # LOOP IN held: 4 beats
         shot("boucle")

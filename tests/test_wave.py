@@ -12,7 +12,7 @@ TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
 MEMORY, DELETE, PERFORM, BACK = (748, 190), (675, 190), (654, 26), (712, 37)     # all but the third: on the original screens
 HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
-WHITE, RED = 0xFFFF, 0xF800
+WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 
 
 def analysis(stick, title):
@@ -47,10 +47,10 @@ def box(player, layout):
     return player.screen()[y0:y1, x0:x1]
 
 
-def assert_drawn(player, layout, stick, kind=7, timeout=5):
+def assert_drawn(player, layout, stick, kind=7, timeout=5, needle=None):
     """the waveform, the overview and the line's ends are what they have to be, soon"""
     def wrong():
-        shown, state = player.screen(), wave_state(player, stick, kind)
+        shown, state = player.screen(), wave_state(player, stick, kind) | {"needle": needle}
         out = {}
         for name, (x0, y0, x1, y1), want in (("waveform", layout.wave, layout.waveform(state)), ("overview", BOTTOM, layout.overview(state))):
             bad = shown[y0:y1, x0:x1] != want
@@ -72,19 +72,24 @@ def flags(player, i=None):
     return int(np.bitwise_or.reduce(f) if i is None else f[i])
 
 
-def pause(player):
+def moves(player):
     a = player.u32(WAVEPOS)
     time.sleep(.2)
-    if player.u32(WAVEPOS) != a:
+    return player.u32(WAVEPOS) != a
+
+
+def pause(player):
+    if moves(player):
         player.key(PLAY)
         time.sleep(.3)
 
 
 def play(player):
-    a = player.u32(WAVEPOS)
-    time.sleep(.2)
-    if player.u32(WAVEPOS) == a:
+    for _ in range(4):                                      # right after a needle search the firmware misses the key
+        if moves(player):
+            return
         player.key(PLAY)
+    assert moves(player), "it does not play"
 
 
 def perform(player, pad):
@@ -214,6 +219,28 @@ def test_overview_follows_a_jump(track, layout, stick):
         track.touch(round(8 + 784 * part), 440, 400)
         track.wait(lambda: abs(track.u32(WAVEPOS) / track.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
         assert_drawn(track, layout, stick)
+
+
+def test_a_finger_on_the_overview_while_playing(track, layout, stick):
+    """no jump then: a green line where it would go, to the bar, and the playhead keeps its colour"""
+    def line():
+        s = track.screen()
+        assert int(s[200, 399]) in (WHITE, RED)
+        return [int(x) for x in np.nonzero((s[420:464] == GREEN).all(0))[0]]
+    play(track)
+    time.sleep(.5)
+    at = None
+    for x in (450, 700):                                    # ahead of the playhead: behind it the firmware shows none
+        track.touch(x, 440, 300)
+        track.wait(lambda: line() and line() != at, "the green line", 4)
+        at = line()
+        assert len(at) == 2 and abs(at[0] - x) < 8, at
+        assert track.screen()[200, 399] == WHITE
+    pause(track)
+    assert_drawn(track, layout, stick, needle=at[0] - 8)
+    track.touch(400, 440, 300)                              # stopped: it jumps, and the line has done its work
+    track.wait(lambda: not line(), "no green line", 4)
+    assert_drawn(track, layout, stick)
 
 
 def test_track_without_the_file_uses_its_colours(start, layout, stick):

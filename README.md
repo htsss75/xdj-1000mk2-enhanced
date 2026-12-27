@@ -15,12 +15,12 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 |---|---|
 | 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
-| Overview over the full width of the screen: hot cue letters in their colours, memory points, minutes, the part already played darker | The green line where the overview is touched while playing (needle countdown); the playhead wrongly takes its colour |
+| Overview over the full width of the screen: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | The countdown to that line ("Bars") |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover |
 | QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, AUTO CUE, messages such as "SYNC ON" | MASTER lamp |
-| Loop length in beats, orange in a loop and grey after it | 1/2X and 2X on the CALL buttons, which is what they do in a loop |
+| Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 

@@ -91,14 +91,19 @@ def test_loop_length(player, layout):
     """orange in a loop, grey after it, like the firmware's own"""
     def showing(text, colour=None):
         player.wait(lambda: shows(player.screen(), layout, "loop", text, colour=colour), f"loop {text}", 5)
+    def arrows(looping):                                    # the CALL buttons show what they do: 1/2X and 2X in a loop
+        player.wait(lambda: lamp(player.screen(), layout, "looping") == looping, f"1/2X and 2X shown={looping}", 5)
     showing("--", GREY)
+    arrows(False)
     player.d.key("0x10:0x10:1500")                          # LOOP IN, held: 4 beats
     showing("4")
+    arrows(True)
     for half, text in ((1, "2"), (1, "1"), (1, "1/2"), (1, "1/4"), (0, "1/2"), (0, "1"), (0, "2"), (0, "4"), (0, "8")):
         player.touch(24 if half else 64, 87)                # in a loop the CALL buttons halve and double it
         showing(text)
     player.key("0x10:0x04")                                 # EXIT
     player.wait(lambda: any(shows(player.screen(), layout, "loop", t, colour=GREY) for t in ("8", "4")), "a grey length", 5)
+    arrows(False)
     player.key("0x13:0x01")                                 # a loop that is no number of beats
     player.key("0x10:0x10")
     time.sleep(1.7)

@@ -62,7 +62,11 @@ static void unglow(void)            /* before the values and lamps are looked at
     const field_t *d = (const field_t *)(BLOB + B->fields);
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) if (MEETS(d->x0, d->y0, d->x1, d->y1)) last[i] = 0;
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < 32; i++, l++) if (MEETS(l->x, l->y, l->x + l->w, l->y + l->h)) shown &= ~(1u << i);
+    for (u32 i = 0; i < B->nlamps && i < 32; i++, l++) {
+        if (!(shown >> i & 1u) || !MEETS(l->x, l->y, l->x + l->w, l->y + l->h)) continue;
+        picture(l->x, l->y, l->x + l->w, l->y + l->h);      /* all of it: it may be larger than the button */
+        shown &= ~(1u << i);
+    }
 #undef MEETS
 }
 

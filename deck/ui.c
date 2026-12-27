@@ -244,8 +244,8 @@ static void field(const field_t *d, char *s)
 
 static u32 lit(u32 which)
 {
-    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON};
-    return which - 1u < 5u && R8(at[which - 1u]) == 1;
+    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
+    return which - 1u < 6u && R8(at[which - 1u]) == 1;
 }
 
 static void lamps(void)
@@ -365,7 +365,11 @@ static void list(u32 req)
             if (!overview(&w[i])) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
                 u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
-                if (c != playhead) wave_head(c);
+                if (c == NEEDLE) over.needle = 1u + ((w[i + 4] >> 16) - 113u) * (u32)WIDTH / 504u;
+                else {                  /* the playhead comes first, the needle after it if there is one */
+                    over.needle = 0;
+                    if (c != playhead) wave_head(c);
+                }
             }
             if (over_ours()) for (u32 k = 0; k < len; k++) w[i + k] = NOP;
             else live(&w[i]);

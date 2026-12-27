@@ -71,7 +71,7 @@ OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
 OVER_COLOUR = [w * v for w, v in zip(OVER, (0.36, 0.42, 0.47))]
 WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 
-LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5}
+LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6}
 
 
 def font(face, size):
@@ -202,12 +202,18 @@ def build():
         s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
         x += w + 3
     # ---- phase row
-    for x, d, at in ((6, -1, 675), (46, 1, 748)):
-        s.touch((x, 70, x + 36, 104), (at, 264), grow=2)
-        s.box(x, 70, x + 36, 104, BUTTON, None, 5)
-        c = x + 18.5
-        s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
-    s.text(44.5, 65, "CALL", "bold", 9, GREY, 1, 0.6)
+    def call(looping):                                          # in a loop the same two buttons halve and double it
+        s.text(44.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
+        for x, d, size in ((6, -1, "1/2X"), (46, 1, "2X")):
+            s.box(x, 70, x + 36, 104, BUTTON, ORANGE if looping else None, 5)
+            c = x + 18.5
+            if looping:
+                s.text(c, 91, size, "bold", 12, WHITE, 1, 0.2)
+            else:
+                s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
+    s.touch((6, 70, 42, 104), (675, 264), grow=2)
+    s.touch((46, 70, 82, 104), (748, 264), grow=2)
+    s.lamp("looping", (6, 56, 82, 104), lambda: call(False), lambda: call(True))
     s.box(94, 66, 105, 77, ORANGE)
     s.text(116, 76, "--.-", "regular", 15, ORANGE)
     s.text(149, 76, "Bars", "regular", 9, ORANGE, 0, 0.4)

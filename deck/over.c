@@ -18,6 +18,7 @@
 #define FOOT 67                     /* minutes */
 #define CUE 67
 #define CHUNK 16
+#define NEEDLE 0x07E0u              /* the firmware's colour for it */
 #define MOST 48                     /* marks */
 
 typedef struct { u32 at; u16 colour; s16 x; u8 shape, hang, pad[2]; } mark_t;       /* shape 0..7 hot cue, 8 memory point, 9 cue point */
@@ -29,6 +30,7 @@ static struct {
     u32 serial;                     /* the track they belong to */
     int head;                       /* the playhead's column, from X0 */
     u16 colour;
+    u32 needle, drawn;              /* where a finger on the overview would jump to: its column + 1, 0 = none */
 } over;
 
 static int over_ours(void) { return wave.kind && wave.small && wave.nsmall && wave.len; }
@@ -78,16 +80,22 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
         for (int y = FOOT; y < FOOT + 6; y++) q[y * CHUNK] = 0xFFFFu;
 }
 
+static void line(int at, u32 col, int a, int b)      /* at: from X0 */
+{
+    at += X0;
+    for (int x = at - 1; x < at + 3; x++) {
+        if (x < a || x >= b) continue;
+        for (int y = 14; y < BAR + 3; y++) strip[y][x - a] = (u16)(x == at || x == at + 1 ? col : 0);
+    }
+}
+
 static void over_cols(int a, int b)         /* columns [a, b) of the screen, both even, at most CHUNK */
 {
     const mark_t *list = over.mark[over.shown], *end = list + over.n[over.shown];
-    int head = X0 + over.head;
     for (int y = 0; y < ROWS; y++) for (int x = 0; x < CHUNK; x++) strip[y][x] = 0;
     for (int x = a; x < b; x++) if (x >= X0 && x < X0 + WIDTH) column(x - X0, &strip[0][x - a]);
-    for (int x = head - 1; x < head + 3; x++) {
-        if (x < a || x >= b) continue;
-        for (int y = 14; y < BAR + 3; y++) strip[y][x - a] = x == head || x == head + 1 ? over.colour : 0;
-    }
+    line(over.head, over.colour, a, b);
+    if (over.drawn) line((int)over.drawn - 1, NEEDLE, a, b);
     for (int pass = 0; pass < 2; pass++)    /* letters over memory points */
         for (const mark_t *m = list; m < end; m++) {
             if (m->x + 14 <= a || m->x - 1 >= b || (m->shape < 8u) != pass) continue;
@@ -150,13 +158,20 @@ static void over_paint(void)
     if (over_shown != wave.serial) {
         over_shown = wave.serial;
         if (over.serial != wave.serial) { over.serial = wave.serial; over.n[over.shown] = 0; over_look(); }
-        over.head = head; over.colour = playhead;
+        over.head = head; over.colour = playhead; over.drawn = over.needle;
         over_range(0, 800);
         return;
     }
     if (head != old || over.colour != playhead) {
         over.head = head; over.colour = playhead;
         over_range(X0 + (head < old ? head : old) - 1, X0 + (head < old ? old : head) + 3);
+    }
+    if (over.needle != over.drawn) {
+        int was = X0 + (int)over.drawn - 1, is = X0 + (int)over.needle - 1;
+        u32 gone = over.drawn;
+        over.drawn = over.needle;
+        if (gone) over_range(was - 1, was + 3);
+        if (over.drawn) over_range(is - 1, is + 3);
     }
     gather();
 }
