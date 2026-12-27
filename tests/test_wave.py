@@ -26,10 +26,10 @@ def entries(data, tag, size):
 
 def wave_state(player, stick, kind=7):
     f = analysis(stick, player.title())
-    # the file has mid, high, low
-    data = entries(f["2EX"], b"PWV7", 3)[:, [2, 0, 1]] if kind == 7 else entries(f["EXT"], b"PWV5", 2)
+    data = entries(f["2EX"], b"PWV7", 3) if kind == 7 else entries(f["EXT"], b"PWV5", 2)
+    gain = entries(f["2EX"], b"PWVC", 2).astype(int) @ [256, 1]        # percent
     length, _, _, beats = struct.unpack("<4I", player.bytes(TRACK, 16))
-    return dict(kind=kind, data=data, length=length, pos=player.u32(WAVEPOS), zoom=player.u32(WAVEZOOM),
+    return dict(kind=kind, data=data, gain=gain, length=length, pos=player.u32(WAVEPOS), zoom=player.u32(WAVEZOOM),
                 beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))),
                 marks=np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3))
 
@@ -136,17 +136,17 @@ def test_loop_and_cues_show_at_once(track, layout, stick):
 
 def test_overview(track, layout, stick):
     f = analysis(stick, track.title())
-    data = entries(f["2EX"], b"PWV6", 3)[:, [2, 0, 1]].astype(int)      # low, mid, high
-    weight = struct.unpack_from("<3H", layout.b, layout.look + 808)
+    data = entries(f["2EX"], b"PWV6", 3).astype(int)       # low, mid, high
+    weight = struct.unpack_from("<3H", layout.b, layout.look + 40)
     colours = struct.unpack_from("<3H", layout.b, layout.look + 22)
     x0, y0, x1, y1 = layout.over
     w, h = (x1 - x0) * 504 // 528, (y1 - y0) * 34 // 60
     left, low = x0 + (x1 - x0) * 8 // 528, y0 + (y1 - y0) * 42 // 60
     tops = np.cumsum(data * weight, 1)
-    tops = tops * ((h << 16) // tops.max()) >> 16
     want = np.zeros((h, w), np.uint16)
     for x in range(w):
-        a, b, c = tops[x * len(data) // w]
+        i, e = x * len(data) // w, (x + 1) * len(data) // w
+        a, b, c = max(tops[i:max(e, i + 1)][::-1], key=lambda t: t[2]) >> 8       # the last of the highest
         want[:, x] = ([colours[0]] * a + [colours[1]] * (b - a) + [colours[2]] * (c - b) + [0] * (h - c))[::-1]
     got = track.screen()[low - h:low, left:left + w]
     free = np.ones(w, bool)                     # the firmware puts its playhead and markers over it

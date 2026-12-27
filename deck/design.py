@@ -27,8 +27,10 @@ File, little endian (read by ui.c):
            bit of the panel's report; 3: the box stands for x .. x + wide at y
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
-           of 1/150 s per column, Q8, for the 5 zoom levels), pad; u8 height of
-           each band's values (low, mid, high) x 256; u16 overview weights x 3, pad;
+           of 1/150 s per column, Q8, for the 5 zoom levels), pad; overview rows per
+           value (low, mid, high; Q8) for .2EX data and for PWV4; rows per value of the
+           big waveform (Q8) for PWV5's low, mid, high, for .2EX data; the most rows it
+           may have, pad;
            u16 background in a stored loop, cue point, memory point x 9 (rekordbox's
            colour numbers), pad; u8 marker shapes 13 x 13 x 10 (A..H, memory point,
            cue point): high half how much of the colour, low half how much black
@@ -58,10 +60,16 @@ BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 2
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
 # memory points: none, pink, red, orange, yellow, green, aqua, blue, purple
 MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0), (0, 230, 0), (0, 210, 255), (30, 80, 255), (150, 50, 255)]
-STEP = (4.8, 2.4, 1.2, 0.6, 0.3)                # entries per column, widest view first; 1.2 is the 1500X's
-WAVE_HEIGHT = 78                                # rows above and under the middle line
-# full height: low 78, mid 103; high stays at half (0.4 : 0.3 : 0.06, as beat-link draws them)
-WEIGHT = (0.4, 0.3, 0.06)
+# Scales measured on AlphaTheta's own 2560 x 1600 pictures of the 1500X screen (1280 x 800), against the .2EX files of
+# 300 tracks: the big waveform has one column per entry and one row per value (there), all bands alike, each times the
+# track's own gain for it; the overview stacks 0.49 low + 0.32 mid + 0.25 high (beat-link's numbers, and they fit)
+STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
+WAVE_ROWS, WAVE_HEIGHT = 0.6, 78                # rows per value, rows at most above and under the middle line
+OVER_ROWS = 0.7                                 # their marks leave 53 rows for the overview, the firmware's leave us 37
+OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
+# without a .2EX file: PWV4's values against PWV6's and PWV5's against PWV7's, on the same tracks
+OVER_COLOUR = [w * v for w, v in zip(OVER, (0.36, 0.42, 0.47))]
+WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
 
@@ -331,9 +339,8 @@ def shapes():
 
 def look():
     out = [c565(c) for c in BANDS + [BEAT, BAR, LOOPED, BANDS[1], BANDS[2], WHITE]] + [round(256 * v) for v in STEP] + [0]
-    heights = bytes(min(WAVE_HEIGHT, round(v * w / 31 * WAVE_HEIGHT)) for w in WEIGHT for v in range(256))
     marks = [c565(c) for c in [STORED, ORANGE] + MEMORY] + [0]
-    return (struct.pack("<20H", *out) + heights + struct.pack("<4H", *(round(256 * w) for w in WEIGHT), 0) +
+    return (struct.pack("<20H", *out) + struct.pack("<12H", *(round(256 * w) for w in OVER + OVER_COLOUR + WAVE_COLOUR + [WAVE_ROWS]), WAVE_HEIGHT, 0) +
             struct.pack("<12H", *marks) + shapes() + bytes(2))
 
 

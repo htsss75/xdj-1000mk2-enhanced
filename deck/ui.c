@@ -67,7 +67,7 @@ typedef struct {
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
-typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], pad; u8 high[3][256]; u16 weight[4];
+typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], pad; u16 weight[2][3], colour[3], rows, most, pad3;
                u16 stored, cue, memory[9], pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 #define B ((const blob_t *)BLOB)

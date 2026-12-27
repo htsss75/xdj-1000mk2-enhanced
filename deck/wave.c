@@ -8,7 +8,9 @@
  * The overview is painted once per track.
  *
  * Data, best first: PWV7 / PWV6 (3 bands, .2EX), PWV5 / PWV4 (colour, .EXT)
- * split into bands. All of it stays where the firmware's loader put it. */
+ * split into bands. All of it stays where the firmware's loader put it. An
+ * entry of PWV7, PWV6 and PWVC is low, mid, high: found with the sound of real
+ * tracks. The published notes say mid, high, low, and are wrong. */
 #define ANLZ     0x0B2268A4u        /* -> analysis cache: +0x420 count, +0x424 tracks, latest used last */
 #define TRACK    0x0DA7B920u        /* the track on screen: length (1/150 s), .., +12 beats, +16 {ms, 1..4} */
 #define MARKS    (TRACK + 0x2EE10u) /* -> {flags, kind, colour} per 1/150 s, see markers() */
@@ -30,6 +32,7 @@ static struct {
     u32 kind;                       /* 7 or 5: the data in use; 0: the firmware's own waveform */
     const u8 *big, *small;          /* entries */
     u32 nbig, nsmall, smallkind;
+    u32 gain[3];                    /* rows per value of low, mid, high, Q8 */
     u32 section, id, len;           /* what was looked at last */
     u32 serial;                     /* goes up with every track */
     u16 *ring;
@@ -107,6 +110,13 @@ static void wave_track(void)
     if ((a = other(t, TAG('P', 'W', 'V', '7')))) {
         const u8 *q = entries(a, 3, &m);
         if (q && m + 150u > n) { wave.kind = 7; wave.section = a; wave.big = q; wave.nbig = m; }
+        /* rekordbox's gain for each band of this track, percent, 80 to 500 */
+        q = (a = other(t, TAG('P', 'W', 'V', 'C'))) ? entries(a, 2, &m) : 0;
+        for (u32 k = 0; k < 3u; k++) {
+            const u8 *g = q && m >= 3u ? q + 2u * k : 0;
+            u32 v = g ? (u32)g[0] << 8 | g[1] : 100u;
+            wave.gain[k] = look()->rows * (v < 1000u ? v : 1000u) / 100u;
+        }
     }
     if ((b = other(t, TAG('P', 'W', 'V', '6')))) {
         wave.smallkind = 6;
@@ -118,17 +128,17 @@ static void wave_track(void)
 /* how far each band reaches from the middle line, over entries [i, e) */
 static void heights(u32 i, u32 e, u32 *h)
 {
-    const look_t *k = look();
-    u32 lo = 0, mi = 0, hi = 0;
+    u32 lo = 0, mi = 0, hi = 0, most = look()->most;
     if (e > wave.nbig) e = wave.nbig;
     if (wave.kind == 7u) {
         const u8 *p = wave.big + 3u * i;
-        for (; i < e; i++, p += 3) {            /* mid, high, low */
-            if (p[2] > lo) lo = p[2];
-            if (p[0] > mi) mi = p[0];
-            if (p[1] > hi) hi = p[1];
+        for (; i < e; i++, p += 3) {
+            if (p[0] > lo) lo = p[0];
+            if (p[1] > mi) mi = p[1];
+            if (p[2] > hi) hi = p[2];
         }
-        h[0] = k->high[0][lo]; h[1] = k->high[1][mi]; h[2] = k->high[2][hi];
+        h[0] = lo * wave.gain[0] >> 8; h[1] = mi * wave.gain[1] >> 8; h[2] = hi * wave.gain[2] >> 8;
+        for (i = 0; i < 3u; i++) if (h[i] > most) h[i] = most;
         return;
     }
     u32 best = 0;                               /* RRRGGGBB BHHHHH00: the highest one, its colours as bands */
@@ -137,11 +147,13 @@ static void heights(u32 i, u32 e, u32 *h)
         u32 v = (u32)p[0] << 8 | p[1];
         if ((v & 0x7Cu) > (best & 0x7Cu)) best = v;
     }
-    static const u16 part[8] = {0, 644, 322, 215, 161, 129, 107, 92};       /* 78 * 256 / 31 / strongest */
+    static const u16 part[8] = {0, 256, 128, 85, 64, 51, 43, 37};           /* 256 / strongest */
     u32 r = best >> 13 & 7u, g = best >> 10 & 7u, b = best >> 7 & 7u, m = r > g ? r : g;
     if (b > m) m = b;
     m = (best >> 2 & 31u) * part[m];
-    h[0] = m * r >> 8; h[1] = m * g >> 8; h[2] = m * b >> 8;
+    const u16 *k = look()->colour;
+    h[0] = (m * r >> 4) * k[0] >> 12; h[1] = (m * g >> 4) * k[1] >> 12; h[2] = (m * b >> 4) * k[2] >> 12;
+    for (i = 0; i < 3u; i++) if (h[i] > most) h[i] = most;
 }
 
 static int beat_at(u32 i) { return (int)((R32(TRACK + 16u + 8u * i) * 3u / 20u << 8) / wave.step); }
@@ -292,7 +304,7 @@ static void sweep(int left)
     wave.sweep += 64;
     if (!any) return;
     changed(wave.lo, wave.hi, &lo, &hi);
-    lo = (lo - 6) & ~1; hi = (hi + 7) & ~1;         /* a marker is 13 wide */
+    lo = (lo - 7) & ~1; hi = (hi + 7) & ~1;         /* a marker is 13 wide, its middle here or one to the left */
     draw(lo > wave.lo ? lo : wave.lo, hi < wave.hi ? hi : wave.hi);
 }
 
@@ -379,18 +391,16 @@ static void over_paint(void)
     const look_t *k = look();
     int w = (B->over[2] - B->over[0]) * 504 / 528, x0 = B->over[0] + (B->over[2] - B->over[0]) * 8 / 528;
     int y1 = B->over[1] + (B->over[3] - B->over[1]) * 42 / 60, high = (B->over[3] - B->over[1]) * 34 / 60;
-    u32 most = 1;
-    const u8 *p = wave.small;
-    u32 six = wave.smallkind == 6u, size = six ? 3u : 6u, at_lo = six ? 2 : 3, at_mi = six ? 0 : 4, at_hi = six ? 1 : 5;
-    for (u32 i = 0; i < wave.nsmall; i++, p += size) {
-        u32 v = p[at_lo] * k->weight[0] + p[at_mi] * k->weight[1] + p[at_hi] * k->weight[2];
-        if (v > most) most = v;
-    }
-    u32 scale = ((u32)high << 16) / most;
+    u32 six = wave.smallkind == 6u, size = six ? 3u : 6u;
+    const u16 *weight = k->weight[!six];
     for (int x = 0; x < w; x++) {
-        p = wave.small + (u32)x * wave.nsmall / (u32)w * size;
-        u32 a = p[at_lo] * k->weight[0], b = a + p[at_mi] * k->weight[1], c = b + p[at_hi] * k->weight[2];
-        int h0 = (int)(a * scale >> 16), h1 = (int)(b * scale >> 16), h2 = (int)(c * scale >> 16);
+        u32 i = (u32)x * wave.nsmall / (u32)w, e = (u32)(x + 1) * wave.nsmall / (u32)w, a = 0, b = 0, c = 0;
+        do {                                    /* the highest of the entries that share this column */
+            const u8 *p = wave.small + i * size + size - 3u;    /* PWV4 has three more bytes in front */
+            u32 l = p[0] * weight[0], m = l + p[1] * weight[1], t = m + p[2] * weight[2];
+            if (t >= c) { a = l; b = m; c = t; }
+        } while (++i < e);
+        int h0 = (int)(a >> 8), h1 = (int)(b >> 8), h2 = (int)(c >> 8);
         u16 *q = L + (y1 - 1) * 800 + x0 + x;
         for (int y = 0; y < high; y++, q -= 800) *q = y < h0 ? k->over[0] : y < h1 ? k->over[1] : y < h2 ? k->over[2] : k->band[0];
     }

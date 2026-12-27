@@ -75,9 +75,10 @@ class Layout:
         b, at = self.b, self.look
         v = struct.unpack_from("<20H", b, at)
         band, beat, bar, looped, step = v[:8], v[8], v[9], v[10], v[14 + w["zoom"]]
-        high = np.frombuffer(b, np.uint8, 768, at + 40).reshape(3, 256)
-        stored, cue, *memory = struct.unpack_from("<11H", b, at + 816)
-        shapes = np.frombuffer(b, np.uint8, 1690, at + 840).reshape(10, 13, 13)
+        *colour, rows, most = struct.unpack_from("<5H", b, at + 52)
+        gain = [rows * g // 100 for g in w["gain"]]
+        stored, cue, *memory = struct.unpack_from("<11H", b, at + 64)
+        shapes = np.frombuffer(b, np.uint8, 1690, at + 88).reshape(10, 13, 13)
         out = np.zeros((196, 800), np.uint16)
         left = (w["pos"] << 8) // step - 400
         ticks = {}
@@ -97,7 +98,7 @@ class Layout:
                 col[80:90] = ticks[x]
             part = w["data"][i:e]
             if len(part):
-                h = [high[k][m] for k, m in enumerate(part.max(0))] if w["kind"] == 7 else colour_heights(part)
+                h = [min(int(m) * g >> 8, most) for m, g in zip(part.max(0), gain)] if w["kind"] == 7 else colour_heights(part, colour, most)
                 index = (d < h[0]) * 1 + (d < h[1]) * 2 + (d < h[2]) * 4
                 col = np.where(index, np.array(band, np.uint16)[index], col)
             out[:98, x], out[98:, x] = col[::-1], col
@@ -128,12 +129,12 @@ class Layout:
         return m
 
 
-def colour_heights(part):
+def colour_heights(part, rows, most):
     """a colour waveform (RRRGGGBB BHHHHH00): the highest entry, its colours taken as low, mid, high"""
-    v = max((int(p[0]) << 8 | int(p[1]) for p in part), key=lambda p: (p >> 2 & 31))
+    v = max((int(a) << 8 | int(b) for a, b in part), key=lambda v: v & 0x7C)
     rgb = [v >> 13 & 7, v >> 10 & 7, v >> 7 & 7]
-    m = (v >> 2 & 31) * (0, 644, 322, 215, 161, 129, 107, 92)[max(rgb)]
-    return [m * c >> 8 for c in rgb]
+    bright = (v >> 2 & 31) * (0, 256, 128, 85, 64, 51, 43, 37)[max(rgb)]
+    return [min((bright * c >> 4) * r >> 12, most) for c, r in zip(rgb, rows)]
 
 
 def stamp(out, shape, x0, y0, colour):

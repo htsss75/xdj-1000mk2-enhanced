@@ -4,6 +4,8 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 
 ![The new playing screen, in the emulator](docs/screen.png)
 
+*In the emulator. The waveforms are those of a real track; the title is the test track's.*
+
 > [!WARNING]
 > Early work, emulator only. Nothing here has run on a real player, and there is no update file to install.
 
@@ -30,6 +32,8 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 
 [deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest.
 
+Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
+
 [deck/touch.c](deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
 [deck/design.py](deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
@@ -41,7 +45,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 3.0 million, 42,000 of them in our code |
+| This one | 3.0 million, 41,000 of them in our code |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
@@ -61,8 +65,6 @@ $PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
 $PY tools/tryui.py                   # load both into the emulator, picture in work/run/ui.png
 $PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
 ```
-
-The emulator's test stick stores the three bands in another order than rekordbox does. Run `$PY tools/fix_stick.py` once to correct it.
 
 ## Tests
 
