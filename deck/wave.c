@@ -221,9 +221,9 @@ static void pair(int c)
     ui_count[7] += 2;
 }
 
-/* Cues and loops, from the firmware's table. flags: 1 memory point, 2 the point
- * called last, 4 cue point, 8 in the loop, 0x10 in a stored loop, LETTER[k] hot
- * cue k. kind: 1 a hot cue, 2 a hot loop (4, 8: the same, for the lower edge).
+/* Cues and loops, from the firmware's table. flags: 1 memory point, 2 the one
+ * the cue point is on, 4 cue point, 8 in the loop, 0x10 in a stored loop,
+ * LETTER[k] hot cue k. kind: 1 a hot cue, 2 a hot loop (4, 8: the same, for the lower edge).
  * colour: of a memory point 0..8; of a hot cue 9 | rekordbox's RGB << 8, or none */
 static void stamp(u32 shape, int x, int y, u32 col, int a, int b)       /* the part inside columns [a, b) */
 {

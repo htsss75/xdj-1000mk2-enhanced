@@ -14,7 +14,7 @@ a build made with it stays on this computer.
 File, little endian (read by ui.c):
   u32 magic 'DK01', size, picture, fields, count, fonts, count, lamps, count
   s16 waveform box x0 y0 x1 y1, overview box x0 y0 x1 y1
-  u32 waveform look
+  u32 waveform look, buttons, count
   picture: u32 row[480] (from the picture's start), rows of {u16 run, u16 colour}
   field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
            box x0 y0 x1 y1 (x even); u16 colour, colour behind it
@@ -22,6 +22,9 @@ File, little endian (read by ui.c):
            {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
   lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start),
            w*h colours. The unlit look is part of the picture.
+  button : s16 touch area x0 y0 x1 y1, box x0 y0 x1 y1, x, y; u16 wide; u8 kind, byte,
+           mask, pad[3]. Kind 1: the firmware's own button is at x, y; 2: a key, this
+           bit of the panel's report; 3: the box stands for x .. x + wide at y
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
            of 1/150 s per column, Q8, for the 5 zoom levels), pad; u8 height of
@@ -77,7 +80,7 @@ class Screen:
 
     def __init__(self):
         self.img = Image.new("RGB", (W, H), BLACK)
-        self.fields, self.fonts, self.lamps = [], [], []
+        self.fields, self.fonts, self.lamps, self.hits = [], [], [], []
 
     def box(self, x0, y0, x1, y1, fill=None, edge=None, rad=0, width=1):
         """x1, y1 are the last pixels inside, like the measured numbers"""
@@ -121,6 +124,14 @@ class Screen:
         for ln in lines:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
+
+    def touch(self, box, spot=None, key=None, strip=None, grow=4):
+        """box (last pixels inside) answers like the firmware's button at spot, or like a key"""
+        x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
+        area = (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
+        kind = 1 if spot else 2 if key else 3
+        x, y, wide = strip or (*(spot or (0, 0)), 0)
+        self.hits.append((*area, x0, y0, x1, y1, x, y, wide, kind, *(key or (0, 0))))
 
     def lamp(self, which, box, off, on):
         """off() and on() draw the two looks inside box (x0, y0, x1, y1)"""
@@ -175,14 +186,17 @@ def build():
     s.box(163, 38, 163, 45, LINE)
     s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
     s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
+    s.touch((0, 0, 53, 52), (51, 262), grow=0)                  # USB
     x = 441
-    for name in (["BROWSE"], ["TAG", "LIST"], ["INFO"], ["MENU"], ["PERFORM"]):
+    for name, at in ((["BROWSE"], 165), (["TAG", "LIST"], 299), (["INFO"], 433), (["MENU"], 567), (["PERFORM"], 712)):
+        s.touch((x, 6, x + 60, 46), (at, 37), grow=2)
         s.button(x, 6, x + 60, 46, name, 10 if len(name[0]) < 7 else 9.5, track=0.5 if len(name[0]) < 7 else 0.3)
         x += 64
     for y in (18, 26, 34):
         s.box(766, y, 789, y, GREY)
     # ---- phase row
-    for x, d in ((6, -1), (46, 1)):
+    for x, d, at in ((6, -1, 675), (46, 1, 748)):
+        s.touch((x, 70, x + 36, 104), (at, 264), grow=2)
         s.box(x, 70, x + 36, 104, BUTTON, None, 5)
         c = x + 18.5
         s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
@@ -207,6 +221,8 @@ def build():
     s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
     s.box(123, 358, 175, 377, BUTTON, None, 3)
     s.text(149.5, 371, "MEMORY", "bold", 9.5, WHITE, 1, 0.3)
+    s.touch((123, 358, 175, 377), (748, 190), grow=3)
+    s.touch((181, 358, 233, 377), (675, 190), grow=3)
     s.box(181, 358, 233, 377, BUTTON, None, 3)
     s.text(207.5, 371, "DELETE", "bold", 9.5, WHITE, 1, 0.3)
     s.text(250, 352, "REMAIN", "regular", 9.5, WHITE, 0, 0.4)
@@ -217,6 +233,10 @@ def build():
     s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
     s.text(481, 382, "%", "light", 10)
     s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
+    s.touch((492, 353, 543, 382), key=(0x14, 0x02), grow=2)
+    s.touch((548, 353, 598, 382), key=(0x14, 0x04), grow=2)
+    s.touch((684, 353, 734, 382), (675, 353), grow=2)
+    s.touch((739, 353, 790, 382), (748, 353), grow=2)
     s.live("range", 518, 373, (496, 357, 540, 379), "bold", 13, WHITE, 1)
     s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
            lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
@@ -235,6 +255,11 @@ def build():
     s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
     s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
            lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
+    s.touch((3, 399, 54, 418), key=(0x13, 0x01))
+    s.touch((3, 456, 54, 475), (51, 427))
+    s.touch((746, 399, 796, 428), (51, 161))
+    s.touch((746, 446, 796, 475), (51, 60))
+    s.touch((85, 404, 697, 474), strip=(116, 440, 500), grow=10)
     s.box(72, 399, 728, 479, BLACK)
     s.button(746, 399, 796, 428, ["LINK"], 11)
     s.button(746, 446, 796, 475, ["REKORD", "BOX"], 9.5, track=0.3, lead=10)
@@ -284,7 +309,7 @@ def glyphs(face, size, track):
     return heads, bits
 
 
-HEAD = 56
+HEAD = 64
 
 
 def shapes():
@@ -335,11 +360,13 @@ def pack(s):
         b = b"".join(struct.pack("<H", c565(im.getpixel((i, j)))) for j in range(im.height) for i in range(im.width))
         pics += b + bytes(-len(b) % 4)
     at_look = at_pics + len(pics)
-    size = at_look + len(look())
-    head = struct.pack("<9I8hI", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
-                       at_lamps, len(s.lamps), *s.wave, *s.over, at_look)
+    at_hits = at_look + len(look())
+    hits = b"".join(struct.pack("<10hH3B3x", *h) for h in s.hits)
+    size = at_hits + len(hits)
+    head = struct.pack("<9I8h3I", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
+                       at_lamps, len(s.lamps), *s.wave, *s.over, at_look, at_hits, len(s.hits))
     assert len(head) == HEAD
-    return head + pic + fl + fo + bits + la + pics + look()
+    return head + pic + fl + fo + bits + la + pics + look() + hits
 
 
 if __name__ == "__main__":

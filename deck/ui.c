@@ -9,7 +9,8 @@
  *    goes out we paint our background once, then only the values that changed;
  *  - the firmware's live waveform pictures are kept, moved and stretched into
  *    our boxes.
- *  - its messages ("SYNC ON") are kept too, over our overview.
+ *  - its messages ("SYNC ON") are kept too, over our overview;
+ *  - a finger on one of our buttons is passed on to the original one.
  * On every other screen nothing is touched, and coming back repaints.
  *
  * The method comes from XDJ Mod Studio (MIT, see THIRD-PARTY.md); this code and
@@ -31,6 +32,7 @@ typedef unsigned int u32;
 #endif
 /* firmware 1.45 */
 #define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 4 info, 7 perform */
+#define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
 #define POSMS    0x0B5DF804u        /* play position, ms */
 #define LENMS    0x0B5E5088u        /* track length, ms */
@@ -44,7 +46,8 @@ typedef unsigned int u32;
 #define SYNCON   0x0D5AE918u
 #define MTON     0x0D5B0E64u
 
-#define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {0, extension, 0}[n], n, name) */
+#define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
+#define CLOSE    0x093847DEu        /* (file, who) */
 #define EXTNAME  0xA80D2810u        /* its own "EXT" string */
 
 /* what its interrupt does when the 2D engine has finished a list */
@@ -59,13 +62,14 @@ typedef unsigned int u32;
 typedef struct {
     u32 magic, size, pic, fields, nf, fonts, nfonts, lamps, nlamps;
     s16 wave[4], over[4];
-    u32 look;
+    u32 look, hits, nhits;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
 typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], pad; u8 high[3][256]; u16 weight[4];
                u16 stored, cue, memory[9], pad2; u8 shape[10][169]; } look_t;
+typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 #define B ((const blob_t *)BLOB)
 
 u32 ui_on = 1;
@@ -76,7 +80,7 @@ static u32 painted, last[MAXF], shown;     /* shown: one bit per lit lamp */
 static u32 over_shown;              /* the track whose overview is on the picture */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 
-static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1; }
+static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
 
 /* ------------------------------------------------------------- painting -- */
 static void picture(int x0, int y0, int x1, int y1)
@@ -246,6 +250,7 @@ static void lamps(void)
 }
 
 #include "wave.c"
+#include "touch.c"
 
 static void paint(void)
 {
@@ -263,9 +268,11 @@ static void paint(void)
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown = 0;
         over_shown = 0;
+        glowing = 0;
         painted = 1;
         ui_count[1]++;
     }
+    unglow();
     const field_t *d = (const field_t *)(BLOB + B->fields);
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) {
         /* often enough: the title 4 times a second, the milliseconds 30 times */
@@ -278,6 +285,7 @@ static void paint(void)
         ui_count[5]++;
     }
     lamps();
+    glow();
     over_paint();
 }
 
@@ -366,21 +374,27 @@ int ui_flush(u32 dev, u32 req)
 /* The firmware loads ANLZ0000.DAT and .EXT with every track. rekordbox writes the
  * 3-band waveform in a third file, .2EX. The firmware's loader takes a list of
  * extensions and keeps unknown ones in slots of their own (room for three), so
- * one more entry is all it takes: it reads, stores and frees the file itself.
+ * one more entry is all it takes: it reads, stores and frees the data itself.
+ * It leaves the files open, their handles in the list, for the caller to close:
+ * so the caller gets its two back, and ours is closed here. (Miss that, and after
+ * some ten tracks there are no handles left and the player hangs.)
  * In place of the loader for the track load and for the neighbour the deck reads
  * ahead; only requests for both .DAT and .EXT are widened. */
-typedef int load_t(u32 base, u32 id, const u32 *list, u32 n, u32 who);
+typedef int load_t(u32 base, u32 id, u32 *list, u32 n, u32 who);
 static const u16 ext2ex[4] = {'2', 'E', 'X', 0};
 
-int ui_load(u32 base, u32 id, const u32 *list, u32 n, u32 who)
+int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
 {
-    u32 l[9];
     if (n == 2 && ui_on == 1 && list[4] == EXTNAME) {
+        u32 l[9];
         for (int i = 0; i < 6; i++) l[i] = list[i];
         l[6] = l[8] = 0;
         l[7] = (u32)ext2ex;
-        list = l; n = 3;
+        int r = ((load_t *)LOADER)(base, id, l, 3, who);
+        for (int i = 0; i < 6; i++) list[i] = l[i];
+        if (l[6]) ((int (*)(u32, u32))CLOSE)(l[6], who);
         ui_count[6]++;
+        return r;
     }
     return ((load_t *)LOADER)(base, id, list, n, who);
 }

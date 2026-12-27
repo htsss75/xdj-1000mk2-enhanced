@@ -11,11 +11,12 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 
 | Works | Not yet |
 |---|---|
-| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | Touch: the drawn buttons do nothing, the original (now invisible) touch areas still answer |
+| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM; the menu icon at the top right does nothing |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | The markers on the overview keep their original look |
 | Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover |
 | QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, messages such as "SYNC ON" | MASTER lamp |
-| Other screens (BROWSE, INFO, PERFORM) keep their original look | A patched `.UPD` for a real player |
+| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview | A patched `.UPD` for a real player |
+| Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
 The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider.
 
@@ -29,16 +30,18 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 
 [deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest.
 
+[deck/touch.c](deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
+
 [deck/design.py](deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
 
 ### Cost
 
-The player dates from 2016, so every feature is measured. Per picture, on the same track, in the emulator:
+The player dates from 2016, so every feature is measured. Per picture, on the same tracks, in the emulator:
 
 | | Instructions |
 |---|---|
-| Original playing screen | 5.3 to 5.4 million |
-| This one | 3.0 million, 36,000 of them in our code |
+| Original playing screen | 5.3 to 6.0 million, depending on the track |
+| This one | 3.0 million, 42,000 of them in our code |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
@@ -63,11 +66,11 @@ The emulator's test stick stores the three bands in another order than rekordbox
 
 ## Tests
 
-The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). One of them fails when a picture becomes too expensive.
+The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). Others fail when a picture becomes too expensive, or when loading tracks loses memory or leaves files open.
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 4 --dist loadfile     # about 30 s, four emulators at once
+$PY -m pytest tests -n 6 --dist worksteal     # about 45 s, six emulators at once
 ```
 
 They need the setup above and are skipped without it, because the firmware cannot be included.

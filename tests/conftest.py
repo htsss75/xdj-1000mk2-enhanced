@@ -3,12 +3,13 @@
 They need the setup described in the README (the firmware is Pioneer's and is
 not in this repository); without it they are skipped.
 
-  python -m pytest tests -n 4 --dist loadfile      one emulator per worker
+  python -m pytest tests -n 6 --dist worksteal     one emulator per worker
 
 DECK_SRC=FOLDER tests another copy of deck/ (to see a test fail on purpose).
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,14 @@ NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build":
           "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
 MODEW, POSMS, LENMS, BPM100, TITLE = 0x13BCB740, 0x0B5DF804, 0x0B5E5088, 0x0B5E5050, 0x0B5F1308
+
+
+def pytest_configure():
+    """a run that is killed ends like one that is interrupted: its emulators are stopped"""
+    try:
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+    except ValueError:                          # not in the main thread
+        pass
 
 
 def pytest_unconfigure():
@@ -105,8 +114,8 @@ class Deck:
         self.d.key(spec + ":150")
         time.sleep(.4)
 
-    def touch(self, x, y):
-        self.d.touch(x, y)
+    def touch(self, x, y, ms=250):
+        self.d.touch(x, y, ms)
 
     def monitor(self, line):
         return self.d.Qmp().hmp(line).strip()
@@ -134,9 +143,16 @@ class Deck:
         pytest.fail(f"waited {timeout} s for {name}")
 
     def next_track(self, key="0x12:0x02"):
-        old = self.title()
-        self.key(key)
-        self.wait(lambda: self.title() not in ("", old) and 0 < self.u32(LENMS) < 6000000, "another track", 10)
+        # TRACK - goes to the start of the track; only a second press within 2 s goes to the one before
+        old, pressed, again = self.title(), 0, 1.2 if key == "0x12:0x01" else 3
+
+        def other():
+            nonlocal pressed
+            if time.time() - pressed > again:
+                pressed = time.time()
+                self.key(key)
+            return self.title() not in ("", old) and 0 < self.u32(LENMS) < 6000000
+        self.wait(other, "another track", 10)
         time.sleep(1)
         return self.title()
 

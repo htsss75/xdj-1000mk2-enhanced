@@ -8,7 +8,7 @@ import pytest
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
-MEMORY, PERFORM, HOT_A, HOT_B = (748, 190), (712, 37), (174, 184), (302, 184)
+MEMORY, PERFORM, HOT_A = (149, 368), (712, 37), (174, 184)       # PERFORM: the same place on both screens
 
 
 def analysis(stick, title):

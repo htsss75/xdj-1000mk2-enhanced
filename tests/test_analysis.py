@@ -1,8 +1,11 @@
 """The 3-band analysis file (.2EX): read by the firmware's own loader."""
+import os
 import struct
+import time
 
 from conftest import STICK
 
+OPEN, CLOSE = 0x093847AE, 0x093847DE            # the firmware's file functions
 TABLE, HEAP_FREE = 0x0B2268A4, 0x0C3697D0       # the analysis caches; free bytes of the firmware's heap
 
 
@@ -62,16 +65,43 @@ def test_stick_without_2ex_still_loads(start, stick):
     assert player.alive()
 
 
+def forget(player, i):
+    """no track in memory is recognised any more: the next load reads its files"""
+    g = player.d.Gdb()
+    for t in cache(player):
+        g.write(t["at"], struct.pack("<2I", 0xDEAD0000 + i, 0xBEEF))
+    g.close()
+
+
+def test_every_analysis_file_is_closed_again(start):
+    """a handle lost with each track, and the player hangs after some ten of them"""
+    import cost
+    player = start(args=cost.args())
+    player.wait(lambda: os.path.exists(cost.out()), "the counter", 5)
+    a = cost.read()
+    for i in range(4):
+        forget(player, i)
+        player.next_track("0x12:0x01" if i % 2 else "0x12:0x02")
+    time.sleep(2)
+    d = {k: (v[0] - a.get(k, (0, 0))[0], 0) for k, v in cost.read().items()}
+    assert cost.runs(d, OPEN) >= 4 * 3 and cost.runs(d, OPEN) == cost.runs(d, CLOSE)
+
+
 def test_evicted_tracks_give_their_memory_back(start):
     """the firmware keeps four tracks; make every load a miss and watch its heap"""
     player = start()
+
+    def settled():
+        """free bytes, once the neighbour that is read ahead has arrived too"""
+        seen = []
+        player.wait(lambda: seen.append(player.u32(HEAP_FREE)) or len(seen) > 8 and len(set(seen[-8:])) == 1, "a quiet heap", 10)
+        return seen[-1]
     free = []
-    for i in range(6):
-        g = player.d.Gdb()
-        for t in cache(player):
-            g.write(t["at"], struct.pack("<2I", 0xDEAD0000 + i, 0xBEEF))
-        g.close()
+    for i in range(8):                          # there and back: every other time the same tracks are in memory
+        forget(player, i)
         player.next_track("0x12:0x01" if i % 2 else "0x12:0x02")
-        free.append(player.u32(HEAP_FREE))
+        free.append(settled())
     assert len(cache(player)) == 4
-    assert max(free[-2:]) > min(free[-4:-2]) - 60000, free        # a leaked track would cost about 80,000 each time
+    # full from the third load on. It then swings by 90,000 with the neighbours that are in memory; a lost track costs
+    # about 80,000 each time
+    assert max(free[2:]) - min(free[2:]) < 200000, free

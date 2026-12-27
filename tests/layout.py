@@ -15,7 +15,7 @@ SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, 
 class Layout:
     def __init__(self, path):
         self.b = b = open(path, "rb").read()
-        (magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl, *box, self.look) = struct.unpack_from("<9I8hI", b)
+        (magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl, *box, self.look, hits, nh) = struct.unpack_from("<9I8h3I", b)
         assert magic == 0x31304B44 and size == len(b)
         self.wave, self.over = tuple(box[:4]), tuple(box[4:])          # x0, y0, x1, y1
         self.fields = {}
@@ -27,6 +27,7 @@ class Layout:
         for i in range(nl):
             which, x, y, w, h, _, lit = struct.unpack_from("<6HI", b, lamps + 16 * i)
             self.lamps[which] = (x, y, w, h, np.frombuffer(b, "<u2", w * h, lit).reshape(h, w))
+        self.hits = [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
         self.background = np.stack([self._row(y) for y in range(480)])
 
     def _row(self, y):

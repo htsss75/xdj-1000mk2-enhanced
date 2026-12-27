@@ -18,6 +18,8 @@ _ui_head:
         .long   _ui_count
         .long   _ui_load                /* plain C, in place of the analysis loader */
         .long   _ui_wave                /* plain C, in place of the waveform's painter */
+        .long   _ui_touch               /* plain C, in place of the touch screen's calibration */
+        .long   _ui_panel               /* plain C, in place of the first call of the key decoder */
 
         .macro  hook name, func, stock, done
         .global \name

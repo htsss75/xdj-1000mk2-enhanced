@@ -19,6 +19,8 @@ TEXT_PTR, TEXT = 0x09363EE8, 0x0935F364
 LOAD_PTR, LOAD_PTR2, LOAD = 0x0944C428, 0x0944BBA8, 0x094537EC      # track load, neighbour read ahead
 
 WAVE_PTR, WAVE = 0x09535FEC, 0x095345DA
+TOUCH_PTR, TOUCH = 0x0949D2E4, 0x0950D29C
+PANEL_PTR, PANEL = 0x0949CD88, 0x09248BE4
 
 
 def install(out=deck.RUN):
@@ -26,12 +28,12 @@ def install(out=deck.RUN):
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE
-    magic, entry, text, on, count, load, wave = struct.unpack_from("<7I", code)
+    magic, entry, text, on, count, load, wave, touch, panel = struct.unpack_from("<9I", code)
     assert magic == 0x31304B44
     g = deck.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
-                           (WAVE_PTR, WAVE)):
+                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
@@ -40,6 +42,8 @@ def install(out=deck.RUN):
         g.write(LOAD_PTR, struct.pack("<I", load))
         g.write(LOAD_PTR2, struct.pack("<I", load))
         g.write(WAVE_PTR, struct.pack("<I", wave))
+        g.write(TOUCH_PTR, struct.pack("<I", touch))
+        g.write(PANEL_PTR, struct.pack("<I", panel))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:

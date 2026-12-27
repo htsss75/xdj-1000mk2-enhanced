@@ -5,7 +5,8 @@ from conftest import BPM100, LENMS, MODEW, POSMS
 from layout import LAMPS
 from make_test_tracks import TRACKS
 
-NAV = {"browse": ((165, 37), 2), "info": ((433, 37), 4), "perform": ((712, 37), 7)}
+# our button, the original one that closes the screen again, the screen
+NAV = {"browse": ((471, 26), (165, 37), 2), "info": ((599, 26), (433, 37), 4), "perform": ((727, 26), (712, 37), 7)}
 
 
 def shows(screen, layout, source, text, n=0):
@@ -77,10 +78,10 @@ def test_tempo_range_goes_round(player, layout):
 
 @pytest.mark.parametrize("name", NAV)
 def test_other_screens_come_and_go(player, layout, name):
-    (x, y), mode = NAV[name]
-    player.touch(x, y)
+    there, back, mode = NAV[name]
+    player.touch(*there)
     player.wait(lambda: player.u32(MODEW) == mode, name)
     paints = player.count("full paints")
-    player.touch(x, y)
+    player.touch(*back)
     player.wait(lambda: player.u32(MODEW) == 1 and player.count("full paints") == paints + 1, "the player again")
     player.wait(lambda: not (player.screen() != layout.background)[layout.still()].any(), "a clean repaint", 4)
