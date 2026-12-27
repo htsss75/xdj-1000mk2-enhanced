@@ -1,4 +1,6 @@
 """The playing screen: what is on the display, pixel for pixel."""
+import time
+
 import numpy as np
 import pytest
 from conftest import BPM100, LENMS, MODEW, POSMS
@@ -6,11 +8,12 @@ from layout import LAMPS
 from make_test_tracks import TRACKS
 
 # our button, the original one that closes the screen again, the screen
-NAV = {"browse": ((471, 26), (165, 37), 2), "info": ((599, 26), (433, 37), 4), "perform": ((727, 26), (712, 37), 7)}
+NAV = {"browse": ((430, 26), (165, 37), 2), "info": ((542, 26), (433, 37), 4), "perform": ((654, 26), (712, 37), 7)}
+GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 
-def shows(screen, layout, source, text, n=0):
-    (x0, y0, x1, y1), want = layout.text(source, text, n)
+def shows(screen, layout, source, text, n=0, colour=None):
+    (x0, y0, x1, y1), want = layout.text(source, text, n, colour)
     return np.array_equal(screen[y0:y1, x0:x1], want)
 
 
@@ -74,6 +77,35 @@ def test_tempo_range_goes_round(player, layout):
         player.key("0x14:0x02")
         player.wait(lambda: not shows(player.screen(), layout, "range", seen[-1]), "the next range", 4)
     assert sorted(seen) == sorted(texts)
+
+
+def test_auto_cue_shows_when_it_is_on(player, layout):
+    was = lamp(player.screen(), layout, "autocue")
+    for want in (not was, was):
+        player.d.key("0x13:0x02:2000")                      # TIME MODE, held
+        time.sleep(2.6)                                     # and let go again
+        player.wait(lambda: lamp(player.screen(), layout, "autocue") == want, f"AUTO CUE shown={want}", 6)
+
+
+def test_loop_length(player, layout):
+    """orange in a loop, grey after it, like the firmware's own"""
+    def showing(text, colour=None):
+        player.wait(lambda: shows(player.screen(), layout, "loop", text, colour=colour), f"loop {text}", 5)
+    showing("--", GREY)
+    player.d.key("0x10:0x10:1500")                          # LOOP IN, held: 4 beats
+    showing("4")
+    for half, text in ((1, "2"), (1, "1"), (1, "1/2"), (1, "1/4"), (0, "1/2"), (0, "1"), (0, "2"), (0, "4"), (0, "8")):
+        player.touch(24 if half else 64, 87)                # in a loop the CALL buttons halve and double it
+        showing(text)
+    player.key("0x10:0x04")                                 # EXIT
+    player.wait(lambda: any(shows(player.screen(), layout, "loop", t, colour=GREY) for t in ("8", "4")), "a grey length", 5)
+    player.key("0x13:0x01")                                 # a loop that is no number of beats
+    player.key("0x10:0x10")
+    time.sleep(1.7)
+    player.key("0x10:0x08")
+    showing("--")
+    player.key("0x10:0x04")
+    player.key("0x13:0x01")
 
 
 @pytest.mark.parametrize("name", NAV)

@@ -8,8 +8,8 @@ from conftest import LENMS, MODEW, POSMS
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
-BROWSE, TAG_LIST, INFO, MENU, PERFORM = [(471 + 64 * i, 26) for i in range(5)]
-MEMORY, DELETE, CALL_BACK = (149, 368), (207, 368), (24, 87)
+BROWSE, TAG_LIST, INFO, MENU, PERFORM = [(430 + 56 * i, 26) for i in range(5)]
+MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}     # on the original screens
 
 
@@ -54,7 +54,7 @@ def test_screens_open(player, spot, want):
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)
 
 
-@pytest.mark.parametrize("spot", [(27, 26), (771, 413), (771, 460)], ids=["usb", "link", "rekordbox"])
+@pytest.mark.parametrize("spot", [(27, 26), (710, 26), (766, 26)], ids=["usb", "link", "rekordbox"])
 def test_sources_open(player, spot):
     player.touch(*spot)
     player.wait(lambda: mode(player) == 2, "the list", 4)
@@ -71,8 +71,8 @@ def test_menu_short_and_long(player, layout):
     player.wait(lambda: mode(player) == 6, "UTILITY", 4)
 
 
-@pytest.mark.parametrize("spot,at,presses", [((709, 368), SYNC, 2), ((29, 466), SLIP, 2), ((573, 368), MT, 2),
-                                             ((29, 408), QUANTIZE, 2), ((518, 368), RANGE, 4)],
+@pytest.mark.parametrize("spot,at,presses", [((718, 368), SYNC, 2), ((239, 368), SLIP, 2), ((589, 368), MT, 2),
+                                             ((137, 368), QUANTIZE, 2), ((541, 368), RANGE, 4)],
                          ids=["sync", "slip", "master tempo", "quantize", "tempo range"])
 def test_switches(player, spot, at, presses):
     seen = [player.bytes(at, 1)[0]]
@@ -91,13 +91,13 @@ def test_memory_call_delete(player):
     pause(player)
     player.key("0x10:0x02")                             # CUE: the cue point is here now
     here = player.u32(POSMS)
-    player.touch(*MEMORY)
+    player.original(*MEMORY)
     player.wait(lambda: points() == 1, "the memory point", 4)
     time.sleep(.5)
-    player.touch(*DELETE)
+    player.original(*DELETE)
     player.wait(lambda: points() == 0, "no memory point", 4)
     time.sleep(.5)
-    player.touch(*MEMORY)
+    player.original(*MEMORY)
     player.wait(lambda: points() == 1, "the memory point", 4)
     player.key("0x10:0x01")
     time.sleep(1)
@@ -106,14 +106,14 @@ def test_memory_call_delete(player):
     player.wait(lambda: abs(player.u32(POSMS) - here) < 40, "the point called", 4)
     for _ in range(2):                                  # the first DELETE after CALL does nothing: the firmware's own way
         time.sleep(.5)
-        player.touch(*DELETE)
+        player.original(*DELETE)
     player.wait(lambda: points() == 0, "no memory point", 4)
 
 
 def test_needle_search(player):
     pause(player)
     for part in (.5, .9, .1):
-        player.touch(round(85 + 618 * part), 440, 400)
+        player.touch(round(8 + 784 * part), 440, 400)
         player.wait(lambda: abs(player.u32(POSMS) / player.u32(LENMS) - part) < .015, f"{part:.0%} of the track", 4)
     player.key("0x10:0x01")
 
@@ -145,22 +145,21 @@ def test_a_sliding_finger_stays_with_its_button(player):
 
     def button(down):
         return {"type": "btn", "data": {"down": down, "button": "left"}}
-    finger(29, 466, button(True))                       # down on SLIP
-    finger(29, 408)                                     # over to QUANTIZE
-    finger(29, 408, button(False))
+    finger(239, 368, button(True))                      # down on SLIP
+    finger(137, 368)                                    # over to QUANTIZE
+    finger(137, 368, button(False))
     q.f.close()                                         # the deck listens to one of these at a time
     q.s.close()
     assert player.bytes(SLIP, 1) != slip and player.bytes(QUANTIZE, 1) == quantize
-    player.touch(29, 466)
+    player.touch(239, 368)
 
 
 def test_pressed_button_lights_up(player, layout):
     def box():
-        return player.screen()[358:378, 123:176]
-    want = layout.background[358:378, 123:176]
+        return player.screen()[70:105, 46:83]
+    want = layout.background[70:105, 46:83]
     assert np.array_equal(box(), want)
-    tap = f"{MEMORY[0]}:{MEMORY[1]}:1200:tap".encode()   # not touch(): that keeps screen() waiting
+    tap = b"64:87:1200:tap"                              # CALL >; not touch(): that keeps screen() waiting
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(tap, ("127.0.0.1", player.d.KEYPORT))
     player.wait(lambda: (box() != want).mean() > .9, "the pressed look", 3)
     player.wait(lambda: np.array_equal(box(), want), "the button as it was", 3)
-    player.touch(*DELETE)

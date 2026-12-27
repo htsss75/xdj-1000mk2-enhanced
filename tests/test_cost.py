@@ -2,8 +2,8 @@
 import os
 import time
 
-PICTURE = 3_300_000             # with our screen it is 2,800,000, with the firmware's own 5,300,000 to 6,000,000
-OURS, UNCACHED = 50_000, 1_200  # our code alone (44,000 and 990): instructions, memory accesses past the cache
+PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,000,000, with the firmware's own 5,300,000 to 6,000,000
+OURS, UNCACHED = 50_000, 1_200  # our code alone (46,000 and 1,040): instructions, memory accesses past the cache
 
 
 def test_a_picture_stays_cheap(start):

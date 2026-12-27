@@ -7,11 +7,11 @@ import struct
 
 import numpy as np
 
-BOTTOM = (72, 399, 728, 479)                    # the black box the overview is in: x0, y0, x1, y1
+BOTTOM = (0, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
 STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
-LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
+LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
-           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12}
+           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13}
 
 
 class Layout:
@@ -45,7 +45,7 @@ class Layout:
         bits, w, h, dx, dy, adv, _ = struct.unpack_from("<HBBbbBB", self.b, at + 4 + (ord(ch) - 32) * 8)
         return struct.unpack_from("<I", self.b, at)[0] + bits * 4, w, h, dx, dy, adv
 
-    def text(self, source, s, n=0):
+    def text(self, source, s, n=0, colour=None):
         """(box, picture) of the n-th field of this source showing s"""
         f = self.fields[SOURCES[source]][n]
         x0, y0, x1, y1 = f["box"]
@@ -69,7 +69,7 @@ class Layout:
                     ink[yy, xx] = max(ink[yy, xx], byte >> 4 if p & 1 else byte & 15)
             x += adv
         for yy, xx in zip(*ink.nonzero()):
-            out[yy, xx] = mix(int(out[yy, xx]), f["col"], int(ink[yy, xx]))
+            out[yy, xx] = mix(int(out[yy, xx]), colour or f["col"], int(ink[yy, xx]))
         return f["box"], out
 
     def waveform(self, w):
@@ -129,23 +129,23 @@ class Layout:
         width, n, length = x1 - x0, len(w["small"]), w["length"]
         tops = np.cumsum(w["small"][:, -3:].astype(int) * weight, 1)
         head = min(w["pos"], length - 1) * width // length
-        out = np.zeros((72, width), np.uint16)
+        out = np.zeros((80, width), np.uint16)
         for x in range(width):
             i, e = x * n // width, max((x + 1) * n // width, x * n // width + 1)
             low, mid, high = max(tops[i:e][::-1], key=lambda t: t[2]) >> 8         # the last of the highest
-            col = np.array([colours[0]] * low + [colours[1]] * (mid - low) + [colours[2]] * (high - mid), np.uint16)[:39]
+            col = np.array([colours[0]] * low + [colours[1]] * (mid - low) + [colours[2]] * (high - mid), np.uint16)[:46]
             if x < head:                                                            # played: half as bright
                 r, g, l = col >> 11, col >> 5 & 63, col & 31
                 col = r // 2 << 11 | g // 2 << 5 | l // 2
-            out[53 - len(col):53, x] = col[::-1]
-            out[55:58, x] = beat if x < head else 0xFFFF
+            out[60 - len(col):60, x] = col[::-1]
+            out[62:65, x] = beat if x < head else 0xFFFF
         minute = [min(x for x in range(width) if x * length // width >= m) for m in range(0, (width - 1) * length // width + 1, 9000)]
-        out[60:66, minute] = 0xFFFF
+        out[67:73, minute] = 0xFFFF
         box = BOTTOM
         whole = np.zeros((box[3] - box[1], box[2] - box[0]), np.uint16)
         dy, dx = y0 - box[1], x0 - box[0]
-        whole[dy:dy + 72, dx:dx + width] = out
-        whole[dy + 14:dy + 58, dx + head - 1:dx + head + 3] = [0, w["head"], w["head"], 0]
+        whole[dy:dy + 80, dx:dx + width] = out
+        whole[dy + 14:dy + 65, dx + head - 1:dx + head + 3] = [0, w["head"], w["head"], 0]
         letters, others = [], []
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
             letter, colour, point, cued = mark(w["marks"][i], memory)
@@ -158,7 +158,7 @@ class Layout:
                 others.append((x, 9, cue))
         for x, shape, colour in others:
             if shape == 9:
-                edged(whole, shapes[9], x, dy + 63, colour, -1)
+                edged(whole, shapes[9], x, dy + 67, colour, -1)
             elif any(abs(x - at) < 8 for at, *_ in letters):
                 edged(whole, tip(shapes[8]), x, dy + 9, colour, 1)
             else:

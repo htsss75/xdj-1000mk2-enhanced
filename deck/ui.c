@@ -45,6 +45,9 @@ typedef unsigned int u32;
 #define SLIPON   0x0D5AE8DCu
 #define SYNCON   0x0D5AE918u
 #define MTON     0x0D5B0E64u
+#define ACUEON   0x0D5B0E51u
+#define LOOPON   0x0D5AE89Cu
+#define LOOPSIZE 0x0E341438u        /* of the loop, or of the one the player would set: see value() */
 
 #define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
 #define CLOSE    0x093847DEu        /* (file, who) */
@@ -106,6 +109,7 @@ static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
     return (u16)(b | b >> 16);
 }
 
+static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
 static u32 font(int i) { return BLOB + B->fonts + (u32)i * (4u + 96u * 8u); }
 static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u32)((c < 32 || c > 127 ? '?' : c) - 32) * 8u); }
 
@@ -152,6 +156,7 @@ static u32 key(int src, const now_t *n)
     case 8: v = R8(RANGE) & 3u; break;
     case 10: v = ok << 8 | R8(TRACKNO); break;
     case 11: case 12: v = ok << 16 | n->bpm; break;
+    case 13: v = R32(LOOPSIZE) << 8 | R8(LOOPON); break;
     }
     return v << 1 | 1u;
 }
@@ -185,6 +190,13 @@ static void value(int src, const now_t *n, char *o)
         break;
     }
     case 10: if (ok) o = two(o, R8(TRACKNO)); else { *o++ = '-'; *o++ = '-'; } break;
+    case 13: {                          /* its number for a length in beats; never seen: 2, 3, 9 and 11 */
+        static const char size[22][5] = {"--", "--", "--", "--", "1/64", "1/32", "1/16", "1/8", "1/4", "--", "1/2", "--",
+                                         "1", "2", "4", "8", "16", "32", "64", "128", "256", "512"};
+        u32 i = R32(LOOPSIZE);
+        for (const char *r = size[i < 22u ? i : 0]; *r; ) *o++ = *r++;
+        break;
+    }
     default: *o++ = '-'; break;         /* player number: not found in this firmware yet */
     }
     *o = 0;
@@ -208,7 +220,8 @@ static void field(const field_t *d, char *s)
         s[k] = 127; s[k + 1] = 0;
     }
     int x0 = (d->align == 0 ? d->x : d->align == 1 ? d->x - w / 2 : d->x - w) - d->x0;
-    for (k = 0; k < 16; k++) ink[k] = mix(d->back, d->col, (u32)k);
+    u16 col = d->src == 13 && R8(LOOPON) != 1 ? look()->beat : d->col;     /* no loop running: its length in grey */
+    for (k = 0; k < 16; k++) ink[k] = mix(d->back, col, (u32)k);
     for (int y = d->y0; y < d->y1; y++) {
         int x = x0;
         for (k = 0; k < (wide + 3) >> 2; k++) line[k] = 0;
@@ -231,8 +244,8 @@ static void field(const field_t *d, char *s)
 
 static u32 lit(u32 which)
 {
-    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON};
-    return which - 1u < 4u && R8(at[which - 1u]) == 1;
+    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON};
+    return which - 1u < 5u && R8(at[which - 1u]) == 1;
 }
 
 static void lamps(void)
@@ -317,7 +330,7 @@ static void live(volatile u32 *q)
     }
     if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; FIT(504, 143); }       /* the waveform */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
-        static const s16 box[4] = {76, 404, 724, 474};
+        static const s16 box[4] = {2, 404, 798, 478};
         b = box; sx = 108; sy = 385; FIT(528, 60);
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */

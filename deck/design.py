@@ -54,7 +54,7 @@ USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151,
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
-           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12}
+           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13}
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
@@ -65,13 +65,13 @@ MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0),
 # track's own gain for it; the overview stacks 0.49 low + 0.32 mid + 0.25 high (beat-link's numbers, and they fit)
 STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
 WAVE_ROWS, WAVE_HEIGHT = 0.6, 78                # rows per value, rows at most above and under the middle line
-OVER_ROWS = 0.7                                 # their marks leave 53 rows for the overview, the firmware's leave us 37
+OVER_ROWS = 0.83                                # 46 rows are free for the bands, over the full width of the screen
 OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
 # without a .2EX file: PWV4's values against PWV6's and PWV5's against PWV7's, on the same tracks
 OVER_COLOUR = [w * v for w, v in zip(OVER, (0.36, 0.42, 0.47))]
 WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 
-LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
+LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5}
 
 
 def font(face, size):
@@ -189,19 +189,18 @@ def build():
     s.box(62, 8, 100, 46, (58, 58, 58))                         # cover (none read yet)
     note(s, 76, 35, (160, 160, 160))
     note(s, 107, 26)
-    s.live("title", 124, 26, (122, 4, 436, 32), "title", 20)
+    s.live("title", 124, 26, (122, 4, 398, 32), "title", 20)
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE)
     s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
     s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
     s.touch((0, 0, 53, 52), (51, 262), grow=0)                  # USB
-    x = 441
-    for name, at in ((["BROWSE"], 165), (["TAG", "LIST"], 299), (["INFO"], 433), (["MENU"], 567), (["PERFORM"], 712)):
-        s.touch((x, 6, x + 60, 46), (at, 37), grow=2)
-        s.button(x, 6, x + 60, 46, name, 10 if len(name[0]) < 7 else 9.5, track=0.5 if len(name[0]) < 7 else 0.3)
-        x += 64
-    for y in (18, 26, 34):
-        s.box(766, y, 789, y, GREY)
+    x = 404
+    for name, w, at in ((["BROWSE"], 57, (165, 37)), (["TAG", "LIST"], 49, (299, 37)), (["INFO"], 49, (433, 37)), (["MENU"], 52, (567, 37)),
+                        (["PERFORM"], 62, (712, 37)), (["LINK"], 49, (51, 161)), (["REKORD", "BOX"], 56, (51, 60))):
+        s.touch((x, 6, x + w - 1, 46), at, grow=2)
+        s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
+        x += w + 3
     # ---- phase row
     for x, d, at in ((6, -1, 675), (46, 1, 748)):
         s.touch((x, 70, x + 36, 104), (at, 264), grow=2)
@@ -225,53 +224,46 @@ def build():
     s.box(6, 344, 53, 391, PANEL, EDGE)
     s.text(30, 359, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
     s.live("player", 30, 383, (10, 363, 50, 388), "regular", 24, WHITE, 1)
-    s.text(95, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5)
-    s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
-    s.box(123, 358, 175, 377, BUTTON, None, 3)
-    s.text(149.5, 371, "MEMORY", "bold", 9.5, WHITE, 1, 0.3)
-    s.touch((123, 358, 175, 377), (748, 190), grow=3)
-    s.touch((181, 358, 233, 377), (675, 190), grow=3)
-    s.box(181, 358, 233, 377, BUTTON, None, 3)
-    s.text(207.5, 371, "DELETE", "bold", 9.5, WHITE, 1, 0.3)
-    s.text(250, 352, "REMAIN", "regular", 9.5, WHITE, 0, 0.4)
-    s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
-    s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
-    s.box(411, 344, 603, 391, PANEL, EDGE, 3)
-    s.text(417, 356, "TEMPO", "regular", 9.5, WHITE, 0, 0.5)
-    s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
-    s.text(481, 382, "%", "light", 10)
-    s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
-    s.touch((492, 353, 543, 382), key=(0x14, 0x02), grow=2)
-    s.touch((548, 353, 598, 382), key=(0x14, 0x04), grow=2)
-    s.touch((684, 353, 734, 382), (675, 353), grow=2)
-    s.touch((739, 353, 790, 382), (748, 353), grow=2)
-    s.live("range", 518, 373, (496, 357, 540, 379), "bold", 13, WHITE, 1)
-    s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
-           lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
-    s.box(609, 344, 795, 391, PANEL, EDGE, 3)
-    s.text(615, 356, "BPM", "regular", 9.5, WHITE, 0, 0.5)
-    s.live("playbpm", 662, 384, (612, 361, 663, 389), "light", 28, WHITE, 2)
-    s.live("playbpm10", 663, 384, (663, 361, 682, 389), "light", 18, WHITE)
-    s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
-           lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
-    s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3)
-    # ---- bottom row
+    s.text(82, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5)
+    s.live("track", 82, 381, (60, 364, 104, 384), "regular", 20, WHITE, 1, 1)
 
     def quantize(col):
-        s.box(3, 399, 54, 418, PANEL, col, 3)
-        s.text(29, 412, "QUANTIZE", "bold", 8.5, col, 1)
-    s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
-    s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
-           lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
-    s.touch((3, 399, 54, 418), key=(0x13, 0x01))
-    s.touch((3, 456, 54, 475), (51, 427))
-    s.touch((746, 399, 796, 428), (51, 161))
-    s.touch((746, 446, 796, 475), (51, 60))
-    s.touch((85, 404, 697, 474), strip=(116, 440, 500), grow=10)
-    s.box(72, 399, 728, 479, BLACK)
-    s.button(746, 399, 796, 428, ["LINK"], 11)
-    s.button(746, 446, 796, 475, ["REKORD", "BOX"], 9.5, track=0.3, lead=10)
-    s.wave, s.over = (0, 113, 800, 309), (85, 400, 703, 472)
+        s.box(110, 353, 163, 382, PANEL, col, 3)
+        s.text(137, 371, "QUANTIZE", "bold", 8.5, col, 1)
+    s.lamp("quantize", (110, 353, 163, 382), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
+    s.touch((110, 353, 163, 382), key=(0x13, 0x01), grow=2)
+    s.text(190, 359, "LOOP", "regular", 9.5, WHITE, 1, 0.5)
+    s.live("loop", 190, 381, (168, 364, 212, 384), "regular", 18, ORANGE, 1)        # grey when no loop is running
+    s.lamp("slip", (216, 353, 261, 382), lambda: s.button(216, 353, 261, 382, ["SLIP"], 11),
+           lambda: s.button(216, 353, 261, 382, ["SLIP"], 11, fill=BLUE))
+    s.touch((216, 353, 261, 382), (51, 427), grow=2)
+    s.text(272, 352, "REMAIN", "regular", 9.5, WHITE, 0, 0.4)
+    s.lamp("autocue", (378, 344, 429, 354), lambda: None, lambda: s.text(404, 352, "AUTO CUE", "bold", 8.5, WHITE, 1, 0.2))
+    s.live("remain", 269, 390, (266, 357, 382, 396), "light", 42, WHITE)
+    s.live("ms", 383, 390, (382, 357, 428, 396), "regular", 19, WHITE)
+    s.box(433, 344, 615, 391, PANEL, EDGE, 3)
+    s.text(439, 356, "TEMPO", "regular", 9.5, WHITE, 0, 0.5)
+    s.live("tempo", 503, 382, (436, 363, 504, 386), "light", 20, WHITE, 2)
+    s.text(505, 382, "%", "light", 10)
+    s.button(517, 353, 564, 382, [], fill=PANEL, edge=(225, 225, 225))
+    s.touch((517, 353, 564, 382), key=(0x14, 0x02), grow=2)
+    s.live("range", 541, 373, (520, 357, 562, 379), "bold", 13, WHITE, 1)
+    s.touch((568, 353, 611, 382), key=(0x14, 0x04), grow=2)
+    s.lamp("mt", (568, 353, 611, 382), lambda: s.button(568, 353, 611, 382, ["MT"], 13),
+           lambda: s.button(568, 353, 611, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
+    s.box(619, 344, 796, 391, PANEL, EDGE, 3)
+    s.text(625, 356, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+    s.live("playbpm", 673, 384, (622, 361, 674, 389), "light", 28, WHITE, 2)
+    s.live("playbpm10", 674, 384, (674, 361, 692, 389), "light", 18, WHITE)
+    s.touch((695, 353, 742, 382), (675, 353), grow=2)
+    s.lamp("sync", (695, 353, 742, 382), lambda: s.button(695, 353, 742, 382, ["SYNC"], 11),
+           lambda: s.button(695, 353, 742, 382, ["SYNC"], 11, fill=BLUE))
+    s.touch((746, 353, 792, 382), (748, 353), grow=2)
+    s.button(746, 353, 792, 382, ["MASTER"], 9.5, track=0.2)
+    # ---- the whole track, from edge to edge. Its last columns on the right are out of reach of the original's needle search
+    s.box(0, 399, 799, 479, BLACK)
+    s.wave, s.over = (0, 113, 800, 309), (8, 400, 792, 480)
+    s.touch((8, 404, 785, 474), strip=(116, 440, 500), grow=10)
     return s
 
 

@@ -13,14 +13,15 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 
 | Works | Not yet |
 |---|---|
-| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM; the menu icon at the top right does nothing |
+| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
-| Overview: hot cue letters in their colours, memory points, minutes, the part already played darker | Phrases (intro, verse, chorus) |
+| Overview over the full width of the screen: hot cue letters in their colours, memory points, minutes, the part already played darker | The green line where the overview is touched while playing (needle countdown); the playhead wrongly takes its colour |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover |
-| QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, messages such as "SYNC ON" | MASTER lamp |
-| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview | A patched `.UPD` for a real player |
+| QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, AUTO CUE, messages such as "SYNC ON" | MASTER lamp |
+| Loop length in beats, orange in a loop and grey after it | 1/2X and 2X on the CALL buttons, which is what they do in a loop |
+| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
 The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider.
@@ -48,7 +49,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 million, 44,000 of them in our code |
+| This one | 2.8 to 3.0 million, 46,000 of them in our code |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 

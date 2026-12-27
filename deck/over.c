@@ -11,12 +11,12 @@
 #define X0 (B->over[0])             /* the track's first column */
 #define Y0 (B->over[1])
 #define WIDTH (B->over[2] - B->over[0])
-#define ROWS 72
-#define BASE 53                     /* the bands stand on this row, */
-#define HIGH 39                     /* this high at most */
-#define BAR 55
-#define FOOT 60                     /* minutes */
-#define CUE 63
+#define ROWS 80
+#define BASE 60                     /* the bands stand on this row, */
+#define HIGH 46                     /* this high at most */
+#define BAR 62
+#define FOOT 67                     /* minutes */
+#define CUE 67
 #define CHUNK 16
 #define MOST 48                     /* marks */
 

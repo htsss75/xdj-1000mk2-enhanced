@@ -4,8 +4,9 @@
   beforeafter.py NAME [REV] [--track FOLDER]
 
 Both go through the same steps in two emulated decks: next track, two hot
-cues, a memory point alone and one on a hot cue, then playing, stopped, a jump
-and another zoom. Written to work/images/NAME/: STEP-1-avant.png, STEP-2-apres.png,
+cues, a memory point alone and one on a hot cue (all set on the original screen,
+which is the same for both), then playing, stopped, another zoom, and a loop with
+AUTO CUE on. Written to work/images/NAME/: STEP-1-avant.png, STEP-2-apres.png,
 and all.png with every pair. REV: what "before" is (HEAD). FOLDER: a copy of the
 ANLZ files of a real track (.DAT, .2EX), shown in place of the test track's.
 """
@@ -22,9 +23,9 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WAVE_LEN, MARKS = 0x0DA7B920, 0x0DA7B920 + 0x2EE10
-ANLZ, POSMS = 0x0B2268A4, 0x0B5DF804
+ANLZ, POSMS, WAVEPOS, MODEW = 0x0B2268A4, 0x0B5DF804, 0x0E3413D4, 0x13BCB740
 PLAY, CUE = "0x10:0x01", "0x10:0x02"
-STEPS = ("lecture", "memory-sur-hotcue", "pause", "zoom")
+STEPS = ("lecture", "pause", "zoom", "boucle")
 
 
 def sections(path):
@@ -70,12 +71,8 @@ def run(build, out, suffix, folder):
     import deck
     import tryui
 
-    def key(spec, wait=.6):
-        deck.key(spec + ":150")
-        time.sleep(wait)
-
-    def touch(x, y, wait=1.0):
-        deck.touch(x, y, 250)
+    def key(spec, wait=.6, ms=150):
+        deck.key(f"{spec}:{ms}")
         time.sleep(wait)
 
     def play(on):
@@ -90,25 +87,45 @@ def run(build, out, suffix, folder):
         n = deck.peek(WAVE_LEN)[0]
         return np.frombuffer(deck.dump(deck.peek(MARKS)[0], 12 * n), "<u4").reshape(-1, 3)[:, 0]
 
+    def until(press, done, name):
+        """the emulated deck loses a press now and then"""
+        for _ in range(4):
+            press()
+            t = time.time()
+            while time.time() - t < 2.5:
+                if done():
+                    time.sleep(.4)
+                    return
+                time.sleep(.1)
+        sys.exit(f"{suffix}: {name} does not work")
+
+    def there(flags):
+        return len(np.nonzero(marks() & flags)[0])
+
     def cue(part):
         """a cue point there; after a jump the emulated deck needs seconds before it accepts one"""
         play(True)                              # needle search is refused while waiting at a cue point
         time.sleep(.8)
         play(False)
-        touch(round(85 + 618 * part), 440, 1.2)
+        n = deck.peek(WAVE_LEN)[0]
+        until(lambda: tryui.original(round(116 + 504 * part), 440), lambda: abs(deck.peek(WAVEPOS)[0] / n - part) < .03, "needle search")
         old = set(np.nonzero(marks() & 4)[0])
-        for _ in range(4):
+
+        def press():
             play(True)
             time.sleep(3)
             play(False)
             key(CUE, .8)
-            if set(np.nonzero(marks() & 4)[0]) - old:
-                return
+        until(press, lambda: set(np.nonzero(marks() & 4)[0]) - old, "CUE")
+
+    def memory():
+        n = there(3)
+        until(lambda: tryui.original(748, 190), lambda: there(3) > n, "MEMORY")
 
     def hot(k):
-        touch(712, 37, 1.3)
-        touch(174 + 124 * k, 184, 1.2)
-        touch(712, 37, 1.3)
+        until(lambda: tryui.original(712, 37), lambda: deck.peek(MODEW)[0] == 7, "PERFORM")
+        until(lambda: deck.touch(174 + 128 * k, 184), lambda: there(0x20 << k), "the pad")
+        until(lambda: deck.touch(712, 37), lambda: deck.peek(MODEW)[0] == 1, "PERFORM")
         play(True)
         key(CUE, .8)                            # back to the cue point
 
@@ -125,21 +142,22 @@ def run(build, out, suffix, folder):
         cue(.12)
         hot(0)
         cue(.62)
-        touch(149, 368)                         # MEMORY
+        memory()
         cue(.36)
         hot(1)
-        touch(149, 368)
+        memory()
         play(True)
         time.sleep(2.5)
         shot("lecture")
         play(False)
-        shot("memory-sur-hotcue")
-        deck.touch(330, 440, 250)
-        time.sleep(1.5)
         shot("pause")
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0E:255:50:rot", ("127.0.0.1", deck.KEYPORT))
         time.sleep(1)
         shot("zoom")
+        play(True)
+        key("0x13:0x02", 3, 2200)               # TIME MODE held: AUTO CUE
+        key("0x10:0x10", 2.6, 1500)             # LOOP IN held: 4 beats
+        shot("boucle")
         d = marks() & ~np.uint32(0x18)
         print(suffix, "marks:", [(int(i), hex(d[i])) for i in np.nonzero(d)[0]])
     finally:

@@ -10,7 +10,7 @@ from layout import BOTTOM, STEM
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
-MEMORY, DELETE, PERFORM = (149, 368), (207, 368), (712, 37)      # PERFORM: the same place on both screens
+MEMORY, DELETE, PERFORM, BACK = (748, 190), (675, 190), (654, 26), (712, 37)     # all but the third: on the original screens
 HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
 WHITE, RED = 0xFFFF, 0xF800
 
@@ -89,11 +89,11 @@ def play(player):
 
 def perform(player, pad):
     """set a hot cue on the original's PERFORM screen, and back"""
-    for spot, mode in ((PERFORM, 7), (pad, 7), (PERFORM, 1)):
+    for spot, mode in ((PERFORM, 7), (pad, 7), (BACK, 1)):
         time.sleep(.6)
         old = flags(player)
         player.touch(*spot)
-        player.wait(lambda: player.u32(MODEW) == mode and (spot is PERFORM or flags(player) != old), "that button's effect", 5)
+        player.wait(lambda: player.u32(MODEW) == mode and (spot is not pad or flags(player) != old), "that button's effect", 5)
     time.sleep(.8)
 
 
@@ -148,7 +148,7 @@ def test_loop_and_cues_show_at_once(track, layout, stick):
     track.wait(lambda: flags(track) & 8, "the loop")
     pause(track)
     assert_drawn(track, layout, stick)
-    track.touch(*MEMORY)
+    track.original(*MEMORY)
     track.wait(lambda: flags(track) & 1, "the memory point")
     assert_drawn(track, layout, stick)
     track.key(EXIT)
@@ -169,7 +169,7 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
     pause(track)
     track.key(CUE)
     time.sleep(.5)
-    track.touch(*MEMORY)
+    track.original(*MEMORY)
     track.wait(lambda: both(3, 4), "a memory point at the cue point")
     perform(track, HOT_B)
     at = track.wait(both, "a memory point and hot cue B at one place")[0]
@@ -180,14 +180,14 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
     pause(track)
     assert flags(track, at) & 3 == 1                        # not standing on it: in its own colour
     assert_drawn(track, layout, stick)
-    x = at * 618 // track.u32(TRACK) + 85
+    x = at * 784 // track.u32(TRACK) + 8
     shown = track.screen()[400:416, x - 6:x + 7]
     assert (shown == 0x07E0).any() and (shown[13:] == RED).any()        # the letter, the tip under it
     track.touch(*CALL_BACK)                                 # only the point the player stands on can be deleted
     time.sleep(1)
     for _ in range(3):
         if flags(track, at) & 3:
-            track.touch(*DELETE)
+            track.original(*DELETE)
             time.sleep(.8)
     assert not flags(track, at) & 3 and flags(track, at) & 0x40
     assert_drawn(track, layout, stick)
@@ -196,8 +196,8 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
 def test_playhead_is_red_when_needle_search_works(track, layout):
     def colours():
         s = track.screen()
-        x = track.u32(WAVEPOS) * 618 // track.u32(TRACK) + 85
-        return {int(s[200, 399]), int(s[200, 400]), int(s[70, 399]), int(s[310, 400]), int(s[450, x])}
+        x = track.u32(WAVEPOS) * 784 // track.u32(TRACK) + 8
+        return {int(s[200, 399]), int(s[200, 400]), int(s[70, 399]), int(s[310, 400]), int(s[460, x])}
     play(track)
     track.wait(lambda: colours() == {WHITE}, "a white playhead")
     pause(track)
@@ -211,7 +211,7 @@ def test_overview_follows_a_jump(track, layout, stick):
     time.sleep(.5)
     pause(track)
     for part in (.8, .3):
-        track.touch(round(85 + 618 * part), 440, 400)
+        track.touch(round(8 + 784 * part), 440, 400)
         track.wait(lambda: abs(track.u32(WAVEPOS) / track.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
         assert_drawn(track, layout, stick)
 

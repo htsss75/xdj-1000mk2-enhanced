@@ -126,6 +126,7 @@ if __name__ == "__main__":
         tryui.install()
         time.sleep(1.5)
     s = span(float(secs))
+    deck.stop()
     n, total = runs(s, PAINTER), work(s)
     print(f"{what}: {n} pictures, {total / n:,.0f} instructions each")
     for f, c in [x for x in by_function(s).most_common(24) if x[0] not in {function(a) for a in SEARCH}]:

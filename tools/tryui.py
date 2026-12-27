@@ -51,6 +51,18 @@ def install(out=deck.RUN):
     return count
 
 
+def original(x, y, ms=250):
+    """touch the original playing screen: ours steps aside meanwhile"""
+    on = deck.peek(CODE + 12)[0]
+    deck.write(on, struct.pack("<I", 0))
+    time.sleep(.2)
+    try:
+        deck.touch(x, y, ms)
+        time.sleep(.2)
+    finally:
+        deck.write(on, struct.pack("<I", 1))
+
+
 if __name__ == "__main__":
     a = [v for v in sys.argv[1:] if not v.startswith("--")]
     out = a[0] if a else os.path.join(deck.IMAGES, "ui.png")

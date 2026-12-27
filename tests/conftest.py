@@ -117,6 +117,11 @@ class Deck:
     def touch(self, x, y, ms=250):
         self.d.touch(x, y, ms)
 
+    def original(self, x, y):
+        """touch the original playing screen, for the buttons ours does not have"""
+        import tryui
+        tryui.original(x, y)
+
     def monitor(self, line):
         return self.d.Qmp().hmp(line).strip()
 

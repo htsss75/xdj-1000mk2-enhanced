@@ -44,7 +44,6 @@ static struct {
     u16 seen[RING];                 /* what it said when the column was drawn */
 } wave;
 
-static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
 static u32 be32(u32 a) { const u8 *p = (const u8 *)a; return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 static int in_ram(u32 a) { return a - 0x08000000u < 0x10000000u && !(a & 3u); }
 
