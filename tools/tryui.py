@@ -80,8 +80,10 @@ def install_exfat(out=deck.RUN):
 
 
 def original(x, y, ms=250):
-    """touch the original playing screen: ours steps aside meanwhile"""
+    """touch the original playing screen: ours, if it is there, steps aside meanwhile"""
     on = deck.peek(CODE + 12)[0]
+    if not on:
+        return deck.touch(x, y, ms)
     deck.write(on, struct.pack("<I", 0))
     time.sleep(.2)
     try:

@@ -85,7 +85,7 @@ $PY -m pytest tests -n 6 --dist worksteal     # about two minutes, six emulators
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
 
-`tools/beforeafter.py NAME` takes the last commit and the working tree through the same steps and puts their pictures side by side in `work/images/NAME/`.
+`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 
