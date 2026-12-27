@@ -1,0 +1,14 @@
+# Pioneer firmware and everything built from it or for it: never publish
+official-firmwares/
+*.UPD
+*.upd
+work/
+*.blob
+*.bin
+*.elf
+
+# local copy of XDJ Mod Studio, for reference
+vendor/
+
+__pycache__/
+.DS_Store

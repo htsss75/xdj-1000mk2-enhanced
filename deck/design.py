@@ -1,0 +1,304 @@
+#!/usr/bin/env python3
+"""Draw our CDJ-1500X style playing screen and pack it for the deck.
+
+  design.py OUT.bin [--png PICTURE.png]
+
+Positions, colours and letter shapes are measured on pictures of the real
+1500X. Its screen is 800x499 at our width and ours is 800x480, so everything
+from the info row down is 19 px higher and the waveform is that much shorter.
+
+Fonts: Helvetica Neue (labels, digits), read from this Mac and only drawn into
+the file, and Figtree (SIL OFL, titles). Helvetica Neue belongs to its owner:
+a build made with it stays on this computer.
+
+File, little endian (read by ui.c):
+  u32 magic 'DK01', size, picture, fields, count, fonts, count, lamps, count
+  s16 waveform box x0 y0 x1 y1, overview box x0 y0 x1 y1
+  picture: u32 row[480] (from the picture's start), rows of {u16 run, u16 colour}
+  field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
+           box x0 y0 x1 y1; u16 colour, pad
+  font   : u32 glyphs (from the file's start), then the 96 glyph heads
+           {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
+  lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start),
+           w*h colours. The unlit look is part of the picture.
+"""
+import os
+import struct
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HN = "/System/Library/Fonts/HelveticaNeue.ttc"
+FIG = os.path.join(HERE, "fonts", "Figtree-VF.ttf")
+FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1)}
+W, H = 800, 480
+
+BLACK, PANEL, BUTTON = (0, 0, 0), (24, 24, 24), (50, 50, 50)
+WHITE, GREY, DIM = (255, 255, 255), (150, 150, 150), (96, 96, 96)
+EDGE, LINE = (120, 120, 120), (70, 70, 70)
+USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151, 216)
+REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
+
+SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
+           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12}
+LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
+
+
+def font(face, size):
+    if face == "title":
+        f = ImageFont.truetype(FIG, size)
+        f.set_variation_by_axes([450])
+        return f
+    path, index = FACE[face]
+    return ImageFont.truetype(path, size, index=index)
+
+
+class Screen:
+    SS = 4                                      # shapes are drawn 4x and scaled down
+
+    def __init__(self):
+        self.img = Image.new("RGB", (W, H), BLACK)
+        self.fields, self.fonts, self.lamps = [], [], []
+
+    def box(self, x0, y0, x1, y1, fill=None, edge=None, rad=0, width=1):
+        """x1, y1 are the last pixels inside, like the measured numbers"""
+        s = self.SS
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        m = Image.new("L", (w * s, h * s), 0)
+        d = ImageDraw.Draw(m)
+        d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), rad * s, fill=255)
+        if edge:
+            self.img.paste(edge, (x0, y0), m.resize((w, h), Image.LANCZOS))
+            i = width * s
+            m = Image.new("L", (w * s, h * s), 0)
+            ImageDraw.Draw(m).rounded_rectangle((i, i, w * s - 1 - i, h * s - 1 - i),
+                                                max(rad - width, 0) * s, fill=255)
+        if fill or edge:
+            self.img.paste(fill or PANEL, (x0, y0), m.resize((w, h), Image.LANCZOS))
+
+    def poly(self, points, fill):
+        s = self.SS
+        m = Image.new("L", (W * s, H * s), 0)
+        ImageDraw.Draw(m).polygon([(x * s, y * s) for x, y in points], fill=255)
+        self.img.paste(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
+
+    def text(self, x, y, s, face, size, col=WHITE, align=0, track=0.0):
+        """y = baseline; track = extra space between letters, px"""
+        f = font(face, size)
+        d = ImageDraw.Draw(self.img)
+        w = f.getlength(s) + track * (len(s) - 1)
+        x -= w * align / 2
+        if not track:
+            d.text((x, y), s, font=f, fill=col, anchor="ls")
+            return
+        for c in s:
+            d.text((x, y), c, font=f, fill=col, anchor="ls")
+            x += f.getlength(c) + track
+
+    def button(self, x0, y0, x1, y1, lines, size=10, fill=BUTTON, edge=None, col=WHITE, track=0.6, rad=3, lead=12):
+        self.box(x0, y0, x1, y1, fill, edge, rad, 2 if edge else 1)
+        cap = size * 0.714
+        y = (y0 + y1 + 1) / 2 + cap / 2 - lead * (len(lines) - 1) / 2
+        for ln in lines:
+            self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
+            y += lead
+
+    def lamp(self, which, box, off, on):
+        """off() and on() draw the two looks inside box (x0, y0, x1, y1)"""
+        keep = self.img.copy()
+        on()
+        x0, y0, x1, y1 = box
+        self.lamps.append((LAMPS[which], x0, y0, self.img.crop((x0, y0, x1 + 1, y1 + 1))))
+        self.img = keep
+        off()
+
+    def live(self, source, x, y, box, face, size, col=WHITE, align=0, track=0):
+        key = (face, size, track)
+        if key not in self.fonts:
+            self.fonts.append(key)
+        self.fields.append((SOURCES[source], self.fonts.index(key), align, x, y, box, col))
+
+
+def note(s, x, y, col=WHITE):
+    """quaver, x = left edge, y = bottom"""
+    d = 4
+    im = Image.new("L", (12 * d * 2, 16 * d * 2), 0)
+    p = ImageDraw.Draw(im)
+    k = d * 2
+    p.ellipse((0, 10.5 * k, 5 * k, 14.5 * k), fill=255)
+    p.rectangle((3.8 * k, 1 * k, 5 * k, 12.5 * k), fill=255)
+    p.polygon([(4.2 * k, 1 * k), (9.4 * k, 5.2 * k), (8.4 * k, 9 * k), (7.6 * k, 9 * k), (7.6 * k, 6 * k), (4.2 * k, 4.4 * k)], fill=255)
+    s.img.paste(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
+
+
+def build():
+    s = Screen()
+    # ---- top bar
+    s.box(0, 0, 799, 52, PANEL)
+    s.box(0, 0, 53, 52, USB)
+    s.box(0, 0, 13, 13, BLACK)
+    s.live("player", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)
+    s.box(22, 11, 32, 25, None, WHITE, 1)                       # a stick
+    s.box(23, 12, 31, 24, USB)
+    s.box(20, 20, 34, 37, WHITE, None, 2)
+    s.box(24, 14, 25, 16, WHITE)
+    s.box(29, 14, 30, 16, WHITE)
+    s.text(27, 48, "USB", "regular", 10, WHITE, 1, 0.3)
+    s.box(62, 8, 100, 46, (58, 58, 58))                         # cover (none read yet)
+    note(s, 76, 35, (160, 160, 160))
+    note(s, 107, 26)
+    s.live("title", 124, 26, (122, 4, 436, 32), "title", 20)
+    s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
+    s.box(163, 38, 163, 45, LINE)
+    s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
+    s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
+    x = 441
+    for name in (["BROWSE"], ["TAG", "LIST"], ["INFO"], ["MENU"], ["PERFORM"]):
+        s.button(x, 6, x + 60, 46, name, 10 if len(name[0]) < 7 else 9.5, track=0.5 if len(name[0]) < 7 else 0.3)
+        x += 64
+    for y in (18, 26, 34):
+        s.box(766, y, 789, y, GREY)
+    # ---- phase row
+    for x, d in ((6, -1), (46, 1)):
+        s.box(x, 70, x + 36, 104, BUTTON, None, 5)
+        c = x + 18.5
+        s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
+    s.text(44.5, 65, "CALL", "bold", 9, GREY, 1, 0.6)
+    s.box(94, 66, 105, 77, ORANGE)
+    s.text(116, 76, "--.-", "regular", 15, ORANGE)
+    s.text(149, 76, "Bars", "regular", 9, ORANGE, 0, 0.4)
+    s.text(116, 98, "--.-", "regular", 15, SKY)
+    s.text(149, 98, "Bars", "regular", 9, SKY, 0, 0.4)
+    s.box(399, 59, 400, 106, WHITE)
+    # ---- waveform
+    s.box(399, 110, 400, 311, WHITE)
+    s.poly([(394, 316), (406, 316), (400, 308)], ORANGE)
+    s.box(723, 316, 755, 330, BLACK, BLUE)
+    s.text(739.5, 327, "ZOOM", "medium", 9, SKY, 1, 0.5)
+    s.text(764, 327, "GRID", "medium", 9, DIM, 0, 0.5)
+    # ---- info row
+    s.box(0, 337, 799, 479, PANEL)
+    s.box(6, 344, 53, 391, PANEL, EDGE)
+    s.text(30, 359, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
+    s.live("player", 30, 383, (10, 363, 50, 388), "regular", 24, WHITE, 1)
+    s.text(95, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5)
+    s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
+    s.box(123, 358, 175, 377, BUTTON, None, 3)
+    s.text(149.5, 371, "MEMORY", "bold", 9.5, WHITE, 1, 0.3)
+    s.box(181, 358, 233, 377, BUTTON, None, 3)
+    s.text(207.5, 371, "DELETE", "bold", 9.5, WHITE, 1, 0.3)
+    s.text(250, 352, "REMAIN", "regular", 9.5, WHITE, 0, 0.4)
+    s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
+    s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
+    s.box(411, 344, 603, 391, PANEL, EDGE, 3)
+    s.text(417, 356, "TEMPO", "regular", 9.5, WHITE, 0, 0.5)
+    s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
+    s.text(481, 382, "%", "light", 10)
+    s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
+    s.live("range", 518, 373, (495, 357, 541, 379), "bold", 13, WHITE, 1)
+    s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
+           lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
+    s.box(609, 344, 795, 391, PANEL, EDGE, 3)
+    s.text(615, 356, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+    s.live("playbpm", 662, 384, (612, 361, 663, 389), "light", 28, WHITE, 2)
+    s.live("playbpm10", 663, 384, (663, 361, 682, 389), "light", 18, WHITE)
+    s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
+           lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
+    s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3)
+    # ---- bottom row
+
+    def quantize(col):
+        s.box(3, 399, 54, 418, PANEL, col, 3)
+        s.text(29, 412, "QUANTIZE", "bold", 8.5, col, 1)
+    s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
+    s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
+           lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
+    s.box(72, 399, 728, 479, BLACK)
+    s.button(746, 399, 796, 428, ["LINK"], 11)
+    s.button(746, 446, 796, 475, ["REKORD", "BOX"], 9.5, track=0.3, lead=10)
+    s.wave, s.over = (0, 113, 800, 309), (76, 404, 724, 474)
+    return s
+
+
+def c565(c):
+    return (c[0] * 31 + 127) // 255 << 11 | (c[1] * 63 + 127) // 255 << 5 | (c[2] * 31 + 127) // 255
+
+
+def picture(img):
+    px, rows, runs = img.load(), [], b""
+    for y in range(H):
+        rows.append(4 * H + len(runs))
+        x = 0
+        while x < W:
+            c, n = c565(px[x, y]), 1
+            while x + n < W and c565(px[x + n, y]) == c:
+                n += 1
+            runs += struct.pack("<HH", n, c)
+            x += n
+    return struct.pack(f"<{H}I", *rows) + runs
+
+
+def glyphs(face, size, track):
+    f, heads, bits = font(face, size), b"", b""
+    digit = max(f.getlength(c) for c in "0123456789")
+    for code in range(32, 128):
+        ch = "\u2026" if code == 127 else "\u00b1" if code == 96 else chr(code)      # ` = plus-minus
+        adv = digit if ch.isdigit() and face != "title" else f.getlength(ch)
+        x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
+        x0, x1 = x0 - 1, x1 + 1
+        w, h = max(x1 - x0, 0), max(y1 - y0, 0)
+        shift = (adv - f.getlength(ch)) / 2
+        if ch == " ":
+            w = h = 0
+        im = Image.new("L", (w or 1, h or 1), 0)
+        if w:
+            ImageDraw.Draw(im).text((shift - x0, -y0), ch, font=f, fill=255, anchor="ls")
+        a = [(v * 15 + 127) // 255 for v in im.tobytes()] if w else []
+        a += [0] * (len(a) & 1)
+        b = bytes(a[i] | a[i + 1] << 4 for i in range(0, len(a), 2))
+        b += bytes(-len(b) % 4)
+        heads += struct.pack("<HBBbbBB", len(bits) // 4, w, h, x0, y0, round(adv + track), 0)
+        bits += b
+    return heads, bits
+
+
+HEAD = 52
+
+
+def pack(s):
+    pic = picture(s.img)
+    at_fields = HEAD + len(pic)
+    fl = b"".join(struct.pack("<4B6hHH", src, fo, al, 0, x, y, *box, c565(col), 0) for src, fo, al, x, y, box, col in s.fields)
+    at_fonts = at_fields + len(fl)
+    sets = [glyphs(*k) for k in s.fonts]
+    at_bits = at_fonts + len(sets) * (4 + 96 * 8)
+    fo, bits = b"", b""
+    for heads, b in sets:
+        fo += struct.pack("<I", at_bits + len(bits)) + heads
+        bits += b
+    at_lamps = at_bits + len(bits)
+    at_pics = at_lamps + 16 * len(s.lamps)
+    la, pics = b"", b""
+    for which, x, y, im in s.lamps:
+        la += struct.pack("<6HI", which, x, y, *im.size, 0, at_pics + len(pics))
+        b = b"".join(struct.pack("<H", c565(im.getpixel((i, j)))) for j in range(im.height) for i in range(im.width))
+        pics += b + bytes(-len(b) % 4)
+    size = at_pics + len(pics)
+    head = struct.pack("<9I8h", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
+                       at_lamps, len(s.lamps), *s.wave, *s.over)
+    assert len(head) == HEAD
+    return head + pic + fl + fo + bits + la + pics
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if not a:
+        sys.exit(__doc__)
+    scr = build()
+    data = pack(scr)
+    with open(a[0], "wb") as out:
+        out.write(data)
+    if "--png" in a:
+        scr.img.save(a[a.index("--png") + 1])
+    print(f"{a[0]}: {len(data)} bytes, {len(scr.fields)} live values, {len(scr.fonts)} fonts")
