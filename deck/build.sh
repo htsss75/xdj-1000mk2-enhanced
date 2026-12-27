@@ -2,7 +2,7 @@
 # Build the screen code: build.sh [OUTDIR]   (default work/run)
 # CODE and BLOB are free memory in the emulator only; not checked on a player.
 set -e
-HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$HERE")
+HERE=$(cd "$(dirname "$0")" && pwd); ROOT=${ROOT:-$(dirname "$HERE")}
 SH=$ROOT/work/sh-tools/bin; OUT=${1:-$ROOT/work/run}; CODE=${CODE:-0x0A000000}
 cd "$HERE"
 "$SH/sh-elf-gcc" -m4-nofpu -mdiv=call-div1 -ml -O2 -Wall -Wextra -ffreestanding -fno-builtin -nostdlib \

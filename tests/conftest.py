@@ -1,0 +1,174 @@
+"""End-to-end tests: the real 1.45 firmware in the emulator, with our code in it.
+
+They need the setup described in the README (the firmware is Pioneer's and is
+not in this repository); without it they are skipped.
+
+  python -m pytest tests -n 4 --dist loadfile      one emulator per worker
+
+DECK_SRC=FOLDER tests another copy of deck/ (to see a test fail on purpose).
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+import numpy as np
+import pytest
+
+WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.dirname(os.path.abspath(__file__))]
+
+# set, not setdefault: the workers inherit the main process's environment
+os.environ["DECK_RUN"] = tempfile.mkdtemp(prefix="deck-", dir="/tmp")       # short: it holds sockets
+os.environ["DECK_PORT"] = str(40200 + int(WORKER[2:]))
+
+NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build": "work/qemu-build/qemu-system-sh4",
+          "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
+          "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc"}
+STICK = os.path.join(ROOT, NEEDED["the test stick"])
+MODEW, POSMS, LENMS, BPM100, TITLE = 0x13BCB740, 0x0B5DF804, 0x0B5E5088, 0x0B5E5050, 0x0B5F1308
+
+
+def pytest_unconfigure():
+    shutil.rmtree(os.environ["DECK_RUN"], ignore_errors=True)
+
+
+def pytest_collection_modifyitems(items):
+    missing = [k for k, p in NEEDED.items() if not os.path.exists(os.path.join(ROOT, p))]
+    if missing:
+        for i in items:
+            i.add_marker(pytest.mark.skip(reason="missing: " + ", ".join(missing) + " (see README)"))
+
+
+@pytest.fixture(scope="session")
+def built(tmp_path_factory):
+    """the code and the layout, built from the sources as they are now"""
+    out, src = str(tmp_path_factory.mktemp("deck")), os.environ.get("DECK_SRC", os.path.join(ROOT, "deck"))
+    subprocess.run(["sh", os.path.join(src, "build.sh"), out], check=True, capture_output=True, text=True)
+    subprocess.run([sys.executable, os.path.join(src, "design.py"), os.path.join(out, "ui.blob")],
+                   check=True, capture_output=True, text=True)
+    return out
+
+
+@pytest.fixture(scope="session")
+def layout(built):
+    from layout import Layout
+    return Layout(os.path.join(built, "ui.blob"))
+
+
+class Deck:
+    """a running emulated player"""
+
+    def __init__(self, built=None, before=None, args=""):
+        import deck
+        self.d, self.counters = deck, None
+        deck.stop()
+        time.sleep(.5)
+        deck.start("loaded", args=args)
+        try:
+            self.wait(lambda: self.u32(MODEW) == 1, "the playing screen", 15)
+            time.sleep(.5)
+            if before:
+                before(self)
+            if built:
+                import tryui
+                self.counters = tryui.install(built)
+                self.wait(lambda: self.count("full paints"), "our screen", 10)
+                time.sleep(.4)
+        except BaseException:
+            deck.stop()
+            raise
+
+    COUNTS = ("frames", "full paints", "stock lists not sent", "pictures moved", "texts off", "values drawn", "tracks loaded",
+              "columns", "whole waveforms", "stock waveforms saved")
+
+    def count(self, name):
+        return self.u32(self.counters + 4 * self.COUNTS.index(name))
+
+    def bytes(self, a, n):
+        return self.d.dump(a, n)
+
+    def u32(self, a):
+        return self.d.peek(a)[0]
+
+    def u16(self, a):
+        return int.from_bytes(self.bytes(a, 2), "little")
+
+    def title(self):
+        return self.bytes(TITLE, 180).decode("utf-16-le", "replace").split("\0")[0]
+
+    def key(self, spec):
+        """press and release; the next press has to come after the release"""
+        self.d.key(spec + ":150")
+        time.sleep(.4)
+
+    def touch(self, x, y):
+        self.d.touch(x, y)
+
+    def monitor(self, line):
+        return self.d.Qmp().hmp(line).strip()
+
+    def alive(self):
+        """still running, and still composing frames"""
+        n = self.count("frames")
+        return "running" in self.monitor("info status") and self.wait(lambda: self.count("frames") > n, "new frames", 5)
+
+    def screen(self):
+        """what the player shows, RGB565 like its own memory"""
+        a = np.asarray(self.d.shot(os.path.join(self.d.RUN, "test.png")).convert("RGB"), np.uint16)
+        return (a[..., 0] >> 3) << 11 | (a[..., 1] >> 2) << 5 | a[..., 2] >> 3
+
+    def wait(self, what, name, timeout=8):
+        t = time.time()
+        while time.time() - t < timeout:
+            try:
+                v = what()
+                if v:
+                    return v
+            except (OSError, ValueError):
+                pass
+            time.sleep(.1)
+        pytest.fail(f"waited {timeout} s for {name}")
+
+    def next_track(self, key="0x12:0x02"):
+        old = self.title()
+        self.key(key)
+        self.wait(lambda: self.title() not in ("", old) and 0 < self.u32(LENMS) < 6000000, "another track", 10)
+        time.sleep(1)
+        return self.title()
+
+
+@pytest.fixture(scope="module")
+def player(built):
+    """one deck for the tests of a file: each leaves it on the playing screen"""
+    d = Deck(built)
+    yield d
+    d.d.stop()
+
+
+@pytest.fixture
+def start(built):
+    """start(before=...): a deck of its own for a test that breaks things"""
+    made = []
+
+    def go(before=None, ours=True, args=""):
+        made.append(Deck(built if ours else None, before, args))
+        return made[-1]
+    yield go
+    for d in made:
+        d.d.stop()
+
+
+@pytest.fixture(scope="session")
+def stick():
+    """the analysis files on the test stick: {folder: {extension: bytes}}"""
+    from pyfatfs.PyFatFS import PyFatFS
+    fs, out = PyFatFS(STICK, offset=63 * 512, read_only=True), {}
+    for p in fs.walk.files("/"):
+        folder, name = p.rsplit("/", 1)
+        if name.upper().startswith("ANLZ0000."):
+            out.setdefault(folder, {})[name[-3:].upper()] = fs.readbytes(p)
+    return out

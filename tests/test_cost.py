@@ -1,0 +1,20 @@
+"""What a picture costs the player: instructions, counted by a QEMU plugin."""
+import os
+import time
+
+PICTURE = 3_300_000             # with our screen it is 3,000,000, with the firmware's own 5,300,000 to 6,000,000
+OURS, UNCACHED = 50_000, 1_200  # our code alone (36,000 and 710): instructions, memory accesses past the cache
+
+
+def test_a_picture_stays_cheap(start):
+    import cost
+    player = start(args=cost.args())
+    player.wait(lambda: os.path.exists(cost.out()), "the counter", 5)
+    player.next_track()
+    time.sleep(2.5)                             # loading a track costs too, once
+    s = cost.span(4)
+    n = cost.runs(s, cost.PAINTER)
+    total, (ours, uncached) = cost.work(s) / n, cost.ours(s)
+    print(f"{n} pictures, {total:,.0f} instructions each; ours {ours / n:,.0f}, {uncached / n:,.0f} past the cache")
+    assert n > 20
+    assert total < PICTURE and ours / n < OURS and uncached / n < UNCACHED

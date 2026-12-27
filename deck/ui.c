@@ -3,7 +3,8 @@
  * The firmware draws with command lists for the 2D engine. We see every list
  * just before it is sent. While the playing screen is up:
  *  - lists that draw the firmware's own buttons and labels into the UI picture
- *    lose their draw commands, so our picture stays;
+ *    are not sent, so our picture stays (it sends 70 of them per picture, each
+ *    a round trip to the 2D engine, though nothing has changed);
  *  - the list that puts the finished screen together is our clock: before it
  *    goes out we paint our background once, then only the values that changed;
  *  - the firmware's live waveform pictures are kept, moved and stretched into
@@ -21,7 +22,9 @@ typedef unsigned int u32;
 #define R32(a) (*(volatile u32 *)(a))
 #define R16(a) (*(volatile u16 *)(a))
 #define R8(a)  (*(volatile u8 *)(a))
-#define RAW(p) (((u32)(p) & 0x1FFFFFFFu) | 0xA0000000u)       /* past the cache */
+#define RAW(p) (((u32)(p) & 0x1FFFFFFFu) | 0xA0000000u)       /* past the cache: for what the 2D engine reads */
+/* the firmware's variables are read at the addresses it uses itself, through the
+ * cache: memory can be behind (the emulator has no cache and would not show it) */
 
 #ifndef BLOB
 #define BLOB 0x0A020000u
@@ -41,24 +44,39 @@ typedef unsigned int u32;
 #define SYNCON   0x0D5AE918u
 #define MTON     0x0D5B0E64u
 
+#define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {0, extension, 0}[n], n, name) */
+#define EXTNAME  0xA80D2810u        /* its own "EXT" string */
+
+/* what its interrupt does when the 2D engine has finished a list */
+#define TARGET   0x09611228u        /* () -> the picture last drawn into */
+#define IDLE     0x09610CD8u        /* (picture): no longer being drawn into */
+#define SIGNAL   0x0958951Cu        /* (event, bits) */
+#define FINISHED 0x13BE5404u        /* the event the drawing code waits for */
+
 #define NOP 0x08000000u
 #define MAXF 32
 
 typedef struct {
     u32 magic, size, pic, fields, nf, fonts, nfonts, lamps, nlamps;
     s16 wave[4], over[4];
+    u32 look;
 } blob_t;
-typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, pad2; } field_t;
+typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
+typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], pad; u8 high[3][256]; u16 weight[4];
+               u16 stored, cue, memory[9], pad2; u8 shape[10][169]; } look_t;
 #define B ((const blob_t *)BLOB)
 
 u32 ui_on = 1;
-u32 ui_count[8];                    /* 0 frames, 1 full paints, 2 commands off, 3 pictures moved, 4 texts off, 5 fields */
+/* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
+ * 7 waveform columns drawn, 8 whole waveforms drawn, 9 stock waveforms saved */
+u32 ui_count[10];
 static u32 painted, last[MAXF], shown;     /* shown: one bit per lit lamp */
+static u32 over_shown;              /* the track whose overview is on the picture */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 
-static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(RAW(MODEW)) == 1; }
+static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1; }
 
 /* ------------------------------------------------------------- painting -- */
 static void picture(int x0, int y0, int x1, int y1)
@@ -87,21 +105,6 @@ static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
 static u32 font(int i) { return BLOB + B->fonts + (u32)i * (4u + 96u * 8u); }
 static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u32)((c < 32 || c > 127 ? '?' : c) - 32) * 8u); }
 
-static void letter(u32 f, const glyph_t *g, int x, int y, const field_t *d)
-{
-    const u8 *bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u);
-    u32 p = 0;
-    for (int j = 0; j < g->h; j++) {
-        int yy = y + g->dy + j, in = yy >= d->y0 && yy < d->y1;
-        u16 *row = L + yy * 800;
-        for (int i = 0; i < g->w; i++, p++) {
-            u32 a = p & 1 ? bits[p >> 1] >> 4 : bits[p >> 1] & 15u;
-            int xx = x + g->dx + i;
-            if (a && in && xx >= d->x0 && xx < d->x1) row[xx] = mix(row[xx], d->col, a);
-        }
-    }
-}
-
 /* --------------------------------------------------------------- values -- */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
@@ -117,7 +120,7 @@ static char *title(char *o)
 {
     static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
     for (int i = 0; i < 90; i++) {
-        u32 c = R16(RAW(TITLE + 2u * (u32)i));
+        u32 c = R16(TITLE + 2u * (u32)i);
         if (!c) break;
         if (c == 0x2019u || c == 0x2018u || c == '`') c = '\'';
         else if (c == 0x2013u || c == 0x2014u) c = '-';
@@ -129,9 +132,29 @@ static char *title(char *o)
 
 typedef struct { u32 len, left, bpm; int tempo; } now_t;      /* bpm: as played, x10, 0 = none */
 
+/* changes when the text would; never 0. Much cheaper than the text */
+static u32 key(int src, const now_t *n)
+{
+    u32 v = 0, ok = n->len != 0;
+    switch (src) {
+    case 1:
+        for (u32 i = 0, c; i < 90u && (c = R16(TITLE + 2u * i)); i++) v = v * 33u ^ c;
+        break;
+    case 2: v = ok ? n->left / 1000u : 0x7FFFFFu; break;
+    case 3: v = ok ? n->left : 0x7FFFFFu; break;
+    case 4: v = n->len; break;
+    case 5: case 6: v = ok << 16 | R16(BPM100); break;
+    case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
+    case 8: v = R8(RANGE) & 3u; break;
+    case 10: v = ok << 8 | R8(TRACKNO); break;
+    case 11: case 12: v = ok << 16 | n->bpm; break;
+    }
+    return v << 1 | 1u;
+}
+
 static void value(int src, const now_t *n, char *o)
 {
-    u32 bpm = (R16(RAW(BPM100)) + 5u) / 10u, ok = n->len != 0;
+    u32 bpm = (R16(BPM100) + 5u) / 10u, ok = n->len != 0;
     if (src >= 11) bpm = n->bpm;
     if (bpm > 6000u) bpm = 0;           /* 0xFFFF: not analysed */
     switch (src) {
@@ -149,43 +172,63 @@ static void value(int src, const now_t *n, char *o)
         if (v) *o++ = v < 0 ? '-' : '+';
         if (v < 0) v = -v;
         o = num(o, (u32)v / 100u); *o++ = '.'; *o++ = (char)('0' + v / 10 % 10);
-        if ((R8(RAW(RANGE)) & 3u) != 3u) *o++ = (char)('0' + v % 10);
+        if ((R8(RANGE) & 3u) != 3u) *o++ = (char)('0' + v % 10);
         break;
     }
     case 8: {                           /* ` is drawn as plus-minus */
-        const char *r = "`6\0\0\0`10\0\0`16\0\0WIDE" + 5u * (R8(RAW(RANGE)) & 3u);
+        const char *r = "`6\0\0\0`10\0\0`16\0\0WIDE" + 5u * (R8(RANGE) & 3u);
         while (*r) *o++ = *r++;
         break;
     }
-    case 10: if (ok) o = two(o, R8(RAW(TRACKNO))); else { *o++ = '-'; *o++ = '-'; } break;
+    case 10: if (ok) o = two(o, R8(TRACKNO)); else { *o++ = '-'; *o++ = '-'; } break;
     default: *o++ = '-'; break;         /* player number: not found in this firmware yet */
     }
     *o = 0;
 }
 
+/* The text is put together one row at a time in the cache, coverage only, and
+ * goes out as finished pixels: nothing is read back from the picture, and no
+ * pixel is written twice. The box is one colour and starts and ends on an even
+ * column (design.py sees to that) */
 static void field(const field_t *d, char *s)
 {
+    static u32 line[800 / 4];
+    u8 *a = (u8 *)line;
+    u16 ink[16];
     u32 f = font(d->font);
-    int w = 0, k, room = d->x1 - d->x;
+    int w = 0, k, room = d->x1 - d->x, wide = d->x1 - d->x0;
     for (k = 0; s[k]; k++) w += glyph(f, (u8)s[k])->adv;
     if (d->src == 1 && w > room) {      /* a long title: cut, with three dots */
         int e = glyph(f, 127)->adv;
         for (w = 0, k = 0; w + glyph(f, (u8)s[k])->adv + e <= room; k++) w += glyph(f, (u8)s[k])->adv;
         s[k] = 127; s[k + 1] = 0;
     }
-    int x = d->align == 0 ? d->x : d->align == 1 ? d->x - w / 2 : d->x - w;
-    picture(d->x0, d->y0, d->x1, d->y1);
-    for (; *s; s++) {
-        const glyph_t *g = glyph(f, (u8)*s);
-        letter(f, g, x, d->y, d);
-        x += g->adv;
+    int x0 = (d->align == 0 ? d->x : d->align == 1 ? d->x - w / 2 : d->x - w) - d->x0;
+    for (k = 0; k < 16; k++) ink[k] = mix(d->back, d->col, (u32)k);
+    for (int y = d->y0; y < d->y1; y++) {
+        int x = x0;
+        for (k = 0; k < (wide + 3) >> 2; k++) line[k] = 0;
+        for (const char *c = s; *c; c++) {
+            const glyph_t *g = glyph(f, (u8)*c);
+            int j = y - d->y - g->dy, at = x + g->dx;
+            x += g->adv;
+            if ((unsigned)j >= g->h) continue;
+            const u8 *bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u);
+            u32 p = (u32)(j * g->w);
+            for (int i = 0; i < g->w; i++, p++, at++) {
+                u8 v = p & 1u ? bits[p >> 1] >> 4 : bits[p >> 1] & 15u;
+                if (v && (unsigned)at < (unsigned)wide && v > a[at]) a[at] = v;
+            }
+        }
+        volatile u32 *o = (volatile u32 *)(L + y * 800 + d->x0);
+        for (k = 0; k < wide; k += 2) *o++ = ink[a[k]] | (u32)ink[a[k + 1]] << 16;
     }
 }
 
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON};
-    return which - 1u < 4u && R8(RAW(at[which - 1u])) == 1;
+    return which - 1u < 4u && R8(at[which - 1u]) == 1;
 }
 
 static void lamps(void)
@@ -202,35 +245,40 @@ static void lamps(void)
     }
 }
 
+#include "wave.c"
+
 static void paint(void)
 {
     char s[96];
     now_t n;
-    u32 pos = R32(RAW(POSMS));
-    n.len = R32(RAW(LENMS));
+    u32 pos = R32(POSMS);
+    n.len = R32(LENMS);
     if (n.len > 100u * 60000u) n.len = 0;
     n.left = n.len > pos ? n.len - pos : 0;
-    n.tempo = (s16)R16(RAW(TEMPO));
-    n.bpm = R16(RAW(BPM100));
+    n.tempo = (s16)R16(TEMPO);
+    n.bpm = R16(BPM100);
     n.bpm = n.bpm > 60000u ? 0 : (n.bpm * (u32)(10000 + n.tempo) + 50000u) / 100000u;
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown = 0;
+        over_shown = 0;
         painted = 1;
         ui_count[1]++;
     }
     const field_t *d = (const field_t *)(BLOB + B->fields);
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) {
-        u32 h = 5381u;
-        value(d->src, &n, s);
-        for (const char *p = s; *p; p++) h = h * 33u ^ (u8)*p;
+        /* often enough: the title 4 times a second, the milliseconds 30 times */
+        if (last[i] && (d->src == 1 ? ui_count[0] & 15u : d->src == 3 ? ui_count[0] & 1u : 0)) continue;
+        u32 h = key(d->src, &n);
         if (h == last[i]) continue;
         last[i] = h;
+        value(d->src, &n, s);
         field(d, s);
         ui_count[5]++;
     }
     lamps();
+    over_paint();
 }
 
 /* ------------------------------------------------------- command lists -- */
@@ -239,28 +287,29 @@ static void live(volatile u32 *q)
 {
     u32 size = q[2];
     int x0 = (s16)(q[4] >> 16), y0 = (s16)q[4], x1 = (s16)(q[6] >> 16), y1 = (s16)q[6];
-    int sx, sy, sw, sh;
+    int sx, sy, fx, fy;                 /* corner of the firmware's box; ours / its size, Q20, rounded up */
     const s16 *b;
+#define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
         u32 l = 136, t = (u32)(B->over[1] + 4), r = l + 527, e = t + 42;
         q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
         return;
     }
-    if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; sw = 504; sh = 143; }       /* the waveform */
+    if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; FIT(504, 143); }       /* the waveform */
     else if ((size == 0x01F80022u || size == 0x02000005u || size == 0x0008002Bu || size == 0x01F40006u ||
               size == 0x0210003Cu) && x0 >= 100 && x1 < 640 && y0 >= 380 && y1 < 450) {
-        b = B->over; sx = 108; sy = 385; sw = 528; sh = 60;                                 /* the overview's parts */
+        b = B->over; sx = 108; sy = 385; FIT(528, 60);                                 /* the overview's parts */
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */
-    int w = b[2] - b[0], h = b[3] - b[1];
-    u32 l = (u32)(b[0] + (x0 - sx) * w / sw), r = (u32)(b[0] + (x1 + 1 - sx) * w / sw - 1);
-    u32 t = (u32)(b[1] + (y0 - sy) * h / sh), e = (u32)(b[1] + (y1 + 1 - sy) * h / sh - 1);
+    u32 l = (u32)(b[0] + ((x0 - sx) * fx >> 20)), r = (u32)(b[0] + ((x1 + 1 - sx) * fx >> 20) - 1);
+    u32 t = (u32)(b[1] + ((y0 - sy) * fy >> 20)), e = (u32)(b[1] + ((y1 + 1 - sy) * fy >> 20) - 1);
+#undef FIT
     q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
     ui_count[3]++;
 }
 
-static void list(u32 req, int ours)
+static void list(u32 req)
 {
     volatile u32 *w = (volatile u32 *)R32(req);
     u32 end = R32(req - 4u), n;
@@ -278,10 +327,11 @@ static void list(u32 req, int ours)
         default: return;                /* not a list we know: leave it alone */
         }
         if (i + len > n) return;
-        if (ours && op >= 0x80) {
-            for (u32 k = 0; k < len; k++) w[i + k] = NOP;
-            ui_count[2]++;
-        } else if (op == 0x82) live(&w[i]);
+        if (op == 0x82) {
+            if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
+            if (w[i + 2] == 0x01F80022u && wave.kind) for (u32 k = 0; k < len; k++) w[i + k] = NOP;    /* the overview is painted */
+            else live(&w[i]);
+        }
     }
 }
 
@@ -294,13 +344,45 @@ static int composes(u32 req)
     return w[13] == 0x4Cu && (w[14] & 0x1FFFFFFFu) == UILAYER && w[27] >> 24 == 0x82u && w[29] == 0x032001E0u;
 }
 
+/* 0: the list goes out. 1: it does not, and for the firmware it is finished: the
+ * same three calls as in the interrupt that ends a list. Every list sets all the
+ * engine's registers it uses, so none misses one that was not sent */
 int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
     if (!active()) { painted = 0; return 0; }
-    if (composes(req)) { ui_count[0]++; paint(); }
-    list(req, (R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u);
+    if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
+        ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
+        ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
+        ui_count[2]++;
+        return 1;
+    }
+    if (composes(req)) { ui_count[0]++; wave_track(); paint(); }
+    list(req);
     return 0;
+}
+
+/* ------------------------------------------------ the 3-band analysis file -- */
+/* The firmware loads ANLZ0000.DAT and .EXT with every track. rekordbox writes the
+ * 3-band waveform in a third file, .2EX. The firmware's loader takes a list of
+ * extensions and keeps unknown ones in slots of their own (room for three), so
+ * one more entry is all it takes: it reads, stores and frees the file itself.
+ * In place of the loader for the track load and for the neighbour the deck reads
+ * ahead; only requests for both .DAT and .EXT are widened. */
+typedef int load_t(u32 base, u32 id, const u32 *list, u32 n, u32 who);
+static const u16 ext2ex[4] = {'2', 'E', 'X', 0};
+
+int ui_load(u32 base, u32 id, const u32 *list, u32 n, u32 who)
+{
+    u32 l[9];
+    if (n == 2 && ui_on == 1 && list[4] == EXTNAME) {
+        for (int i = 0; i < 6; i++) l[i] = list[i];
+        l[6] = l[8] = 0;
+        l[7] = (u32)ext2ex;
+        list = l; n = 3;
+        ui_count[6]++;
+    }
+    return ((load_t *)LOADER)(base, id, list, n, who);
 }
 
 /* t = the firmware's text job: +8 = size of the picture it draws into. Only the

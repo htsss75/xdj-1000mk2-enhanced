@@ -11,22 +11,36 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 
 | Works | Not yet |
 |---|---|
-| Title, length, track number, remaining time, tempo, tempo range, BPM as played | Touch: the drawn buttons do nothing, the original (now invisible) touch areas still answer |
-| QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps | MASTER lamp, player number, key, "Bars" counters, cover |
-| Messages from the firmware, such as "SYNC ON" | 3-band waveforms: the original blue ones are moved and stretched |
+| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | Touch: the drawn buttons do nothing, the original (now invisible) touch areas still answer |
+| All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | The markers on the overview keep their original look |
+| Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover |
+| QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, messages such as "SYNC ON" | MASTER lamp |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | A patched `.UPD` for a real player |
 
 The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider.
 
 ## How it works
 
-The firmware draws its screens with command lists for the SH7724's 2D engine. Two pointers in the firmware are changed to go through our code ([deck/entry.S](deck/entry.S)). On the playing screen, [deck/ui.c](deck/ui.c) then:
+The firmware draws its screens with command lists for the SH7724's 2D engine. A few pointers in the firmware are changed to go through our code ([deck/entry.S](deck/entry.S)). On the playing screen, [deck/ui.c](deck/ui.c) then:
 
-1. removes the commands that draw the original buttons and labels;
+1. holds back the lists that draw the original buttons and labels;
 2. paints our picture once, then only the values that changed;
-3. moves the live waveforms into our layout.
+3. asks the firmware's own loader for one more analysis file, `ANLZ0000.2EX`, where rekordbox keeps the 3-band waveform.
+
+[deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest.
 
 [deck/design.py](deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
+
+### Cost
+
+The player dates from 2016, so every feature is measured. Per picture, on the same track, in the emulator:
+
+| | Instructions |
+|---|---|
+| Original playing screen | 5.3 to 5.4 million |
+| This one | 3.0 million, 36,000 of them in our code |
+
+Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
 ## Try it
 
@@ -42,7 +56,21 @@ PY=work/cdj-nxs2-qemu/.venv/bin/python
 deck/build.sh                        # code   -> work/run/ui.bin
 $PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
 $PY tools/tryui.py                   # load both into the emulator, picture in work/run/ui.png
+$PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
 ```
+
+The emulator's test stick stores the three bands in another order than rekordbox does. Run `$PY tools/fix_stick.py` once to correct it.
+
+## Tests
+
+The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). One of them fails when a picture becomes too expensive.
+
+```sh
+$PY -m pip install pytest pytest-xdist
+$PY -m pytest tests -n 4 --dist loadfile     # about 30 s, four emulators at once
+```
+
+They need the setup above and are skipped without it, because the firmware cannot be included.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 

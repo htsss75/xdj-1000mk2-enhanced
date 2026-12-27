@@ -2,7 +2,8 @@
  *
  * ui_entry: in place of the 2D engine's "send this command list" function
  *   (r4 = device, r5 = request). Our C code sees the list first, then the
- *   firmware's own function runs with untouched arguments.
+ *   firmware's own function runs with untouched arguments, or, when ui_flush()
+ *   says 1, does not: the caller gets the 1 that means "sent".
  * ui_text: in place of the firmware's text drawing function. ui_text_off()
  *   says 1 while our screen is up and the text would land on it: then nothing
  *   is drawn. Otherwise the firmware's function runs, every register intact. */
@@ -15,8 +16,10 @@ _ui_head:
         .long   _ui_text
         .long   _ui_on
         .long   _ui_count
+        .long   _ui_load                /* plain C, in place of the analysis loader */
+        .long   _ui_wave                /* plain C, in place of the waveform's painter */
 
-        .macro  hook name, func, stock
+        .macro  hook name, func, stock, done
         .global \name
         .align 2
 \name:
@@ -39,11 +42,11 @@ _ui_head:
         jmp     @r0
         nop
 3:      rts
-        mov     #0,r0
+        mov     #\done,r0
         .align 2
 1:      .long   \func
 2:      .long   \stock
         .endm
 
-        hook _ui_entry, _ui_flush, 0x096103CC
-        hook _ui_text, _ui_text_off, 0x0935F364
+        hook _ui_entry, _ui_flush, 0x096103CC, 1
+        hook _ui_text, _ui_text_off, 0x0935F364, 0

@@ -25,9 +25,10 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMU = os.path.join(ROOT, "work", "cdj-nxs2-qemu")
-RUN = os.path.join(ROOT, "work", "run")
+RUN = os.environ.get("DECK_RUN") or os.path.join(ROOT, "work", "run")        # another folder and port: a second deck
 QMP, GDB = os.path.join(RUN, "qmp.sock"), os.path.join(RUN, "gdb.sock")
-KEYPORT = 40177
+SOCKETS = "-qmp unix:{0}/qmp.sock,server,nowait -gdb unix:{0}/gdb.sock,server,nowait"
+KEYPORT = int(os.environ.get("DECK_PORT", 40177))
 
 
 class Qmp:
@@ -156,16 +157,18 @@ def touch(x, y, ms=250):
     ev(False)
 
 
-def start(point="loaded", extra_env=None):
+def start(point="loaded", extra_env=None, args=""):
+    """args: more QEMU options, for one that does not change the machine (-plugin)"""
     os.makedirs(RUN, exist_ok=True)
     for p in (QMP, GDB):
         if os.path.exists(p):
             os.unlink(p)
     env = dict(os.environ, SNAPSHOT=point, GUI_DISPLAY="none", NOSOUND="1", CDJ_PANEL_KEYSOCK=str(KEYPORT),
                CDJ_PYTHON=os.path.join(EMU, ".venv", "bin", "python"),
-               MAIN_ARGS=f"-qmp unix:{QMP},server,nowait -gdb unix:{GDB},server,nowait", **(extra_env or {}))
+               MAIN_ARGS=SOCKETS.format(RUN) + args, DECK_POINT_ARGS=SOCKETS.format(os.path.join(ROOT, "work", "run")),
+               **(extra_env or {}))
     log = open(os.path.join(RUN, "start.log"), "w")
-    p = subprocess.Popen(["./start.sh"], cwd=EMU, env=env, stdout=log, stderr=subprocess.STDOUT,
+    p = subprocess.Popen([env["CDJ_PYTHON"], os.path.join(ROOT, "tools", "rig.py")], cwd=EMU, env=env, stdout=log, stderr=subprocess.STDOUT,
                          start_new_session=True)
     for _ in range(100):
         if os.path.exists(QMP):

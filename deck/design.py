@@ -14,13 +14,21 @@ a build made with it stays on this computer.
 File, little endian (read by ui.c):
   u32 magic 'DK01', size, picture, fields, count, fonts, count, lamps, count
   s16 waveform box x0 y0 x1 y1, overview box x0 y0 x1 y1
+  u32 waveform look
   picture: u32 row[480] (from the picture's start), rows of {u16 run, u16 colour}
   field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
-           box x0 y0 x1 y1; u16 colour, pad
+           box x0 y0 x1 y1 (x even); u16 colour, colour behind it
   font   : u32 glyphs (from the file's start), then the 96 glyph heads
            {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
   lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start),
            w*h colours. The unlit look is part of the picture.
+  look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
+           beat, bar, background in a loop, overview low mid high, step[5] (entries
+           of 1/150 s per column, Q8, for the 5 zoom levels), pad; u8 height of
+           each band's values (low, mid, high) x 256; u16 overview weights x 3, pad;
+           u16 background in a stored loop, cue point, memory point x 9 (rekordbox's
+           colour numbers), pad; u8 marker shapes 13 x 13 x 10 (A..H, memory point,
+           cue point): high half how much of the colour, low half how much black
 """
 import os
 import struct
@@ -42,6 +50,16 @@ REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12}
+# the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
+BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
+BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
+# memory points: none, pink, red, orange, yellow, green, aqua, blue, purple
+MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0), (0, 230, 0), (0, 210, 255), (30, 80, 255), (150, 50, 255)]
+STEP = (4.8, 2.4, 1.2, 0.6, 0.3)                # entries per column, widest view first; 1.2 is the 1500X's
+WAVE_HEIGHT = 78                                # rows above and under the middle line
+# full height: low 78, mid 103; high stays at half (0.4 : 0.3 : 0.06, as beat-link draws them)
+WEIGHT = (0.4, 0.3, 0.06)
+
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
 
 
@@ -114,6 +132,10 @@ class Screen:
         off()
 
     def live(self, source, x, y, box, face, size, col=WHITE, align=0, track=0):
+        """box: where the text may be, cut down to the rows letters can reach"""
+        x0, y0, x1, y1 = box
+        up, down = font(face, size).getbbox("0123456789+-:%." if source != "title" else "A\u00c0bgjpqy|_", anchor="ls")[1::2]
+        box = (x0 & ~1, max(y0, y + up - 1), x1 + 1 & ~1, min(y1, y + down + 1))
         key = (face, size, track)
         if key not in self.fonts:
             self.fonts.append(key)
@@ -173,7 +195,6 @@ def build():
     s.box(399, 59, 400, 106, WHITE)
     # ---- waveform
     s.box(399, 110, 400, 311, WHITE)
-    s.poly([(394, 316), (406, 316), (400, 308)], ORANGE)
     s.box(723, 316, 755, 330, BLACK, BLUE)
     s.text(739.5, 327, "ZOOM", "medium", 9, SKY, 1, 0.5)
     s.text(764, 327, "GRID", "medium", 9, DIM, 0, 0.5)
@@ -196,7 +217,7 @@ def build():
     s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
     s.text(481, 382, "%", "light", 10)
     s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
-    s.live("range", 518, 373, (495, 357, 541, 379), "bold", 13, WHITE, 1)
+    s.live("range", 518, 373, (496, 357, 540, 379), "bold", 13, WHITE, 1)
     s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
            lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
     s.box(609, 344, 795, 391, PANEL, EDGE, 3)
@@ -263,13 +284,42 @@ def glyphs(face, size, track):
     return heads, bits
 
 
-HEAD = 52
+HEAD = 56
+
+
+def shapes():
+    k, out = 8, b""
+
+    def triangle(points):
+        im = Image.new("L", (13 * k, 13 * k), 0)
+        ImageDraw.Draw(im).polygon([(x * k, y * k) for x, y in points], fill=255)
+        return im.resize((13, 13), Image.LANCZOS).tobytes()
+
+    for c in "ABCDEFGH":
+        im = Image.new("L", (13, 13), 0)
+        ImageDraw.Draw(im).text((6.5, 10.5), c, font=font("bold", 11.5), fill=255, anchor="ms")
+        out += bytes(0xF0 | (v * 15 + 127) // 255 for v in im.tobytes())
+    for t in ([(0, 1), (13, 1), (6.5, 11.5)], [(0, 8), (13, 8), (6.5, 0)]):
+        out += bytes(((v * 15 + 127) // 255) << 4 for v in triangle(t))
+    return out
+
+
+def look():
+    out = [c565(c) for c in BANDS + [BEAT, BAR, LOOPED, BANDS[1], BANDS[2], WHITE]] + [round(256 * v) for v in STEP] + [0]
+    heights = bytes(min(WAVE_HEIGHT, round(v * w / 31 * WAVE_HEIGHT)) for w in WEIGHT for v in range(256))
+    marks = [c565(c) for c in [STORED, ORANGE] + MEMORY] + [0]
+    return (struct.pack("<20H", *out) + heights + struct.pack("<4H", *(round(256 * w) for w in WEIGHT), 0) +
+            struct.pack("<12H", *marks) + shapes() + bytes(2))
 
 
 def pack(s):
     pic = picture(s.img)
     at_fields = HEAD + len(pic)
-    fl = b"".join(struct.pack("<4B6hHH", src, fo, al, 0, x, y, *box, c565(col), 0) for src, fo, al, x, y, box, col in s.fields)
+    fl = b""
+    for src, fo, al, x, y, box, col in s.fields:
+        behind = {c565(c) for _, c in s.img.crop(box).getcolors(1 << 16)}
+        assert len(behind) == 1, f"value {src}: something is drawn behind it"
+        fl += struct.pack("<4B6hHH", src, fo, al, 0, x, y, *box, c565(col), behind.pop())
     at_fonts = at_fields + len(fl)
     sets = [glyphs(*k) for k in s.fonts]
     at_bits = at_fonts + len(sets) * (4 + 96 * 8)
@@ -284,11 +334,12 @@ def pack(s):
         la += struct.pack("<6HI", which, x, y, *im.size, 0, at_pics + len(pics))
         b = b"".join(struct.pack("<H", c565(im.getpixel((i, j)))) for j in range(im.height) for i in range(im.width))
         pics += b + bytes(-len(b) % 4)
-    size = at_pics + len(pics)
-    head = struct.pack("<9I8h", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
-                       at_lamps, len(s.lamps), *s.wave, *s.over)
+    at_look = at_pics + len(pics)
+    size = at_look + len(look())
+    head = struct.pack("<9I8hI", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
+                       at_lamps, len(s.lamps), *s.wave, *s.over, at_look)
     assert len(head) == HEAD
-    return head + pic + fl + fo + bits + la + pics
+    return head + pic + fl + fo + bits + la + pics + look()
 
 
 if __name__ == "__main__":

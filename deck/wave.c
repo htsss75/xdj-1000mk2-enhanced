@@ -1,0 +1,397 @@
+/* wave.c -- the 3-band waveforms (part of ui.c).
+ *
+ * The big one is a ring: a picture RING columns wide in which only the columns
+ * that scroll into view are drawn (a few per picture); the 2D engine copies it
+ * to the screen in two parts, and the playhead over it from two spare columns.
+ * While it is up the firmware's own painter, which draws its whole picture
+ * again every time, is left out: that saves far more than ours costs.
+ * The overview is painted once per track.
+ *
+ * Data, best first: PWV7 / PWV6 (3 bands, .2EX), PWV5 / PWV4 (colour, .EXT)
+ * split into bands. All of it stays where the firmware's loader put it. */
+#define ANLZ     0x0B2268A4u        /* -> analysis cache: +0x420 count, +0x424 tracks, latest used last */
+#define TRACK    0x0DA7B920u        /* the track on screen: length (1/150 s), .., +12 beats, +16 {ms, 1..4} */
+#define MARKS    (TRACK + 0x2EE10u) /* -> {flags, kind, colour} per 1/150 s, see markers() */
+#define COLOURS  0x0E328C7Cu        /* -> {entries, 1, entries, 150, address}: its copy of the track's PWV3 */
+#define WAVEPOS  0x0E3413D4u        /* play position, 1/150 s */
+#define WAVEZOOM 0x0E341444u        /* 0 wide .. 4 close, 2 at power-on */
+#define LAYER    0x13BCAD8Cu        /* the picture its painter draws into */
+#define LOCK     0x0935A24Cu        /* (layer, &pixels, &pitch) */
+#define UNLOCK   0x0935A2ECu        /* (layer): and its copy to the screen is sent */
+#define PAINTER  0x095345DAu
+#define MALLOC   0x093829F4u
+
+#define RING 816                    /* columns; 16 more than the screen shows, so none in view is overwritten */
+#define PITCH 832                   /* the playhead waits in the columns behind */
+#define WH 196                      /* rows, = the box in design.py */
+#define MID (WH / 2)
+
+static struct {
+    u32 kind;                       /* 7 or 5: the data in use; 0: the firmware's own waveform */
+    const u8 *big, *small;          /* entries */
+    u32 nbig, nsmall, smallkind;
+    u32 section, id, len;           /* what was looked at last */
+    u32 serial;                     /* goes up with every track */
+    u16 *ring;
+    int valid, lo, hi;              /* columns in the ring: [lo, hi), 0 = the start of the track */
+    u32 step;
+    u32 beat; int beat_col;         /* the next beat to draw */
+    u32 marks;                      /* the firmware's table of cues and loops, 0 = none */
+    int sweep;                      /* where it is compared next */
+    u16 seen[RING];                 /* what it said when the column was drawn */
+} wave;
+
+static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
+static u32 be32(u32 a) { const u8 *p = (const u8 *)a; return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
+static int in_ram(u32 a) { return a - 0x08000000u < 0x10000000u && !(a & 3u); }
+
+/* ------------------------------------------------------- the track's data -- */
+#define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
+
+/* a section kept by the loader: index = {count, {file offset, tag, size, address}[]} */
+static u32 section(u32 index, u32 tag)
+{
+    u32 n = R32(index);
+    for (u32 i = 0, e = index + 4u; i < n && i < 32u; i++, e += 16u)
+        if (R32(e + 4u) == tag) {
+            u32 a = R32(e + 12u);
+            return in_ram(a) && R32(a) == tag ? a : 0;
+        }
+    return 0;
+}
+static u32 other(u32 track, u32 tag)            /* in the slots of the extra extensions */
+{
+    for (u32 k = 0, a = 0; k < 3u; k++)
+        if ((a = section(track + 0x11E8u + k * 0x2A8u, tag))) return a;
+    return 0;
+}
+static const u8 *entries(u32 a, u32 size, u32 *n)
+{
+    u32 head = be32(a + 4u), len = be32(a + 8u);
+    *n = 0;
+    if (head < 12u || head > 64u || len <= head || len > 0x1000000u) return 0;
+    *n = (len - head) / size;
+    return (const u8 *)a + head;
+}
+
+/* Once per picture: is it still the same track, and is its data still there?
+ * The loader keeps up to four tracks. The one on screen is the one with as many
+ * entries as the copy the firmware draws from (1/150 s: two tracks hardly ever
+ * agree); the latest used, should two be the same. */
+static void wave_track(void)
+{
+    u32 len = R32(TRACK), base = R32(ANLZ), own = R32(COLOURS), n = 0, p = 0, id = 0;
+    if (len && in_ram(own)) { n = R32(own); p = R32(own + 16u); }
+    if (in_ram(p) && n > 64u && n < 0x400000u) id = own ^ n << 8 ^ R32((p + n) & ~3u);
+    if (id == wave.id && len == wave.len) {
+        if (wave.kind ? R32(wave.section) == (wave.kind == 7u ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5')) : !id) return;
+    } else wave.serial++;
+    wave.id = id; wave.len = len;
+    wave.kind = 0;
+    wave.valid = 0;
+    if (!id || !wave.ring || !in_ram(base)) return;
+    u32 tracks = R32(base + 0x420u), t = 0, off = 150u, a, b, m;
+    for (u32 i = 0; i < tracks && i < 4u; i++) {
+        u32 c = R32(base + 0x424u + 4u * i);
+        if (!in_ram(c) || !(a = section(c + 0xF40u, TAG('P', 'W', 'V', '5'))) || !entries(a, 2, &m)) continue;
+        m = m > n ? m - n : n - m;
+        if (m <= off) { off = m; t = c; }
+    }
+    if (!t) return;
+    a = section(t + 0xF40u, TAG('P', 'W', 'V', '5'));
+    wave.big = entries(a, 2, &wave.nbig);
+    wave.kind = 5; wave.section = a;
+    b = section(t + 0xF40u, TAG('P', 'W', 'V', '4'));
+    wave.smallkind = 4;
+    wave.small = b ? entries(b, 6, &wave.nsmall) : 0;
+    if ((a = other(t, TAG('P', 'W', 'V', '7')))) {
+        const u8 *q = entries(a, 3, &m);
+        if (q && m + 150u > n) { wave.kind = 7; wave.section = a; wave.big = q; wave.nbig = m; }
+    }
+    if ((b = other(t, TAG('P', 'W', 'V', '6')))) {
+        wave.smallkind = 6;
+        wave.small = entries(b, 3, &wave.nsmall);
+    }
+}
+
+/* ------------------------------------------------------ the big waveform -- */
+/* how far each band reaches from the middle line, over entries [i, e) */
+static void heights(u32 i, u32 e, u32 *h)
+{
+    const look_t *k = look();
+    u32 lo = 0, mi = 0, hi = 0;
+    if (e > wave.nbig) e = wave.nbig;
+    if (wave.kind == 7u) {
+        const u8 *p = wave.big + 3u * i;
+        for (; i < e; i++, p += 3) {            /* mid, high, low */
+            if (p[2] > lo) lo = p[2];
+            if (p[0] > mi) mi = p[0];
+            if (p[1] > hi) hi = p[1];
+        }
+        h[0] = k->high[0][lo]; h[1] = k->high[1][mi]; h[2] = k->high[2][hi];
+        return;
+    }
+    u32 best = 0;                               /* RRRGGGBB BHHHHH00: the highest one, its colours as bands */
+    const u8 *p = wave.big + 2u * i;
+    for (; i < e; i++, p += 2) {
+        u32 v = (u32)p[0] << 8 | p[1];
+        if ((v & 0x7Cu) > (best & 0x7Cu)) best = v;
+    }
+    static const u16 part[8] = {0, 644, 322, 215, 161, 129, 107, 92};       /* 78 * 256 / 31 / strongest */
+    u32 r = best >> 13 & 7u, g = best >> 10 & 7u, b = best >> 7 & 7u, m = r > g ? r : g;
+    if (b > m) m = b;
+    m = (best >> 2 & 31u) * part[m];
+    h[0] = m * r >> 8; h[1] = m * g >> 8; h[2] = m * b >> 8;
+}
+
+static int beat_at(u32 i) { return (int)((R32(TRACK + 16u + 8u * i) * 3u / 20u << 8) / wave.step); }
+
+/* the first beat that shows in column c or after it */
+static void beat_seek(int c)
+{
+    u32 lo = 0, hi = R32(TRACK + 12u);
+    if (hi > 24000u) hi = 0;
+    while (lo < hi) {
+        u32 m = (lo + hi) >> 1;
+        if (beat_at(m) + 1 < c) lo = m + 1u; else hi = m;
+    }
+    wave.beat = lo;
+    wave.beat_col = lo < R32(TRACK + 12u) ? beat_at(lo) : 0x7FFFFFFF;
+}
+
+static u32 tick(int c)                          /* columns in rising order: 0, or the colour of the beat here */
+{
+    while (c > wave.beat_col + 1) {
+        wave.beat++;
+        wave.beat_col = wave.beat < R32(TRACK + 12u) ? beat_at(wave.beat) : 0x7FFFFFFF;
+    }
+    if (c < wave.beat_col) return 0;
+    return R32(TRACK + 20u + 8u * wave.beat) == 1u ? look()->bar : look()->beat;
+}
+
+/* a digest of the cues and loops on the entries of column c */
+static u16 marked(int c)
+{
+    u32 i = (u32)c * wave.step >> 8, e = (u32)(c + 1) * wave.step >> 8, d = 0;
+    if (c < 0 || !wave.marks) return 0;
+    if (e == i) e++;
+    if (e > wave.len) e = wave.len;
+    for (const u32 *p = (const u32 *)(wave.marks + 12u * i); i < e; i++, p += 3)
+        if (p[0]) d = d * 33u + (p[0] ^ p[0] >> 13 ^ p[1] << 5 ^ p[2] >> 9 ^ p[2] << 3);
+    return (u16)(d ^ d >> 16);
+}
+
+/* columns c and c + 1 (c even), both in one 32-bit write per row */
+static void pair(int c)
+{
+    const look_t *k = look();
+    u32 h[2][3], bg[2], t[2], top = 0;
+    for (int j = 0; j < 2; j++) {
+        u32 i = 0, e = 0;
+        h[j][0] = h[j][1] = h[j][2] = 0;
+        bg[j] = k->band[0];
+        t[j] = 0;
+        if (c + j < 0) continue;
+        i = (u32)(c + j) * wave.step >> 8; e = (u32)(c + j + 1) * wave.step >> 8;
+        if (e == i) e++;
+        if (i >= wave.len) continue;
+        heights(i, e, h[j]);
+        for (int b = 0; b < 3; b++) if (h[j][b] > top) top = h[j][b];
+        u32 m = wave.marks ? R32(wave.marks + 12u * i) : 0;
+        if (m & 0x18u) bg[j] = m & 8u ? k->looped : k->stored;
+        t[j] = tick(c + j);
+    }
+    u32 at = (u32)(c + RING * 4096) % RING;
+    wave.seen[at] = marked(c); wave.seen[at + 1u] = marked(c + 1);
+    volatile u32 *up = (volatile u32 *)(wave.ring + at + (MID - 1) * PITCH), *down = up + PITCH / 2;
+    u32 d = 0, none = bg[0] | bg[1] << 16;
+    for (; d < top; d++) {
+        u32 a = (h[0][0] > d) | (u32)(h[0][1] > d) << 1 | (u32)(h[0][2] > d) << 2;
+        u32 b = (h[1][0] > d) | (u32)(h[1][1] > d) << 1 | (u32)(h[1][2] > d) << 2;
+        u32 v = (a ? k->band[a] : bg[0]) | (b ? k->band[b] : bg[1]) << 16;
+        *up = v; *down = v;
+        up -= PITCH / 2; down += PITCH / 2;
+    }
+    for (; d < MID; d++) {
+        u32 v = none;
+        if ((t[0] | t[1]) && d >= MID - 18u && d < MID - 8u) v = (t[0] ? t[0] : bg[0]) | (t[1] ? t[1] : bg[1]) << 16;
+        *up = v; *down = v;
+        up -= PITCH / 2; down += PITCH / 2;
+    }
+    ui_count[7] += 2;
+}
+
+/* Cues and loops, from the firmware's table. flags: 1 memory point, 2 the point
+ * called last, 4 cue point, 8 in the loop, 0x10 in a stored loop, LETTER[k] hot
+ * cue k. kind: 1 a hot cue, 2 a hot loop (4, 8: the same, for the lower edge).
+ * colour: of a memory point 0..8; of a hot cue 9 | rekordbox's RGB << 8, or none */
+static void stamp(u32 shape, int x, int y, u32 col, int a, int b)       /* the part inside columns [a, b) */
+{
+    const u8 *m = look()->shape[shape];
+    for (int j = 0; j < 13 && y + j < WH; j++, m += 13)
+        for (int i = 0; i < 13; i++) {
+            if (!m[i] || x + i < a || x + i >= b) continue;
+            u16 *q = wave.ring + (u32)(x + i + RING * 4096) % RING + (y + j) * PITCH;
+            *q = mix(mix(*q, (u16)col, m[i] >> 4), 0, m[i] & 15u);
+        }
+}
+
+static void markers(int a, int b)
+{
+    static const u32 LETTER[8] = {0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000};
+    const look_t *k = look();
+    u32 i = a > 7 ? (u32)(a - 7) * wave.step >> 8 : 0, e = b > -7 ? ((u32)(b + 7) * wave.step >> 8) + 1u : 0;
+    if (!wave.marks) return;
+    if (e > wave.len) e = wave.len;
+    for (const u32 *p = (const u32 *)(wave.marks + 12u * i); i < e; i++, p += 3) {
+        if (!(p[0] & ~0x18u)) continue;
+        int x = (int)((i << 8) / wave.step) - 6, n = 7;
+        if (p[0] & 2u) stamp(8, x, 6, 0xFFFF, a, b);
+        else if (p[1] & 3u) {
+            while (n >= 0 && !(p[0] & LETTER[n])) n--;
+            u32 c = p[2];
+            c = (c & 255u) == 9u ? (c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u) : p[1] & 1u ? 0x07E0u : 0xFB80u;
+            if (n >= 0) stamp((u32)n, x, 6, c, a, b);
+        } else if (p[0] & 1u) stamp(8, x, 6, k->memory[p[2] < 9u ? p[2] : 0], a, b);
+        if (p[0] & 4u) stamp(9, x, WH - 8, k->cue, a, b);
+    }
+}
+
+/* columns [a, b), both even */
+static void draw(int a, int b)
+{
+    if (a >= b) return;
+    beat_seek(a);
+    for (int c = a; c < b; c += 2) pair(c);
+    markers(a, b);
+}
+
+/* Is the table still what columns [a, b) were drawn from? If not, widens [*lo, *hi) */
+static u32 changed(int a, int b, int *lo, int *hi)
+{
+    u32 any = 0;
+    if (a < wave.lo) a = wave.lo;
+    if (b > wave.hi) b = wave.hi;
+    for (u32 at = (u32)(a + RING * 4096) % RING; a < b; a++, at = at + 1u < RING ? at + 1u : 0) {
+        if (marked(a) == wave.seen[at]) continue;
+        if (a < *lo) *lo = a;
+        if (a + 1 > *hi) *hi = a + 1;
+        any = 1;
+    }
+    return any;
+}
+
+/* A cue or loop set, moved or deleted: the firmware tells nobody, so look. Where
+ * the playhead is at once, that is where they are set; the rest a part per
+ * picture. When something changed, everything, and only that is drawn again */
+static void sweep(int left)
+{
+    int lo = 0x7FFFFFFF, hi = -0x7FFFFFFF;
+    if (wave.sweep < wave.lo || wave.sweep >= wave.hi) wave.sweep = wave.lo;
+    u32 any = changed(left + 396, left + 408, &lo, &hi) | changed(wave.sweep, wave.sweep + 64, &lo, &hi);
+    wave.sweep += 64;
+    if (!any) return;
+    changed(wave.lo, wave.hi, &lo, &hi);
+    lo = (lo - 6) & ~1; hi = (hi + 7) & ~1;         /* a marker is 13 wide */
+    draw(lo > wave.lo ? lo : wave.lo, hi < wave.hi ? hi : wave.hi);
+}
+
+/* bring the ring up to date; the column at the left edge of the box */
+static int wave_scroll(void)
+{
+    u32 z = R32(WAVEZOOM), pos = R32(WAVEPOS), step = look()->step[z < 5u ? z : 2u];
+    if (step != wave.step) { wave.step = step; wave.valid = 0; }
+    wave.marks = R32(MARKS);
+    if (!in_ram(wave.marks)) wave.marks = 0;
+    int left = (int)((pos << 8) / step) - 400, a = left & ~1, b = (left + 801) & ~1;
+    if (!wave.valid || a >= wave.hi || b <= wave.lo) {
+        draw(a, b);
+        wave.lo = a; wave.hi = b; wave.valid = 1;
+        ui_count[8]++;
+        return left;
+    }
+    if (b > wave.hi) { draw(wave.hi, b); wave.hi = b; if (wave.lo < b - RING) wave.lo = b - RING; }
+    if (a < wave.lo) { draw(a, wave.lo); wave.lo = a; if (wave.hi > a + RING) wave.hi = a + RING; }
+    sweep(left);
+    return left;
+}
+
+/* one copy: w columns from column x of the ring to column `to` of the screen */
+static volatile u32 *copy(volatile u32 *q, u32 cmd, u32 x, u32 to, u32 w)
+{
+    u32 t = (u32)B->wave[1], e = t + WH - 1u, r = to + w - 1u;
+    q[0] = cmd; q[1] = x << 16; q[2] = w << 16 | WH; q[3] = 0;
+    q[4] = to << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = to << 16 | e;
+    return q + 8;
+}
+
+/* the list that copies the firmware's waveform to the screen, its copy command
+ * at i: from our ring instead. The list's memory has room for the two more */
+static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
+{
+    volatile u32 *q = w + i;
+    u32 cmd = q[0], got = 0;
+    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || (RAW(w) & 0x1FFFFFFFu) + 4u * (n + 16u) > R32(req + 8u)) return;
+    for (u32 k = 0; k + 2u < i; k += w[k] >> 24 == 0x18u ? 3u : w[k] >> 24 == 0x40u || w[k] >> 24 == 0x48u ? 2u : 1u) {
+        if (w[k] >> 24 != 0x18u) continue;
+        if (w[k + 1u] == 0x4Cu) { w[k + 2u] = (u32)wave.ring & 0x1FFFFFFFu; got |= 1u; }
+        else if (w[k + 1u] == 0x58u) { w[k + 2u] = PITCH; got |= 2u; }
+    }
+    if (got != 3u) return;
+    u32 sync = q[8], x = (u32)(wave_scroll() + RING * 4096) % RING, first = RING - x;
+    if (first >= 800u) q = copy(q, cmd, x, 0, 800);
+    else { q = copy(q, cmd, x, 0, first); q = copy(q, cmd, 0, first, 800u - first); }
+    q = copy(q, cmd, RING, 398, 4);             /* the playhead */
+    q[0] = sync; q[1] = 0;
+    R32(req - 4u) = (u32)(q + 2);
+    ui_count[3]++;
+}
+
+/* in place of the firmware's painter: its picture is not seen, so it is not
+ * drawn; locking and unlocking it still sends the list wave_show() waits for */
+void ui_wave(void)
+{
+    if (active() && !wave.ring) {               /* once: 326 KB of the firmware's heap (it has 66 MB free) */
+        u32 m = ((u32 (*)(u32))MALLOC)(PITCH * WH * 2 + 64);
+        if (m) {
+            m = (m + 63u) & ~63u;
+            for (u32 a = m & ~31u; a < m + PITCH * WH * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
+            wave.ring = (u16 *)RAW(m);
+            for (int y = 0; y < WH; y++)
+                for (int x = 0; x < 4; x++) wave.ring[y * PITCH + RING + x] = x == 1 || x == 2 ? 0xFFFFu : 0;
+            wave.id = 0;
+        }
+    }
+    if (!active() || !wave.kind) { ((void (*)(void))PAINTER)(); return; }
+    u32 layer = R32(LAYER), pixels = 0, pitch = 0;
+    ((int (*)(u32, u32 *, u32 *))LOCK)(layer, &pixels, &pitch);
+    ((int (*)(u32))UNLOCK)(layer);
+    ui_count[9]++;
+}
+
+/* --------------------------------------------------------- the overview -- */
+/* the whole track, bands on top of each other, into the UI picture: where the
+ * firmware's own overview was, so its playhead and markers still fit */
+static void over_paint(void)
+{
+    if (!wave.kind || !wave.small || !wave.nsmall || over_shown == wave.serial) return;
+    over_shown = wave.serial;
+    const look_t *k = look();
+    int w = (B->over[2] - B->over[0]) * 504 / 528, x0 = B->over[0] + (B->over[2] - B->over[0]) * 8 / 528;
+    int y1 = B->over[1] + (B->over[3] - B->over[1]) * 42 / 60, high = (B->over[3] - B->over[1]) * 34 / 60;
+    u32 most = 1;
+    const u8 *p = wave.small;
+    u32 six = wave.smallkind == 6u, size = six ? 3u : 6u, at_lo = six ? 2 : 3, at_mi = six ? 0 : 4, at_hi = six ? 1 : 5;
+    for (u32 i = 0; i < wave.nsmall; i++, p += size) {
+        u32 v = p[at_lo] * k->weight[0] + p[at_mi] * k->weight[1] + p[at_hi] * k->weight[2];
+        if (v > most) most = v;
+    }
+    u32 scale = ((u32)high << 16) / most;
+    for (int x = 0; x < w; x++) {
+        p = wave.small + (u32)x * wave.nsmall / (u32)w * size;
+        u32 a = p[at_lo] * k->weight[0], b = a + p[at_mi] * k->weight[1], c = b + p[at_hi] * k->weight[2];
+        int h0 = (int)(a * scale >> 16), h1 = (int)(b * scale >> 16), h2 = (int)(c * scale >> 16);
+        u16 *q = L + (y1 - 1) * 800 + x0 + x;
+        for (int y = 0; y < high; y++, q -= 800) *q = y < h0 ? k->over[0] : y < h1 ? k->over[1] : y < h2 ? k->over[2] : k->band[0];
+    }
+}

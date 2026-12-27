@@ -26,6 +26,10 @@ The way `deck/ui.c` and `deck/entry.S` take over the screen follows <https://git
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
+## QEMU
+
+`tools/insncount.c` is a plugin for QEMU and builds against its headers. It is under the GNU GPL, version 2 or later, unlike the rest of this repository, and nothing on the player uses it.
+
 ## Figtree
 
 `deck/fonts/Figtree-VF.ttf` is under the SIL Open Font License 1.1: [deck/fonts/Figtree-OFL.txt](deck/fonts/Figtree-OFL.txt).
