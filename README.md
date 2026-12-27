@@ -22,6 +22,7 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 | QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, AUTO CUE, messages such as "SYNC ON" | MASTER lamp |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
+| exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](exfat/)) | |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
 The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider.
@@ -41,6 +42,8 @@ Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen an
 [deck/touch.c](deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
 [deck/design.py](deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
+
+exFAT is a separate part, [exfat/](exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
 
 ### Cost
 
@@ -65,18 +68,19 @@ There is no one-step setup yet. You need:
 ```sh
 PY=work/cdj-nxs2-qemu/.venv/bin/python
 deck/build.sh                        # code   -> work/run/ui.bin
+exfat/build.sh                       # exFAT  -> work/run/exfat.bin (leave it out to go without)
 $PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
-$PY tools/tryui.py                   # load both into the emulator, picture in work/images/ui.png
+$PY tools/tryui.py                   # load them into the emulator, picture in work/images/ui.png
 $PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
 ```
 
 ## Tests
 
-The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). Others fail when a picture becomes too expensive, or when loading tracks loses memory or leaves files open.
+The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). Others fail when a picture becomes too expensive, or when loading tracks loses memory or leaves files open. For exFAT they make sticks (image files), play from them, save cues, and compare the result with what the firmware writes to a FAT stick, byte for byte; `fsck_exfat` has to find nothing wrong. Those need macOS.
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 6 --dist worksteal     # about 50 s, six emulators at once
+$PY -m pytest tests -n 6 --dist worksteal     # about two minutes, six emulators at once
 ```
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
@@ -88,9 +92,10 @@ They need the setup above and are skipped without it, because the firmware canno
 ## Credits
 
 - [XDJ Mod Studio](https://github.com/inter55/xdj-mod-studio): the display list method and the 1500X look on the XDJ-700.
-- [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus): the project that inspired this one.
+- [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus): the project that inspired this one, and its exFAT layer.
+- [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) by Audi Étoffe: where that layer comes from.
 - [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu): the emulator.
 
-Licences of the parts used are in [THIRD-PARTY.md](THIRD-PARTY.md).
+Licences of the parts used are in [THIRD-PARTY.md](THIRD-PARTY.md). The folder [exfat/](exfat/) is GPL-2.0-only.
 
 Not affiliated with or endorsed by AlphaTheta or Pioneer DJ. Their product names are used only to say what this is for.

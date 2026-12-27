@@ -26,6 +26,10 @@ The way `deck/ui.c` and `deck/entry.S` take over the screen follows <https://git
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
 
+## exFAT layer
+
+The folder [exfat/](exfat/) is under the GNU GPL, version 2 only, unlike the rest of this repository. Its sources are by Audi Étoffe (<https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher>) and spotdgtl (<https://github.com/spotdgtl/xdj-1000mk2-plus>, commit 4d1fc46), used unchanged. See [exfat/README.md](exfat/README.md) and [exfat/LICENSE](exfat/LICENSE). Whoever passes on a firmware with this layer in it has to pass on its source too, under that licence.
+
 ## QEMU
 
 `tools/insncount.c` is a plugin for QEMU and builds against its headers. It is under the GNU GPL, version 2 or later, unlike the rest of this repository, and nothing on the player uses it.

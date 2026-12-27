@@ -22,9 +22,17 @@ WAVE_PTR, WAVE = 0x09535FEC, 0x095345DA
 TOUCH_PTR, TOUCH = 0x0949D2E4, 0x0950D29C
 PANEL_PTR, PANEL = 0x0949CD88, 0x09248BE4
 
+# the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
+EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
+EXFAT_HOOKS = ((0x09280D60, 0x09281694), (0x09281708, 0x093A52D2), (0x09281714, 0x093A503C), (0x0928171C, 0x093A5008),
+               (0x09281C70, 0x092825EC))
+UNPARTITIONED = 0x0809B9E0, b"BSD  4.4", b"EXFAT   "       # a name the firmware accepts in sector 0 of a stick without partitions
+
 
 def install(out=deck.RUN):
-    """put ui.bin and ui.blob from the folder `out` into the running deck; the address of its counters"""
+    """put ui.bin, ui.blob and, if it was built, exfat.bin from the folder `out` into the running deck; the address of its counters"""
+    if os.path.exists(os.path.join(out, "exfat.bin")):
+        install_exfat(out)
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE
@@ -49,6 +57,26 @@ def install(out=deck.RUN):
     finally:
         g.close()
     return count
+
+
+def install_exfat(out=deck.RUN):
+    """put exfat.bin from the folder `out` into the running deck. It works from the next stick on"""
+    code = open(os.path.join(out, "exfat.bin"), "rb").read()
+    magic, *new = struct.unpack_from("<6I", code)
+    assert magic == 0x31304645 and len(code) <= EXFAT_END - EXFAT
+    g = deck.Gdb()
+    try:
+        at, stock, name = UNPARTITIONED
+        assert g.read(at, len(stock)) == stock
+        for ptr, old in EXFAT_HOOKS:
+            assert struct.unpack("<I", g.read(ptr, 4))[0] == old, f"{ptr:#x}"
+        assert not any(b"".join(g.read(a, 1024) for a in range(EXFAT, EXFAT_END, 1024))), "memory in use"
+        g.write(EXFAT, code)
+        g.write(at, name)
+        for (ptr, _), v in zip(EXFAT_HOOKS, new):
+            g.write(ptr, struct.pack("<I", v))
+    finally:
+        g.close()
 
 
 def original(x, y, ms=250):

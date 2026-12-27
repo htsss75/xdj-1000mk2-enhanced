@@ -5,11 +5,12 @@ not in this repository); without it they are skipped.
 
   python -m pytest tests -n 6 --dist worksteal     one emulator per worker
 
-DECK_SRC=FOLDER tests another copy of deck/ (to see a test fail on purpose).
+DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC=FOLDER of exfat/ (to see a test fail on purpose).
 """
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,7 @@ NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build":
           "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
           "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
-MODEW, POSMS, LENMS, BPM100, TITLE = 0x13BCB740, 0x0B5DF804, 0x0B5E5088, 0x0B5E5050, 0x0B5F1308
+MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0B5DF804, 0x0B5E5088, 0x0B5E5050, 0x0B5F1308, 0x0DA7B920
 
 
 def pytest_configure():
@@ -59,6 +60,8 @@ def built(tmp_path_factory):
     subprocess.run(["sh", os.path.join(src, "build.sh"), out], check=True, capture_output=True, text=True)
     subprocess.run([sys.executable, os.path.join(src, "design.py"), os.path.join(out, "ui.blob")],
                    check=True, capture_output=True, text=True)
+    subprocess.run(["sh", os.path.join(os.environ.get("EXFAT_SRC", os.path.join(ROOT, "exfat")), "build.sh"), out],
+                   env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True, text=True)
     return out
 
 
@@ -147,16 +150,52 @@ class Deck:
             time.sleep(.1)
         pytest.fail(f"waited {timeout} s for {name}")
 
+    def change_stick(self, image, keep=False):
+        """another stick in, and the first track of its first album. keep: what the player writes stays in the file"""
+        self.d.unplug()
+        time.sleep(2)
+        self.d.plug(image, keep)
+        time.sleep(3)
+
+        def press(key, done, name, patience=2.0):
+            for _ in range(5):
+                self.key(key)
+                t = time.time()
+                while time.time() - t < patience:
+                    if done():
+                        return time.sleep(.6)
+                    time.sleep(.1)
+            pytest.fail(f"no {name}: {self.title()!r}")
+
+        def chosen():
+            """the line of the list that is lit"""
+            s = self.screen()
+            return [i for i in range(5) if s[116 + 32 * i, 480] >> 11 > 25]
+
+        press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
+        for _ in range(12):                                 # to ALBUM, the second one. While the list fills, turns are lost
+            if chosen() == [1] and (time.sleep(.5) or chosen() == [1]):
+                break
+            if chosen() == [0]:
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", self.d.KEYPORT))
+            time.sleep(1)
+        press("0x11:0x01", lambda: self.title() == "\u3010ALBUM\u3011", "albums")
+        press("0x11:0x01", lambda: self.title() == "Lab Tests", "tracks")
+        press("0x11:0x01", lambda: self.u32(MODEW) == 1, "track")
+        self.wait(lambda: self.u32(TRACK) and 100 < self.u32(POSMS) < 8000, "it to play", 12)       # the old one is further on
+        assert self.title() == "Glass Harbour"
+
     def next_track(self, key="0x12:0x02"):
         # TRACK - goes to the start of the track; only a second press within 2 s goes to the one before
         old, pressed, again = self.title(), 0, 1.2 if key == "0x12:0x01" else 3
 
         def other():
             nonlocal pressed
+            if self.title() not in ("", old):
+                return 0 < self.u32(LENMS) < 6000000 and self.u32(TRACK)
             if time.time() - pressed > again:
                 pressed = time.time()
                 self.key(key)
-            return self.title() not in ("", old) and 0 < self.u32(LENMS) < 6000000
         self.wait(other, "another track", 10)
         time.sleep(1)
         return self.title()

@@ -2,6 +2,7 @@
 """BEFORE and AFTER pictures of a change: the committed screen and the one in the working tree.
 
   beforeafter.py NAME [REV] [--track FOLDER]
+  beforeafter.py NAME [REV] --exfat
 
 Both go through the same steps in two emulated decks: next track, two hot
 cues, a memory point alone and one on a hot cue (all set on the original screen,
@@ -9,6 +10,7 @@ which is the same for both), then playing, stopped, another zoom, a finger on th
 overview while playing, and a loop with AUTO CUE on. Written to work/images/NAME/: STEP-1-avant.png, STEP-2-apres.png,
 and all.png with every pair. REV: what "before" is (HEAD). FOLDER: a copy of the
 ANLZ files of a real track (.DAT, .2EX), shown in place of the test track's.
+--exfat: other steps, an exFAT stick is put in and a track loaded from it.
 """
 import os
 import shutil
@@ -26,6 +28,7 @@ WAVE_LEN, MARKS = 0x0DA7B920, 0x0DA7B920 + 0x2EE10
 ANLZ, POSMS, WAVEPOS, MODEW = 0x0B2268A4, 0x0B5DF804, 0x0E3413D4, 0x13BCB740
 PLAY, CUE = "0x10:0x01", "0x10:0x02"
 STEPS = ("lecture", "pause", "zoom", "doigt", "boucle")
+EXFAT_STEPS = ("cle-branchee", "liste", "morceau")
 
 
 def sections(path):
@@ -167,7 +170,37 @@ def run(build, out, suffix, folder):
         deck.stop()
 
 
-def main(name, rev="HEAD", folder=None):
+def run_exfat(build, out, suffix, image):
+    import deck
+    import tryui
+
+    def shot(step):
+        deck.shot(os.path.join(out, f"{EXFAT_STEPS.index(step) + 1}-{step}-{suffix}.png"))
+    deck.start("loaded")
+    try:
+        time.sleep(2.2)
+        tryui.install(build)
+        deck.unplug()
+        time.sleep(3)
+        deck.plug(image)
+        time.sleep(2.7)
+        shot("cle-branchee")
+        time.sleep(3)
+        deck.key("0x13:0x04:300")               # USB
+        time.sleep(4)
+        shot("liste")
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", deck.KEYPORT))
+        time.sleep(1.5)
+        for _ in range(3):                      # albums, the first one, its first track
+            deck.key("0x11:0x01:300")
+            time.sleep(3)
+        time.sleep(4)
+        shot("morceau")
+    finally:
+        deck.stop()
+
+
+def main(name, rev="HEAD", folder=None, exfat=False):
     out = os.path.join(ROOT, "work", "images", name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
@@ -178,18 +211,27 @@ def main(name, rev="HEAD", folder=None):
         os.makedirs(d)
         src = os.path.join(ROOT, "deck")
         if not i:
-            tar = subprocess.run(["git", "archive", rev, "deck"], cwd=ROOT, capture_output=True, check=True).stdout
+            parts = subprocess.run(["git", "ls-tree", "--name-only", rev, "deck", "exfat"], cwd=ROOT, capture_output=True, text=True, check=True)
+            tar = subprocess.run(["git", "archive", rev, *parts.stdout.split()], cwd=ROOT, capture_output=True, check=True).stdout
             subprocess.run(["tar", "-x", "-C", d], input=tar, check=True)
             src = os.path.join(d, "deck")
         subprocess.run(["sh", os.path.join(src, "build.sh"), d], env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
         subprocess.run([sys.executable, os.path.join(src, "design.py"), os.path.join(d, "ui.blob")], check=True, capture_output=True)
+        layer = os.path.join(os.path.dirname(src), "exfat", "build.sh")
+        if os.path.exists(layer):
+            subprocess.run(["sh", layer, d], env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
+    steps = EXFAT_STEPS if exfat else STEPS
+    if exfat:
+        import exfatstick
+        folder = "/tmp/deck-ba.img"
+        exfatstick.make(folder)
     for i, suffix in enumerate(("1-avant", "2-apres")):         # once both are built
         env = dict(os.environ, DECK_RUN=f"/tmp/deck-ba{i}", DECK_PORT=str(40350 + i))
-        jobs.append(subprocess.Popen([sys.executable, __file__, "--run", f"/tmp/deck-ba{i}", out, suffix, folder or ""], env=env))
+        jobs.append(subprocess.Popen([sys.executable, __file__, "--run-exfat" if exfat else "--run", f"/tmp/deck-ba{i}", out, suffix, folder or ""], env=env))
     if any([j.wait() for j in jobs]):
         sys.exit("a deck failed")
-    sheet = Image.new("RGB", (1630, 510 * len(STEPS)), (70, 70, 70))
-    for i, step in enumerate(STEPS):
+    sheet = Image.new("RGB", (1630, 510 * len(steps)), (70, 70, 70))
+    for i, step in enumerate(steps):
         for k, suffix in enumerate(("1-avant", "2-apres")):
             ImageDraw.Draw(sheet).text((10 + 820 * k, 8 + 510 * i), f"{'AVANT' if not k else 'APRES'}   {step}", fill=(255, 255, 255))
             sheet.paste(Image.open(os.path.join(out, f"{i + 1}-{step}-{suffix}.png")), (5 + 820 * k, 25 + 510 * i))
@@ -201,12 +243,16 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["--run"]:
         run(*a[1:])
+    elif a[:1] == ["--run-exfat"]:
+        run_exfat(*a[1:])
     elif not a or a[0].startswith("-"):
         sys.exit(__doc__)
     else:
-        track = None
+        track, exfat = None, "--exfat" in a
+        if exfat:
+            a.remove("--exfat")
         if "--track" in a:
             i = a.index("--track")
             track = a[i + 1]
             del a[i:i + 2]
-        main(*a[:2], folder=track)
+        main(*a[:2], folder=track, exfat=exfat)

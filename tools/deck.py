@@ -54,6 +54,11 @@ class Qmp:
     def hmp(self, line):
         return self("human-monitor-command", **{"command-line": line})
 
+    def close(self):
+        """the emulator listens to one of these at a time"""
+        self.f.close()
+        self.s.close()
+
 
 class Gdb:
     """Just enough of the gdb remote protocol to write memory."""
@@ -157,6 +162,33 @@ def touch(x, y, ms=250):
     ev(True)
     time.sleep(ms / 1000)
     ev(False)
+
+
+def unplug():
+    """pull the USB stick out"""
+    q = Qmp()
+    try:
+        for x in q("qom-list", path="/machine/peripheral-anon"):
+            if "usb-storage" in x["type"]:
+                q("device_del", id="/machine/peripheral-anon/" + x["name"])
+        if any(x["name"] == "stick" for x in q("qom-list", path="/machine/peripheral")):
+            q("device_del", id="stick")
+            time.sleep(.2)
+            q.hmp("drive_del stickimage")
+    finally:
+        q.close()
+
+
+def plug(image, keep=False):
+    """put a stick in: an image file. keep: what the player writes stays in the file"""
+    q = Qmp()
+    try:
+        r = q.hmp(f"drive_add 0 if=none,id=stickimage,file={os.path.abspath(image)},format=raw,snapshot={'off' if keep else 'on'}").strip()
+        if r != "OK":
+            raise RuntimeError(r)
+        q("device_add", driver="usb-storage", id="stick", drive="stickimage", port="1")
+    finally:
+        q.close()
 
 
 def start(point="loaded", extra_env=None, args=""):
