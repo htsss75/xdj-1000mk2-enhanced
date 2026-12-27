@@ -271,7 +271,7 @@ def build():
     s.box(72, 399, 728, 479, BLACK)
     s.button(746, 399, 796, 428, ["LINK"], 11)
     s.button(746, 446, 796, 475, ["REKORD", "BOX"], 9.5, track=0.3, lead=10)
-    s.wave, s.over = (0, 113, 800, 309), (76, 404, 724, 474)
+    s.wave, s.over = (0, 113, 800, 309), (85, 400, 703, 472)
     return s
 
 

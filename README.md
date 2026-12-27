@@ -14,7 +14,10 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 | Works | Not yet |
 |---|---|
 | 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM; the menu icon at the top right does nothing |
-| All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | The markers on the overview keep their original look |
+| All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
+| Overview: hot cue letters in their colours, memory points, minutes, the part already played darker | Phrases (intro, verse, chorus) |
+| A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
+| The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover |
 | QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, messages such as "SYNC ON" | MASTER lamp |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview | A patched `.UPD` for a real player |
@@ -30,7 +33,7 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 2. paints our picture once, then only the values that changed;
 3. asks the firmware's own loader for one more analysis file, `ANLZ0000.2EX`, where rekordbox keeps the 3-band waveform.
 
-[deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest.
+[deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest. [deck/over.c](deck/over.c) paints the overview, and after that only the columns that changed: two or three times a second those under the playhead, and those of a cue when it is set or deleted.
 
 Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
 
@@ -45,7 +48,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 3.0 million, 41,000 of them in our code |
+| This one | 2.8 million, 44,000 of them in our code |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
@@ -62,7 +65,7 @@ There is no one-step setup yet. You need:
 PY=work/cdj-nxs2-qemu/.venv/bin/python
 deck/build.sh                        # code   -> work/run/ui.bin
 $PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
-$PY tools/tryui.py                   # load both into the emulator, picture in work/run/ui.png
+$PY tools/tryui.py                   # load both into the emulator, picture in work/images/ui.png
 $PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
 ```
 
@@ -72,10 +75,12 @@ The tests run the real firmware in the emulator with our code in it, press its k
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 6 --dist worksteal     # about 45 s, six emulators at once
+$PY -m pytest tests -n 6 --dist worksteal     # about 50 s, six emulators at once
 ```
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
+
+`tools/beforeafter.py NAME` takes the last commit and the working tree through the same steps and puts their pictures side by side in `work/images/NAME/`.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 

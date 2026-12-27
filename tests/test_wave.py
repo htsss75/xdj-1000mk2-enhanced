@@ -1,4 +1,4 @@
-"""The 3-band waveform: drawn from the track's own file, and only as much as needed."""
+"""The 3-band waveform: drawn from the track's own file, and only as much as needed. And the overview."""
 import socket
 import struct
 import time
@@ -6,9 +6,13 @@ import time
 import numpy as np
 import pytest
 
-TRACK, MARKS, WAVEPOS, WAVEZOOM = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444
+from layout import BOTTOM, STEM
+
+TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
-MEMORY, PERFORM, HOT_A = (149, 368), (712, 37), (174, 184)       # PERFORM: the same place on both screens
+MEMORY, DELETE, PERFORM = (149, 368), (207, 368), (712, 37)      # PERFORM: the same place on both screens
+HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
+WHITE, RED = 0xFFFF, 0xF800
 
 
 def analysis(stick, title):
@@ -25,13 +29,17 @@ def entries(data, tag, size):
 
 
 def wave_state(player, stick, kind=7):
+    """of a player that is stopped"""
     f = analysis(stick, player.title())
     data = entries(f["2EX"], b"PWV7", 3) if kind == 7 else entries(f["EXT"], b"PWV5", 2)
+    small = entries(f["2EX"], b"PWV6", 3) if kind == 7 else entries(f["EXT"], b"PWV4", 6)
     gain = entries(f["2EX"], b"PWVC", 2).astype(int) @ [256, 1]        # percent
     length, _, _, beats = struct.unpack("<4I", player.bytes(TRACK, 16))
-    return dict(kind=kind, data=data, gain=gain, length=length, pos=player.u32(WAVEPOS), zoom=player.u32(WAVEZOOM),
-                beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))),
-                marks=np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3))
+    marks, pos = np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3), player.u32(WAVEPOS)
+    waiting = (np.abs(np.nonzero(marks[:, 0] & 4)[0] - pos) < 2).any()         # at the cue point: no needle search there
+    return dict(kind=kind, data=data, small=small, gain=gain, length=length, pos=pos, zoom=player.u32(WAVEZOOM),
+                head=WHITE if waiting else RED, marks=marks,
+                beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))))
 
 
 def box(player, layout):
@@ -39,15 +47,29 @@ def box(player, layout):
     return player.screen()[y0:y1, x0:x1]
 
 
-def assert_drawn(player, layout, stick, kind=7):
-    def same():
-        return not (box(player, layout) != layout.waveform(wave_state(player, stick, kind))).any()
+def assert_drawn(player, layout, stick, kind=7, timeout=5):
+    """the waveform, the overview and the line's ends are what they have to be, soon"""
+    def wrong():
+        shown, state = player.screen(), wave_state(player, stick, kind)
+        out = {}
+        for name, (x0, y0, x1, y1), want in (("waveform", layout.wave, layout.waveform(state)), ("overview", BOTTOM, layout.overview(state))):
+            bad = shown[y0:y1, x0:x1] != want
+            if bad.any():
+                out[name] = f"{bad.sum()} pixels differ, columns {np.nonzero(bad.any(0))[0][:20]}, rows {np.nonzero(bad.any(1))[0][:20]}"
+        if (shown[STEM] != state["head"]).any():
+            out["line"] = "its ends have another colour"
+        return out
     t = time.time()
-    while not same():
-        if time.time() - t > 4:
-            wrong = box(player, layout) != layout.waveform(wave_state(player, stick, kind))
-            pytest.fail(f"{wrong.sum()} pixels differ, columns {np.nonzero(wrong.any(0))[0][:20]}, rows {np.nonzero(wrong.any(1))[0][:20]}")
+    while bad := wrong():
+        if time.time() - t > timeout:
+            pytest.fail(str(bad))
         time.sleep(.2)
+
+
+def flags(player, i=None):
+    """of one entry of the table, or of all together"""
+    f = np.frombuffer(player.bytes(player.u32(MARKS), 12 * player.u32(TRACK)), "<u4")[::3]
+    return int(np.bitwise_or.reduce(f) if i is None else f[i])
 
 
 def pause(player):
@@ -63,6 +85,16 @@ def play(player):
     time.sleep(.2)
     if player.u32(WAVEPOS) == a:
         player.key(PLAY)
+
+
+def perform(player, pad):
+    """set a hot cue on the original's PERFORM screen, and back"""
+    for spot, mode in ((PERFORM, 7), (pad, 7), (PERFORM, 1)):
+        time.sleep(.6)
+        old = flags(player)
+        player.touch(*spot)
+        player.wait(lambda: player.u32(MODEW) == mode and (spot is PERFORM or flags(player) != old), "that button's effect", 5)
+    time.sleep(.8)
 
 
 def zoom(player, turn):
@@ -109,53 +141,79 @@ def test_scrolling_draws_new_columns_only(track, layout, stick):
 
 
 def test_loop_and_cues_show_at_once(track, layout, stick):
-    def flags():
-        return int(np.bitwise_or.reduce(np.frombuffer(track.bytes(track.u32(MARKS), 12 * track.u32(TRACK)), "<u4")[::3]))
     play(track)
     track.key(LOOP_IN)
     time.sleep(.8)
     track.key(LOOP_OUT)
-    track.wait(lambda: flags() & 8, "the loop")
+    track.wait(lambda: flags(track) & 8, "the loop")
     pause(track)
     assert_drawn(track, layout, stick)
     track.touch(*MEMORY)
-    track.wait(lambda: flags() & 1, "the memory point")
+    track.wait(lambda: flags(track) & 1, "the memory point")
     assert_drawn(track, layout, stick)
     track.key(EXIT)
-    track.wait(lambda: flags() & 16, "the stored loop")
+    track.wait(lambda: flags(track) & 16, "the stored loop")
     assert_drawn(track, layout, stick)
-    track.touch(*PERFORM)
-    time.sleep(1.2)
-    track.touch(*HOT_A)
-    track.wait(lambda: flags() & 0x20, "hot cue A")
-    track.touch(*PERFORM)
-    time.sleep(1.2)
+    perform(track, HOT_A)
+    assert flags(track) & 0x20
     pause(track)
     assert_drawn(track, layout, stick)
 
 
-def test_overview(track, layout, stick):
-    f = analysis(stick, track.title())
-    data = entries(f["2EX"], b"PWV6", 3).astype(int)       # low, mid, high
-    weight = struct.unpack_from("<3H", layout.b, layout.look + 40)
-    colours = struct.unpack_from("<3H", layout.b, layout.look + 22)
-    x0, y0, x1, y1 = layout.over
-    w, h = (x1 - x0) * 504 // 528, (y1 - y0) * 34 // 60
-    left, low = x0 + (x1 - x0) * 8 // 528, y0 + (y1 - y0) * 42 // 60
-    tops = np.cumsum(data * weight, 1)
-    want = np.zeros((h, w), np.uint16)
-    for x in range(w):
-        i, e = x * len(data) // w, (x + 1) * len(data) // w
-        a, b, c = max(tops[i:max(e, i + 1)][::-1], key=lambda t: t[2]) >> 8       # the last of the highest
-        want[:, x] = ([colours[0]] * a + [colours[1]] * (b - a) + [colours[2]] * (c - b) + [0] * (h - c))[::-1]
-    got = track.screen()[low - h:low, left:left + w]
-    free = np.ones(w, bool)                     # the firmware puts its playhead and markers over it
-    marks = wave_state(track, stick)
-    for i in [marks["pos"], *np.nonzero(marks["marks"][:, 0])[0]]:
-        at = int(i) * w // marks["length"]
-        free[max(at - 14, 0):at + 15] = False
-    assert free.sum() > w / 2
-    assert not (got != want)[:, free].any()
+def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
+    def both(a=3, b=0x40):
+        f = np.frombuffer(track.bytes(track.u32(MARKS), 12 * track.u32(TRACK)), "<u4")[::3]
+        return [int(i) for i in np.nonzero((f & a > 0) & (f & b > 0))[0]]
+    play(track)
+    time.sleep(1)
+    pause(track)
+    track.key(CUE)
+    time.sleep(.5)
+    track.touch(*MEMORY)
+    track.wait(lambda: both(3, 4), "a memory point at the cue point")
+    perform(track, HOT_B)
+    at = track.wait(both, "a memory point and hot cue B at one place")[0]
+    track.key(CUE)
+    assert_drawn(track, layout, stick)
+    play(track)
+    time.sleep(1.5)
+    pause(track)
+    assert flags(track, at) & 3 == 1                        # not standing on it: in its own colour
+    assert_drawn(track, layout, stick)
+    x = at * 618 // track.u32(TRACK) + 85
+    shown = track.screen()[400:416, x - 6:x + 7]
+    assert (shown == 0x07E0).any() and (shown[13:] == RED).any()        # the letter, the tip under it
+    track.touch(*CALL_BACK)                                 # only the point the player stands on can be deleted
+    time.sleep(1)
+    for _ in range(3):
+        if flags(track, at) & 3:
+            track.touch(*DELETE)
+            time.sleep(.8)
+    assert not flags(track, at) & 3 and flags(track, at) & 0x40
+    assert_drawn(track, layout, stick)
+
+
+def test_playhead_is_red_when_needle_search_works(track, layout):
+    def colours():
+        s = track.screen()
+        x = track.u32(WAVEPOS) * 618 // track.u32(TRACK) + 85
+        return {int(s[200, 399]), int(s[200, 400]), int(s[70, 399]), int(s[310, 400]), int(s[450, x])}
+    play(track)
+    track.wait(lambda: colours() == {WHITE}, "a white playhead")
+    pause(track)
+    track.wait(lambda: colours() == {RED}, "a red playhead")
+    track.key(CUE)                                          # standing at the cue point: the firmware refuses it there
+    track.wait(lambda: colours() == {WHITE}, "a white playhead")
+
+
+def test_overview_follows_a_jump(track, layout, stick):
+    play(track)
+    time.sleep(.5)
+    pause(track)
+    for part in (.8, .3):
+        track.touch(round(85 + 618 * part), 440, 400)
+        track.wait(lambda: abs(track.u32(WAVEPOS) / track.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
+        assert_drawn(track, layout, stick)
 
 
 def test_track_without_the_file_uses_its_colours(start, layout, stick):

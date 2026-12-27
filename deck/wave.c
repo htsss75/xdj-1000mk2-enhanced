@@ -5,7 +5,7 @@
  * to the screen in two parts, and the playhead over it from two spare columns.
  * While it is up the firmware's own painter, which draws its whole picture
  * again every time, is left out: that saves far more than ours costs.
- * The overview is painted once per track.
+ * The overview is in over.c.
  *
  * Data, best first: PWV7 / PWV6 (3 bands, .2EX), PWV5 / PWV4 (colour, .EXT)
  * split into bands. All of it stays where the firmware's loader put it. An
@@ -47,6 +47,9 @@ static struct {
 static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
 static u32 be32(u32 a) { const u8 *p = (const u8 *)a; return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3]; }
 static int in_ram(u32 a) { return a - 0x08000000u < 0x10000000u && !(a & 3u); }
+
+static void over_look(void);
+static u16 playhead = 0xFFFF;       /* its colour: the firmware makes it red while the track is stopped, when needle search works */
 
 /* ------------------------------------------------------- the track's data -- */
 #define TAG(a, b, c, d) ((u32)(a) | (u32)(b) << 8 | (u32)(c) << 16 | (u32)(d) << 24)
@@ -237,10 +240,26 @@ static void pair(int c)
  * the cue point is on, 4 cue point, 8 in the loop, 0x10 in a stored loop,
  * LETTER[k] hot cue k. kind: 1 a hot cue, 2 a hot loop (4, 8: the same, for the lower edge).
  * colour: of a memory point 0..8; of a hot cue 9 | rekordbox's RGB << 8, or none */
-static void stamp(u32 shape, int x, int y, u32 col, int a, int b)       /* the part inside columns [a, b) */
+static u32 letter(const u32 *p, u32 *col)       /* the hot cue of an entry, 8 = none */
 {
-    const u8 *m = look()->shape[shape];
-    for (int j = 0; j < 13 && y + j < WH; j++, m += 13)
+    static const u32 LETTER[8] = {0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000};
+    u32 c = p[2];
+    int n = 7;
+    if (!(p[1] & 3u)) return 8;
+    while (n >= 0 && !(p[0] & LETTER[n])) n--;
+    *col = (c & 255u) == 9u ? (c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u) : p[1] & 1u ? 0x07E0u : 0xFB80u;
+    return n < 0 ? 8u : (u32)n;
+}
+static u32 memory(const u32 *p, u32 *col)       /* has the entry a memory point? */
+{
+    *col = p[0] & 2u ? 0xFFFFu : look()->memory[p[2] < 9u ? p[2] : 0];
+    return p[0] & 3u;
+}
+
+static void stamp(u32 shape, int from, int x, int y, u32 col, int a, int b) /* rows from.., the part inside columns [a, b) */
+{
+    const u8 *m = look()->shape[shape] + 13 * from;
+    for (int j = from; j < 13 && y + j < WH; j++, m += 13)
         for (int i = 0; i < 13; i++) {
             if (!m[i] || x + i < a || x + i >= b) continue;
             u16 *q = wave.ring + (u32)(x + i + RING * 4096) % RING + (y + j) * PITCH;
@@ -248,24 +267,31 @@ static void stamp(u32 shape, int x, int y, u32 col, int a, int b)       /* the p
         }
 }
 
+/* A memory point under a hot cue (rekordbox users often have both at one place)
+ * would not be seen: it hangs 8 rows lower, so that its tip shows, with an edge */
+#define HANG 8
+#define TIP 5                                   /* the first of its rows that the letter leaves free */
+
 static void markers(int a, int b)
 {
-    static const u32 LETTER[8] = {0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000};
-    const look_t *k = look();
-    u32 i = a > 7 ? (u32)(a - 7) * wave.step >> 8 : 0, e = b > -7 ? ((u32)(b + 7) * wave.step >> 8) + 1u : 0;
+    u32 i = a > 7 ? (u32)(a - 7) * wave.step >> 8 : 0, e = b > -7 ? ((u32)(b + 7) * wave.step >> 8) + 1u : 0, c, n;
     if (!wave.marks) return;
     if (e > wave.len) e = wave.len;
     for (const u32 *p = (const u32 *)(wave.marks + 12u * i); i < e; i++, p += 3) {
         if (!(p[0] & ~0x18u)) continue;
-        int x = (int)((i << 8) / wave.step) - 6, n = 7;
-        if (p[0] & 2u) stamp(8, x, 6, 0xFFFF, a, b);
-        else if (p[1] & 3u) {
-            while (n >= 0 && !(p[0] & LETTER[n])) n--;
-            u32 c = p[2];
-            c = (c & 255u) == 9u ? (c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u) : p[1] & 1u ? 0x07E0u : 0xFB80u;
-            if (n >= 0) stamp((u32)n, x, 6, c, a, b);
-        } else if (p[0] & 1u) stamp(8, x, 6, k->memory[p[2] < 9u ? p[2] : 0], a, b);
-        if (p[0] & 4u) stamp(9, x, WH - 8, k->cue, a, b);
+        int x = (int)((i << 8) / wave.step) - 6;
+        n = letter(p, &c);
+        if (memory(p, &c)) {
+            if (n == 8u) stamp(8, 0, x, 6, c, a, b);
+            else {
+                stamp(8, TIP, x - 1, 6 + HANG, 0, a, b);
+                stamp(8, TIP, x + 1, 6 + HANG, 0, a, b);
+                stamp(8, TIP, x, 7 + HANG, 0, a, b);
+                stamp(8, TIP, x, 6 + HANG, c, a, b);
+            }
+        }
+        if (n < 8u) { letter(p, &c); stamp(n, 0, x, 6, c, a, b); }
+        if (p[0] & 4u) stamp(9, 0, x, WH - 8, look()->cue, a, b);
     }
 }
 
@@ -303,6 +329,7 @@ static void sweep(int left)
     u32 any = changed(left + 396, left + 408, &lo, &hi) | changed(wave.sweep, wave.sweep + 64, &lo, &hi);
     wave.sweep += 64;
     if (!any) return;
+    over_look();                                    /* the overview shows it too */
     changed(wave.lo, wave.hi, &lo, &hi);
     lo = (lo - 7) & ~1; hi = (hi + 7) & ~1;         /* a marker is 13 wide, its middle here or one to the left */
     draw(lo > wave.lo ? lo : wave.lo, hi < wave.hi ? hi : wave.hi);
@@ -359,6 +386,26 @@ static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
     ui_count[3]++;
 }
 
+static void wave_head(u16 colour)               /* the four spare columns: the playhead and its edge */
+{
+    playhead = colour;
+    if (!wave.ring) return;
+    volatile u32 *q = (volatile u32 *)(wave.ring + RING);
+    for (int y = 0; y < WH; y++, q += PITCH / 2) { q[0] = (u32)colour << 16; q[1] = colour; }
+}
+
+static u16 stem;                                /* the colour of the line's ends above and under the box, in the UI picture */
+static void stem_paint(void)
+{
+    if (stem == playhead) return;
+    stem = playhead;
+    for (int y = 59, top = B->wave[1]; y < top + WH + 3; y++) {     /* rows as in design.py */
+        if (y == 107) y = top - 3;
+        if (y == top) y += WH;
+        L[y * 800 + 399] = L[y * 800 + 400] = stem;
+    }
+}
+
 /* in place of the firmware's painter: its picture is not seen, so it is not
  * drawn; locking and unlocking it still sends the list wave_show() waits for */
 void ui_wave(void)
@@ -369,8 +416,7 @@ void ui_wave(void)
             m = (m + 63u) & ~63u;
             for (u32 a = m & ~31u; a < m + PITCH * WH * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
             wave.ring = (u16 *)RAW(m);
-            for (int y = 0; y < WH; y++)
-                for (int x = 0; x < 4; x++) wave.ring[y * PITCH + RING + x] = x == 1 || x == 2 ? 0xFFFFu : 0;
+            wave_head(playhead);
             wave.id = 0;
         }
     }
@@ -379,29 +425,4 @@ void ui_wave(void)
     ((int (*)(u32, u32 *, u32 *))LOCK)(layer, &pixels, &pitch);
     ((int (*)(u32))UNLOCK)(layer);
     ui_count[9]++;
-}
-
-/* --------------------------------------------------------- the overview -- */
-/* the whole track, bands on top of each other, into the UI picture: where the
- * firmware's own overview was, so its playhead and markers still fit */
-static void over_paint(void)
-{
-    if (!wave.kind || !wave.small || !wave.nsmall || over_shown == wave.serial) return;
-    over_shown = wave.serial;
-    const look_t *k = look();
-    int w = (B->over[2] - B->over[0]) * 504 / 528, x0 = B->over[0] + (B->over[2] - B->over[0]) * 8 / 528;
-    int y1 = B->over[1] + (B->over[3] - B->over[1]) * 42 / 60, high = (B->over[3] - B->over[1]) * 34 / 60;
-    u32 six = wave.smallkind == 6u, size = six ? 3u : 6u;
-    const u16 *weight = k->weight[!six];
-    for (int x = 0; x < w; x++) {
-        u32 i = (u32)x * wave.nsmall / (u32)w, e = (u32)(x + 1) * wave.nsmall / (u32)w, a = 0, b = 0, c = 0;
-        do {                                    /* the highest of the entries that share this column */
-            const u8 *p = wave.small + i * size + size - 3u;    /* PWV4 has three more bytes in front */
-            u32 l = p[0] * weight[0], m = l + p[1] * weight[1], t = m + p[2] * weight[2];
-            if (t >= c) { a = l; b = m; c = t; }
-        } while (++i < e);
-        int h0 = (int)(a >> 8), h1 = (int)(b >> 8), h2 = (int)(c >> 8);
-        u16 *q = L + (y1 - 1) * 800 + x0 + x;
-        for (int y = 0; y < high; y++, q -= 800) *q = y < h0 ? k->over[0] : y < h1 ? k->over[1] : y < h2 ? k->over[2] : k->band[0];
-    }
 }

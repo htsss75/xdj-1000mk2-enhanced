@@ -7,6 +7,8 @@ import struct
 
 import numpy as np
 
+BOTTOM = (72, 399, 728, 479)                    # the black box the overview is in: x0, y0, x1, y1
+STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12}
@@ -103,26 +105,73 @@ class Layout:
                 col = np.where(index, np.array(band, np.uint16)[index], col)
             out[:98, x], out[98:, x] = col[::-1], col
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
-            flags, kind, colour = map(int, w["marks"][i])
+            letter, colour, point, cued = mark(w["marks"][i], memory)
             x = (int(i) << 8) // step - left - 6
-            if flags & 2:
-                stamp(out, shapes[8], x, 6, 0xFFFF)
-            elif kind & 3:
-                letter = max(k for k, f in enumerate((0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000)) if flags & f)
-                rgb = [colour >> s & 255 for s in (24, 16, 8)]
-                stamp(out, shapes[letter], x, 6, rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3 if colour & 255 == 9
-                      else 0x07E0 if kind & 1 else 0xFB80)
-            elif flags & 1:
-                stamp(out, shapes[8], x, 6, memory[colour if colour < 9 else 0])
-            if flags & 4:
+            if point is not None and letter is None:
+                stamp(out, shapes[8], x, 6, point)
+            elif point is not None:
+                edged(out, tip(shapes[8]), x, 14, point, 1)
+            if letter is not None:
+                stamp(out, shapes[letter], x, 6, colour)
+            if cued:
                 stamp(out, shapes[9], x, 188, cue)
-        out[:, 398:402] = [0, 0xFFFF, 0xFFFF, 0]
+        out[:, 398:402] = [0, w["head"], w["head"], 0]
         return out
+
+    def overview(self, w):
+        """the black box under the screen, BOTTOM, for this state of the player"""
+        b, at = self.b, self.look
+        v = struct.unpack_from("<20H", b, at)
+        beat, colours, weight = v[8], v[11:14], struct.unpack_from("<6H", b, at + 40)[0 if len(w["small"][0]) == 3 else 3:][:3]
+        cue, *memory = struct.unpack_from("<10H", b, at + 66)
+        shapes = np.frombuffer(b, np.uint8, 1690, at + 88).reshape(10, 13, 13)
+        x0, y0, x1, _ = self.over
+        width, n, length = x1 - x0, len(w["small"]), w["length"]
+        tops = np.cumsum(w["small"][:, -3:].astype(int) * weight, 1)
+        head = min(w["pos"], length - 1) * width // length
+        out = np.zeros((72, width), np.uint16)
+        for x in range(width):
+            i, e = x * n // width, max((x + 1) * n // width, x * n // width + 1)
+            low, mid, high = max(tops[i:e][::-1], key=lambda t: t[2]) >> 8         # the last of the highest
+            col = np.array([colours[0]] * low + [colours[1]] * (mid - low) + [colours[2]] * (high - mid), np.uint16)[:39]
+            if x < head:                                                            # played: half as bright
+                r, g, l = col >> 11, col >> 5 & 63, col & 31
+                col = r // 2 << 11 | g // 2 << 5 | l // 2
+            out[53 - len(col):53, x] = col[::-1]
+            out[55:58, x] = beat if x < head else 0xFFFF
+        minute = [min(x for x in range(width) if x * length // width >= m) for m in range(0, (width - 1) * length // width + 1, 9000)]
+        out[60:66, minute] = 0xFFFF
+        box = BOTTOM
+        whole = np.zeros((box[3] - box[1], box[2] - box[0]), np.uint16)
+        dy, dx = y0 - box[1], x0 - box[0]
+        whole[dy:dy + 72, dx:dx + width] = out
+        whole[dy + 14:dy + 58, dx + head - 1:dx + head + 3] = [0, w["head"], w["head"], 0]
+        letters, others = [], []
+        for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
+            letter, colour, point, cued = mark(w["marks"][i], memory)
+            x = int(i) * width // length + dx - 6
+            if letter is not None:
+                letters.append((x, letter, colour))
+            if point is not None:
+                others.append((x, 8, point))
+            if cued:
+                others.append((x, 9, cue))
+        for x, shape, colour in others:
+            if shape == 9:
+                edged(whole, shapes[9], x, dy + 63, colour, -1)
+            elif any(abs(x - at) < 8 for at, *_ in letters):
+                edged(whole, tip(shapes[8]), x, dy + 9, colour, 1)
+            else:
+                stamp(whole, shapes[8], x, dy + 1, colour)
+        for x, shape, colour in letters:
+            stamp(whole, shapes[shape], x, dy + 1, colour)
+        return whole
 
     def still(self):
         """mask of the pixels nothing live is drawn on"""
         m = np.ones((480, 800), bool)
-        for x0, y0, x1, y1 in [self.wave, self.over] + [f["box"] for v in self.fields.values() for f in v]:
+        m[STEM[0], STEM[1]] = False
+        for x0, y0, x1, y1 in [self.wave, BOTTOM] + [f["box"] for v in self.fields.values() for f in v]:
             m[y0:y1, x0:x1] = False
         for x, y, w, h, _ in self.lamps.values():
             m[y:y + h, x:x + w] = False
@@ -135,6 +184,30 @@ def colour_heights(part, rows, most):
     rgb = [v >> 13 & 7, v >> 10 & 7, v >> 7 & 7]
     bright = (v >> 2 & 31) * (0, 256, 128, 85, 64, 51, 43, 37)[max(rgb)]
     return [min((bright * c >> 4) * r >> 12, most) for c, r in zip(rgb, rows)]
+
+
+def mark(entry, memory):
+    """an entry of the firmware's table: hot cue or None, its colour, colour of a memory point or None, cue point?"""
+    flags, kind, colour = map(int, entry)
+    letter = [k for k, f in enumerate((0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000)) if flags & f and kind & 3]
+    rgb = [colour >> s & 255 for s in (24, 16, 8)]
+    return (letter[-1] if letter else None,
+            rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3 if colour & 255 == 9 else 0x07E0 if kind & 1 else 0xFB80,
+            0xFFFF if flags & 2 else memory[colour if colour < 9 else 0] if flags & 1 else None,
+            bool(flags & 4))
+
+
+def tip(shape):
+    """what shows of a memory point that hangs under a letter"""
+    shape = shape.copy()
+    shape[:5] = 0
+    return shape
+
+
+def edged(out, shape, x, y, colour, down):
+    for dx, dy in ((-1, 0), (1, 0), (0, down)):
+        stamp(out, shape, x + dx, y + dy, 0)
+    stamp(out, shape, x, y, colour)
 
 
 def stamp(out, shape, x0, y0, colour):

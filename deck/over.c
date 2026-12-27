@@ -1,0 +1,162 @@
+/* over.c -- the overview: the whole track under the screen (part of ui.c).
+ *
+ * The firmware lays five pictures over every picture for it: waveform, bar,
+ * minutes, cues, playhead. list() takes them out, and all of it is painted here,
+ * into the UI picture, and only the columns that changed: two or three times a
+ * second those under the playhead.
+ *
+ * Nothing tells when a cue changes. So the table of marks (see markers() in
+ * wave.c) is read a part per picture, and at once when the big waveform finds a
+ * change, which is where the player stands: where cues are set and deleted. */
+#define X0 (B->over[0])             /* the track's first column */
+#define Y0 (B->over[1])
+#define WIDTH (B->over[2] - B->over[0])
+#define ROWS 72
+#define BASE 53                     /* the bands stand on this row, */
+#define HIGH 39                     /* this high at most */
+#define BAR 55
+#define FOOT 60                     /* minutes */
+#define CUE 63
+#define CHUNK 16
+#define MOST 48                     /* marks */
+
+typedef struct { u32 at; u16 colour; s16 x; u8 shape, hang, pad[2]; } mark_t;       /* shape 0..7 hot cue, 8 memory point, 9 cue point */
+
+static struct {
+    mark_t mark[2][MOST];
+    u32 n[2], shown;                /* mark[shown] is on the picture, the other list is being gathered */
+    u32 next, hurry;                /* the entry it goes on from */
+    u32 serial;                     /* the track they belong to */
+    int head;                       /* the playhead's column, from X0 */
+    u16 colour;
+} over;
+
+static int over_ours(void) { return wave.kind && wave.small && wave.nsmall && wave.len; }
+static void over_look(void) { over.next = 0; over.n[!over.shown] = 0; over.hurry = 1; }
+
+static u16 strip[ROWS][CHUNK];
+
+static void put(u32 shape, int from, int x, int y, u32 col, int a, int b)
+{
+    const u8 *m = look()->shape[shape] + 13 * from;
+    for (int j = from; j < 13 && y + j < ROWS; j++, m += 13)
+        for (int i = 0; i < 13; i++) {
+            if (!m[i] || x + i < a || x + i >= b) continue;
+            u16 *q = &strip[y + j][x + i - a];
+            *q = mix(mix(*q, (u16)col, m[i] >> 4), 0, m[i] & 15u);
+        }
+}
+static void edged(u32 shape, int from, int x, int y, u32 col, int a, int b)
+{
+    put(shape, from, x - 1, y, 0, a, b);
+    put(shape, from, x + 1, y, 0, a, b);
+    put(shape, from, x, shape == 9u ? y - 1 : y + 1, 0, a, b);
+    put(shape, from, x, y, col, a, b);
+}
+
+static void column(int c, u16 *q)           /* the track itself, in a strip that is black */
+{
+    const look_t *k = look();
+    u32 six = wave.smallkind == 6u, size = six ? 3u : 6u, w = (u32)WIDTH, a = 0, b = 0, t = 0;
+    u32 i = (u32)c * wave.nsmall / w, e = (u32)(c + 1) * wave.nsmall / w;
+    const u16 *weight = k->weight[!six];
+    do {                                    /* the highest of the entries that share this column */
+        const u8 *p = wave.small + i * size + size - 3u;    /* PWV4 has three more bytes in front */
+        u32 l = p[0] * weight[0], m = l + p[1] * weight[1], h = m + p[2] * weight[2];
+        if (h >= t) { a = l; b = m; t = h; }
+    } while (++i < e);
+    a >>= 8; b >>= 8; t >>= 8;
+    if (t > HIGH) t = HIGH;
+    u32 half = c < over.head ? 0x7BEFu : 0;                 /* played: half as bright */
+    u16 *o = q + (BASE - 1) * CHUNK;
+    for (u32 y = 0; y < t; y++, o -= CHUNK) {
+        u32 v = k->over[y < a ? 0 : y < b ? 1 : 2];
+        *o = (u16)(half ? v >> 1 & half : v);
+    }
+    for (int y = BAR; y < BAR + 3; y++) q[y * CHUNK] = half ? k->beat : 0xFFFFu;
+    if (!c || (u32)c * wave.len / w / 9000u != (u32)(c - 1) * wave.len / w / 9000u)
+        for (int y = FOOT; y < FOOT + 6; y++) q[y * CHUNK] = 0xFFFFu;
+}
+
+static void over_cols(int a, int b)         /* columns [a, b) of the screen, both even, at most CHUNK */
+{
+    const mark_t *list = over.mark[over.shown], *end = list + over.n[over.shown];
+    int head = X0 + over.head;
+    for (int y = 0; y < ROWS; y++) for (int x = 0; x < CHUNK; x++) strip[y][x] = 0;
+    for (int x = a; x < b; x++) if (x >= X0 && x < X0 + WIDTH) column(x - X0, &strip[0][x - a]);
+    for (int x = head - 1; x < head + 3; x++) {
+        if (x < a || x >= b) continue;
+        for (int y = 14; y < BAR + 3; y++) strip[y][x - a] = x == head || x == head + 1 ? over.colour : 0;
+    }
+    for (int pass = 0; pass < 2; pass++)    /* letters over memory points */
+        for (const mark_t *m = list; m < end; m++) {
+            if (m->x + 14 <= a || m->x - 1 >= b || (m->shape < 8u) != pass) continue;
+            if (m->shape == 9u) edged(9, 0, m->x, CUE, m->colour, a, b);
+            else if (m->hang) edged(8, TIP, m->x, 1 + HANG, m->colour, a, b);
+            else put(m->shape, 0, m->x, 1, m->colour, a, b);
+        }
+    for (int y = 0; y < ROWS; y++) {
+        volatile u32 *o = (volatile u32 *)(L + (Y0 + y) * 800 + a);
+        for (int x = 0; x < b - a; x += 2) *o++ = strip[y][x] | (u32)strip[y][x + 1] << 16;
+    }
+}
+
+static void over_range(int a, int b)
+{
+    int lo = (X0 - 8) & ~1, hi = (X0 + WIDTH + 9) & ~1;
+    a = a < lo ? lo : a & ~1; b = b > hi ? hi : (b + 1) & ~1;
+    for (; a < b; a += CHUNK) over_cols(a, a + CHUNK < b ? a + CHUNK : b);
+}
+
+static u32 among(const mark_t *m, const mark_t *list, u32 n)
+{
+    for (; n; n--, list++)
+        if (list->at == m->at && list->shape == m->shape && list->colour == m->colour && list->hang == m->hang) return 1;
+    return 0;
+}
+
+static void gather(void)
+{
+    u32 to = !over.shown, i = over.next, e = i + (over.hurry ? 2048u : 256u), n = over.n[to], c;
+    mark_t *list = over.mark[to], *was = over.mark[over.shown];
+    if (!wave.marks) return;
+    if (e > wave.len) e = wave.len;
+    for (const u32 *p = (const u32 *)(wave.marks + 12u * i); i < e; i++, p += 3) {
+        if (!(p[0] & ~0x18u)) continue;
+        int x = X0 + (int)(i * (u32)WIDTH / wave.len) - 6;
+        for (u32 what = 0; what < 3u && n < MOST; what++) {
+            u32 s = what == 0 ? memory(p, &c) ? 8u : 10u : what == 1u ? letter(p, &c) : p[0] & 4u ? 9u : 10u;
+            if (what == 2u) c = look()->cue;
+            if (what == 1u && s == 8u) continue;
+            if (s < 10u) list[n++] = (mark_t){i, (u16)c, (s16)x, (u8)s, 0, {0, 0}};
+        }
+    }
+    over.next = i; over.n[to] = n;
+    if (i < wave.len) return;
+    for (u32 j = 0; j < n; j++)
+        for (u32 k = 0; list[j].shape == 8u && k < n; k++)
+            if (list[k].shape < 8u && list[k].x - list[j].x < 8 && list[j].x - list[k].x < 8) list[j].hang = 1;
+    over.shown = to;
+    for (u32 j = 0; j < n; j++) if (!among(&list[j], was, over.n[!to])) over_range(list[j].x - 1, list[j].x + 14);
+    for (u32 j = 0; j < over.n[!to]; j++) if (!among(&was[j], list, n)) over_range(was[j].x - 1, was[j].x + 14);
+    over.n[!to] = 0; over.next = 0; over.hurry = 0;
+}
+
+static void over_paint(void)
+{
+    if (!over_ours()) return;
+    u32 pos = R32(WAVEPOS);
+    int head = (int)((pos < wave.len ? pos : wave.len - 1u) * (u32)WIDTH / wave.len), old = over.head;
+    if (over_shown != wave.serial) {
+        over_shown = wave.serial;
+        if (over.serial != wave.serial) { over.serial = wave.serial; over.n[over.shown] = 0; over_look(); }
+        over.head = head; over.colour = playhead;
+        over_range(0, 800);
+        return;
+    }
+    if (head != old || over.colour != playhead) {
+        over.head = head; over.colour = playhead;
+        over_range(X0 + (head < old ? head : old) - 1, X0 + (head < old ? old : head) + 3);
+    }
+    gather();
+}

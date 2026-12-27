@@ -44,7 +44,7 @@ for name, press in CTL.items():
         press()
         time.sleep(1.1)
         caps.append(grab())
-        im = deck.shot(os.path.join(deck.RUN, "state.png")).convert("RGB")
+        im = deck.shot(os.path.join(deck.IMAGES, "state.png")).convert("RGB")
         pics.append(im.crop((0, 315, 800, 462)).resize((400, 74)))
     on = (caps[1] == caps[3]) & (caps[0] == caps[2]) & (caps[2] == caps[4]) & (caps[0] != caps[1])
     runs[name] = (on, caps[0].copy(), caps[1])
@@ -52,7 +52,7 @@ for name, press in CTL.items():
 sheet = Image.new("RGB", (1600, 74 * len(CTL)))
 for i, im in enumerate(pics):
     sheet.paste(im, (400 * (i % 4), 74 * (i // 4)))
-sheet.save(os.path.join(deck.RUN, "states.png"))
+sheet.save(os.path.join(deck.IMAGES, "states.png"))
 for name, (on, off, lit) in runs.items():
     for other, (o2, *_ ) in runs.items():
         if other != name:

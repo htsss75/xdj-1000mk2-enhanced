@@ -19,7 +19,7 @@ def grab(name, picture=True):
         q("screendump", filename=os.path.join(deck.RUN, "probe.ppm"))
     q("cont")
     if picture:
-        Image.open(os.path.join(deck.RUN, "probe.ppm")).save(os.path.join(deck.RUN, f"p_{name}.png"))
+        Image.open(os.path.join(deck.RUN, "probe.ppm")).save(os.path.join(deck.IMAGES, f"p_{name}.png"))
     return np.fromfile(p, "<u4")
 
 
@@ -28,7 +28,7 @@ def addr(i, size=4):
 
 
 def sheet(names, out, scale=2):
-    ims = [Image.open(os.path.join(deck.RUN, f"p_{n}.png")) for n in names]
+    ims = [Image.open(os.path.join(deck.IMAGES, f"p_{n}.png")) for n in names]
     w, h = ims[0].width // scale, ims[0].height // scale
     cols = 2
     im = Image.new("RGB", (w * cols, h * ((len(ims) + 1) // cols)))

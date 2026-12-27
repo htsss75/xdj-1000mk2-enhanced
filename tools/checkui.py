@@ -33,7 +33,7 @@ for i, (name, act, wait) in enumerate(STEPS):
     if act:
         act()
     time.sleep(wait)
-    im = deck.shot(os.path.join(deck.RUN, f"c{i:02d}.png")).convert("RGB").resize((528, 317))
+    im = deck.shot(os.path.join(deck.IMAGES, f"c{i:02d}.png")).convert("RGB").resize((528, 317))
     ImageDraw.Draw(im).text((200, 40), f"{i} {name}  screen {deck.peek(0x13BCB740)[0]}", fill=(255, 255, 0))
     sheet.paste(im, (533 * (i % 3), 340 * (i // 3)))
 sheet.save(sys.argv[1])

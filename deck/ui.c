@@ -250,6 +250,7 @@ static void lamps(void)
 }
 
 #include "wave.c"
+#include "over.c"
 #include "touch.c"
 
 static void paint(void)
@@ -268,6 +269,7 @@ static void paint(void)
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown = 0;
         over_shown = 0;
+        stem = 0xFFFF;
         glowing = 0;
         painted = 1;
         ui_count[1]++;
@@ -286,10 +288,19 @@ static void paint(void)
     }
     lamps();
     glow();
+    stem_paint();
     over_paint();
 }
 
 /* ------------------------------------------------------- command lists -- */
+static int overview(volatile u32 *q)    /* waveform, bar, playhead, minutes, cues */
+{
+    u32 size = q[2];
+    int x0 = (s16)(q[4] >> 16), y0 = (s16)q[4], x1 = (s16)(q[6] >> 16), y1 = (s16)q[6];
+    return (size == 0x01F80022u || size == 0x02000005u || size == 0x0008002Bu || size == 0x01F40006u ||
+            size == 0x0210003Cu) && x0 >= 100 && x1 < 640 && y0 >= 380 && y1 < 450;
+}
+
 /* a live picture the firmware lays over the screen: into our boxes */
 static void live(volatile u32 *q)
 {
@@ -299,15 +310,15 @@ static void live(volatile u32 *q)
     const s16 *b;
 #define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
-        u32 l = 136, t = (u32)(B->over[1] + 4), r = l + 527, e = t + 42;
+        u32 l = 136, t = (u32)(B->over[1] + 8), r = l + 527, e = t + 42;
         q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
         return;
     }
     if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; FIT(504, 143); }       /* the waveform */
-    else if ((size == 0x01F80022u || size == 0x02000005u || size == 0x0008002Bu || size == 0x01F40006u ||
-              size == 0x0210003Cu) && x0 >= 100 && x1 < 640 && y0 >= 380 && y1 < 450) {
-        b = B->over; sx = 108; sy = 385; FIT(528, 60);                                 /* the overview's parts */
+    else if (overview(q)) {                                 /* a track without colours: the firmware's own */
+        static const s16 box[4] = {76, 404, 724, 474};
+        b = box; sx = 108; sy = 385; FIT(528, 60);
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */
     u32 l = (u32)(b[0] + ((x0 - sx) * fx >> 20)), r = (u32)(b[0] + ((x1 + 1 - sx) * fx >> 20) - 1);
@@ -320,7 +331,7 @@ static void live(volatile u32 *q)
 static void list(u32 req)
 {
     volatile u32 *w = (volatile u32 *)R32(req);
-    u32 end = R32(req - 4u), n;
+    u32 end = R32(req - 4u), n, from = 0;
     if (((u32)w >> 29) != 5u || end <= (u32)w || end - (u32)w > 0x4000u) return;
     n = (end - (u32)w) >> 2;
     for (u32 i = 0, len; i < n; i += len) {
@@ -335,9 +346,15 @@ static void list(u32 req)
         default: return;                /* not a list we know: leave it alone */
         }
         if (i + len > n) return;
+        if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
-            if (w[i + 2] == 0x01F80022u && wave.kind) for (u32 k = 0; k < len; k++) w[i + k] = NOP;    /* the overview is painted */
+            if (!overview(&w[i])) { live(&w[i]); continue; }
+            if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
+                u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
+                if (c != playhead) wave_head(c);
+            }
+            if (over_ours()) for (u32 k = 0; k < len; k++) w[i + k] = NOP;
             else live(&w[i]);
         }
     }

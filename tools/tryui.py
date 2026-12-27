@@ -53,7 +53,7 @@ def install(out=deck.RUN):
 
 if __name__ == "__main__":
     a = [v for v in sys.argv[1:] if not v.startswith("--")]
-    out = a[0] if a else os.path.join(deck.RUN, "ui.png")
+    out = a[0] if a else os.path.join(deck.IMAGES, "ui.png")
     deck.stop()
     time.sleep(1)
     deck.start("loaded")

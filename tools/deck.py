@@ -26,6 +26,7 @@ import time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EMU = os.path.join(ROOT, "work", "cdj-nxs2-qemu")
 RUN = os.environ.get("DECK_RUN") or os.path.join(ROOT, "work", "run")        # another folder and port: a second deck
+IMAGES = os.path.join(ROOT, "work", "images")        # every picture the tools make; may be emptied at any time
 QMP, GDB = os.path.join(RUN, "qmp.sock"), os.path.join(RUN, "gdb.sock")
 SOCKETS = "-qmp unix:{0}/qmp.sock,server,nowait -gdb unix:{0}/gdb.sock,server,nowait"
 KEYPORT = int(os.environ.get("DECK_PORT", 40177))
@@ -135,6 +136,7 @@ def shot(path):
     ppm = os.path.join(RUN, "shot.ppm")
     Qmp()("screendump", filename=ppm)
     im = Image.open(ppm)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     im.save(path)
     return im
 
