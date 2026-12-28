@@ -4,13 +4,14 @@ import shutil
 import signal
 import socket
 import struct
+import subprocess
 import tempfile
 import time
 
 import coverstick
 import numpy as np
 import pytest
-from conftest import LENMS, MODEW, POSMS, STICK, TRACK, Deck, analyses
+from conftest import LENMS, MODEW, POSMS, ROOT, STICK, TRACK, Deck, analyses
 from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
@@ -391,6 +392,31 @@ def test_the_other_player_plays(linked, layout, other):
     assert right()
 
 
+def says(one, what, press):
+    """press something on player 2 until its status says this"""
+    for _ in range(4):
+        press()
+        t = time.time()
+        while time.time() - t < 5:
+            if one.bytes(SAID + 0x124 * 2 + 0x78, 1)[0] == what:
+                return True
+            time.sleep(.1)
+    return False
+
+
+def follows(one, two, built, seconds):
+    """ms from where the other player is to where ours has it, again and again"""
+    names = subprocess.run([os.path.join(ROOT, "work", "sh-tools", "bin", "sh-elf-nm"), os.path.join(built, "ui.elf")],
+                           capture_output=True, text=True, check=True).stdout
+    pos = int(next(n for n in names.splitlines() if n.endswith(" _mate")).split()[0], 16)
+    off, t = [], time.time()
+    while time.time() - t < seconds:
+        a, ours, b = two.u32(POSMS), one.u32(pos), two.u32(POSMS)
+        off.append(ours - (a + b) // 2)
+        time.sleep(.02)
+    return np.array(off)
+
+
 def test_how_far_apart_the_beats_are(linked, layout):
     """the same track on both, so the same tempo"""
     one, two = linked, linked.other
@@ -576,6 +602,44 @@ def test_key_sync(linked, layout):
     row("on", 2, "10A")                                         # Am to Bm, the neighbour of F#m, not down three
     one.touch(*KEY, 120)
     one.wait(lambda: not lamp(one.screen(), layout, "keys"), "the row closed", 3)
+
+
+# these two late: after them the sound processor of the emulated player 2 lags behind for some time
+def test_the_other_player_in_a_loop(linked, built):
+    """back to its start at once, not a beat later: the packets of the beats say 1 to 4 all the same, in the loop or behind it"""
+    one, two = linked, linked.other
+    if not one.u32(TRACK):
+        one.load(USB)
+    two.load_there(TITLES[0], again=False)
+    stopped_at(two, 250)
+    play(two)
+    time.sleep(5)                                           # so soon after a jump it takes no loop, two of them play that slowly here
+    try:
+        assert says(one, 4, lambda: two.d.key("0x10:0x10:2500")), "it is in no loop"     # LOOP IN, held: 4 beats
+        time.sleep(3)                                       # once around
+        off = follows(one, two, built, 25)
+    finally:
+        two.key("0x10:0x04")
+    print(len(off), np.median(off), np.flatnonzero(abs(off) > 300), off[abs(off) > 300])
+    assert abs(np.median(off)) < 60
+    assert np.mean(abs(off) > 300) < .008                   # the moment of the jump itself
+
+
+def test_the_other_player_while_cue_is_held(linked, built):
+    """it says it does not play then, and does"""
+    one, two = linked, linked.other
+    two.load_there(TITLES[0], again=False)
+    play(two)
+    time.sleep(3)
+    pause(two)
+    assert says(one, 6, lambda: two.key("0x10:0x02")), "it has no cue point here"
+    one.wait(lambda: abs(follows(one, two, built, .1)).max() < 10, "the cue point, on a beat", 3)
+    assert says(one, 7, lambda: two.d.key("0x10:0x02:9000")), "it does not play"
+    time.sleep(4)                                           # three beats, to see how slow the emulator is
+    off = follows(one, two, built, 3)
+    print(len(off), np.median(off), off.min(), off.max())
+    one.wait(lambda: one.bytes(SAID + 0x124 * 2 + 0x78, 1)[0] == 6, "the button let go", 12)
+    assert abs(np.median(off)) < 60 and abs(off).max() < 60000 / 134
 
 
 def test_the_other_player_loses_its_stick(linked, other):

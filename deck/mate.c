@@ -18,7 +18,8 @@
 #define SAID(n)  (0x0C7B6F04u + 0x124u * (n))   /* player n's last status packet, words turned round. In it: */
 #define SOURCE   0x28u              /* player, device, kind: of the stick its track is on */
 #define ID       0x2Cu              /* the track there, 0 = none */
-#define FLAGS    0x89u              /* 0x40: it plays, 0x20: it is the master, 0x10: SYNC is on */
+#define DOES     0x78u              /* 2 it loads a track, 3 it plays, 4 in a loop, 5 stopped, 6 at the cue point, 7 it plays from there while CUE is held */
+#define FLAGS    0x89u              /* 0x40: it plays (not while CUE is held), 0x20: it is the master, 0x10: SYNC is on */
 #define PITCH1   0x8Cu              /* 0x100000 = as recorded */
 #define ITSBPM   0x90u              /* u16, its track's own, x100; 0xFFFF none */
 #define BEATNO   0xA0u              /* from the start of the track, 1.. */
@@ -34,10 +35,11 @@
 
 enum { AS_WAVE, AS_BOXES, AS_LINES };       /* the setting, see page.c */
 
-static struct { volatile u32 at, pitch, took, beat, bpm; } heard[5];        /* took: ms between its last two beats, 0 = not known */
+static struct { volatile u32 at, pitch, took, before, beat, bpm; } heard[5];        /* took: ms between its last two beats, before: the two before that; 0 = not known */
 typedef struct { u16 inbar, bpm; u32 ms, x[3]; } beat_t;
 typedef struct { int lo, hi; u32 step; } lane_t;            /* columns [lo, hi) are in the ring; step: entries per column, Q8 */
 static struct {
+    u32 pos;                        /* ms in its track, first: tests/test_link.py reads it */
     u32 view;                       /* what is seen: 0 the boxes, 1 its waveform, 2 lines */
     u32 who, source, id;            /* the player, its track */
     u32 look;                       /* the colours that were asked for */
@@ -46,7 +48,9 @@ static struct {
     far_t *now;
     data_t d;
     const beat_t *grid; u32 beats;
-    u32 beat, said, plays, pos;     /* the beat it is in, by us and by itself; ms in its track */
+    u32 beat, said, plays;          /* the beat it is in, by us and by itself */
+    u32 from, to;                   /* it is in a loop, and went from this beat back to that one. 0 = not seen yet */
+    u32 when, did;                  /* it came to the beat it says, ms; what it did in the last picture */
     u32 scale;                      /* its speed / ours, Q12, when its columns were set */
     lane_t lane[2];                 /* its, ours (lines only) */
     int late;                       /* how much later than its beat ours comes, ms, Q4 */
@@ -58,6 +62,7 @@ int ui_beat(u32 packet)
     u32 n = R8(packet + 0x5Fu), now = R32(CLOCK);
     if (n < 5u) {
         u32 took = now - heard[n].at;
+        heard[n].before = heard[n].took;
         heard[n].took = took < 2000u ? took : 0;
         heard[n].pitch = be32(packet + 0x54u);
         heard[n].bpm = be32(packet + 0x58u) & 0xFFFFu;
@@ -116,7 +121,7 @@ static void mate_ask(void)
 static void mate_forget(void)
 {
     link_free(mate.now);
-    mate.now = 0; mate.grid = 0; mate.beats = 0; mate.d.kind = 0; mate.pos = mate.beat = mate.said = 0;
+    mate.now = 0; mate.grid = 0; mate.beats = 0; mate.d.kind = 0; mate.pos = mate.beat = mate.said = mate.from = 0;
     mate.lane[0].hi = mate.lane[0].lo = 0;
 }
 
@@ -152,6 +157,7 @@ static void mate_track(void)
 {
     u32 who = mate_who(), source = who ? R32(SAID(who) + SOURCE) & 0xFFFFFFu : 0, id = who ? R32(SAID(who) + ID) : 0, look = own(OWN_WAVE);
     if (source >> 16 != 1u) id = 0;                         /* not a track of rekordbox: no analysis */
+    if (who && R8(SAID(who) + DOES) == 2u) id = 0;          /* another stick may have another track with the same number */
     if (mate.fresh) {
         far_t *f = (far_t *)swap(&mate.fresh, 0);
         if (f && f->id == id && f->source == source && look == mate.look && mate_rank(f) > mate.rank) { mate_use(f); mate.rank = mate_rank(f); }
@@ -180,15 +186,22 @@ static u32 our_beats(void) { u32 n = R32(TRACK + 12u); return n < 24000u ? n : 0
 /* its place, once per picture. *since, *length: of the beat it is in, ms of its track */
 static u32 mate_place(u32 *since, u32 *length)
 {
-    u32 said = SAID(mate.who), n = R32(said + BEATNO), now = R32(CLOCK) - heard[mate.who].at, beat = heard[mate.who].beat, t = 0, len;
-    mate.plays = R8(said + FLAGS) & 0x40u && beat && now < 3000u;
+    u32 said = SAID(mate.who), n = R32(said + BEATNO), clock = R32(CLOCK), now = clock - heard[mate.who].at, beat = heard[mate.who].beat, t = 0, len;
+    u32 does = R8(said + DOES);
+    mate.plays = (R8(said + FLAGS) & 0x40u || does == 7u) && beat && now < 3000u;
+    if (does != 4u) mate.from = 0;
+    else if (n - 1u < mate.beats && n < mate.said) { mate.from = mate.said - (clock - mate.when < 150u); mate.to = n; }     /* the beat after the loop can be said for a moment */
+    if (n != mate.said) mate.when = clock;
     if (!mate.plays) {                                      /* it stays where it stopped, unless it is put elsewhere */
-        if (n != mate.beat && n != mate.said) { mate.beat = n; mate.pos = n - 1u < mate.beats ? its_ms(n - 1u) : 0; }
-        mate.said = n;
+        if (does == 6u) n++;                                /* on a beat it says the one before, and that is where cue points are as a rule */
+        if (does == 6u && mate.did != 6u ? n != 0 : n != mate.beat && n != mate.said) { mate.beat = n; mate.pos = n - 1u < mate.beats ? its_ms(n - 1u) : 0; }
+        mate.said = n; mate.did = does;
         return 0;
     }
-    mate.said = n;
-    if (n - 1u < mate.beats && mate.grid[n - 1u].inbar != beat) {   /* the packet of a beat comes before the next status, */
+    mate.said = n; mate.did = does;
+    int other = n - 1u < mate.beats && mate.grid[n - 1u].inbar != beat;     /* the packet of a beat comes before the next status, */
+    if (mate.from && n - 1u < mate.beats && mate.grid[mate.to - 1u].inbar == beat && (n > mate.from || (n == mate.from && other))) n = mate.to;     /* the end of its loop */
+    else if (other) {
         if (n < mate.beats && mate.grid[n].inbar == beat) n++;
         else if (n > 1u && mate.grid[n - 2u].inbar == beat) n--;    /* or a status before it */
     }
@@ -198,8 +211,10 @@ static u32 mate_place(u32 *since, u32 *length)
         t = its_ms(n - 1u);
         if (n < mate.beats && its_ms(n) - t < 4000u) len = its_ms(n) - t;
     }
-    /* as fast as it says; but when its last beat took another time than that, as fast as that: a hand on the platter */
-    u32 rate = heard[mate.who].pitch >> 4, r = heard[mate.who].took ? (len << 16) / heard[mate.who].took : rate;
+    /* as fast as it says; but when its last beats took another time than that, as fast as that: a hand on the platter.
+     * One alone says nothing: it has just started, or gone elsewhere */
+    u32 rate = heard[mate.who].pitch >> 4, took = heard[mate.who].took, before = heard[mate.who].before, r = rate;
+    if (took && before && (took > before ? took - before : before - took) * 4u < took) r = (len << 16) / took;
     if (r > rate + (rate >> 4) || r + (rate >> 4) < rate) rate = r;
     if (rate > 4u << 16) rate = 4u << 16;
     now = now * rate >> 16;

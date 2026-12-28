@@ -15,8 +15,9 @@
 #define FREE    0x09382A9Au
 #define LAST    6u                  /* the beat grid's question */
 
-typedef struct { u32 source, id, at[5], data[5]; } far_t;   /* in the order of wave_use(); at = the section in the data */
+typedef struct { u32 source, id, load, at[5], data[5]; } far_t;     /* in the order of wave_use(); at = the section in the data. load: which time a track was loaded */
 static struct {
+    u32 load;                       /* goes up with every track: another stick may have another one with the same number */
     u32 source, id;                 /* the track asked for last. Source: player (0 = this one), device, kind in one word */
     volatile u32 busy;              /* what is to be seen of that track has been asked for, or will be */
     volatile u32 fresh;             /* -> far_t the drawing task has not seen yet */
@@ -39,7 +40,7 @@ static void link_free(far_t *f)
     drop((u32)f);
 }
 
-static int alike(const far_t *a, const far_t *b) { return a->id == b->id && a->source == b->source; }
+static int alike(const far_t *a, const far_t *b) { return a->id == b->id && a->source == b->source && a->load == b->load; }
 
 /* two parts of one track into one, the first; the other is gone then */
 static far_t *join(far_t *f, far_t *more)
@@ -80,7 +81,10 @@ static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ex
         if (at || *fails || again) return at;
         drop(f->data[i]);
         f->id = before ? before : id == 1u ? 2u : 1u;
-        link_once(player, f, i, "PWVC", "2EX", fails);
+        if (!link_once(player, f, i, "PWVC", "2EX", fails) && !*fails) {        /* that one has no such file, and then the copy stays: */
+            drop(f->data[i]);
+            link_once(player, f, i, "PWV3", "EXT", fails);                      /* what every track has */
+        }
         drop(f->data[i]);
         f->data[i] = f->at[i] = 0;
         f->id = id;
@@ -103,6 +107,7 @@ int ui_link(u32 server, u32 message)
     link.source = source; link.id = id;
     int r = ((int (*)(u32, u32))REQUEST)(server, message), fails = 0;
     if (type != LAST || !link.busy) return r;
+    link.load++;
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
     if (!player) { link.busy = 0; return r; }
     int rgb = own(OWN_WAVE) == AS_RGB;
@@ -110,7 +115,7 @@ int ui_link(u32 server, u32 message)
         far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f), *old;
         if (!f) break;
         for (u32 i = 0; i < sizeof *f / 4u; i++) ((u32 *)f)[i] = 0;
-        f->source = source; f->id = id;
+        f->source = source; f->id = id; f->load = link.load;
         if (step != rgb) link_ask(player, f, 3, "PWV5", "EXT", &fails);
         else if (link_ask(player, f, 0, "PWV7", "2EX", &fails)) {
             link_ask(player, f, 1, "PWV6", "2EX", &fails);
