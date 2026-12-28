@@ -11,11 +11,12 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, STICK, TRACK, Deck, analyses
+from layout import LINK
 from test_analysis import HEAP_FREE
 from test_screen import lamp, shows
 from test_wave import analysis, assert_drawn, assert_no_flash, foreign, pause
 
-LINK, USB = (725, 27), (26, 26)
+USB = 26, 26
 LONG = 4                                    # Midnight Drive is so many times as long there: 12 minutes
 TRACKS = "\u3010TRACK\u3011"
 TITLES = ("Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title")
@@ -225,10 +226,11 @@ def test_tracks_over_link_give_their_memory_back(linked):
         linked.wait(lambda: seen.append(linked.u32(HEAP_FREE)) or len(seen) > 8 and len(set(seen[-8:])) == 1, "a quiet heap", 15)
         return seen[-1]
     free = []
-    for i in range(8):                                      # twice round. The long one's costs 330,000, the others' 80,000
+    for i in range(12):                                     # three times round. The long one's costs 330,000, the others' 80,000
         assert linked.next_track() == TITLES[i % 4]
         free.append(settled())
-    assert all(abs(a - b) < 40000 for a, b in zip(free[:4], free[4:])), free
+    print(free)
+    assert all(abs(a - b) < 40000 for a, b in zip(free[4:8], free[8:])), free       # the first time what the player keeps fills up
 
 
 def test_the_other_player_loses_its_stick(linked):

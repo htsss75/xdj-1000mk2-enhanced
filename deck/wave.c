@@ -450,7 +450,7 @@ void ui_wave(void)
             wave.id = 0;
         }
     }
-    if (!active() || !wave.kind) { ((void (*)(void))PAINTER)(); return; }
+    if (!active() || (!wave.kind && !ui_page)) { ((void (*)(void))PAINTER)(); return; }
     u32 layer = R32(LAYER), pixels = 0, pitch = 0;
     ((int (*)(u32, u32 *, u32 *))LOCK)(layer, &pixels, &pitch);
     ((int (*)(u32))UNLOCK)(layer);

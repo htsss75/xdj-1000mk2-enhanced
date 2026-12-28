@@ -1,0 +1,103 @@
+/* page.c -- SHORTCUT: the player's settings on one page (part of ui.c).
+ *
+ * It takes the rows above the info row; what is under them (time, tempo, the
+ * whole track) stays up and stays touchable. The settings are the firmware's
+ * own, out of UTILITY, and are read and set with the functions UTILITY uses:
+ * one puts the value in its place, STORE has all of them written to the flash
+ * if they are not what is there.
+ *
+ * Those of ours are kept with them. The firmware packs its own into 8 bytes, of
+ * which it never uses the last and writes it back as it was. (PACKED holds the
+ * bytes twice, for STORE to see what is new.) */
+#define TIMEMODE  0x0E341338u       /* 1: the time left, 0: the time played */
+#define SETTIME   0x09547F90u       /* (that) */
+#define SETACUE   0x094972F0u       /* (1 = on): and noted */
+#define NOTE      0x09390E42u       /* (1, TIMEMODE): the keys' states are kept in another place than the settings */
+#define BACKLIGHT 0x0954864Cu       /* (1..5): now. Its setting alone does nothing until the next start */
+#define STORE     0x094B842Eu       /* () */
+#define PACKED    0x0D737C88u
+#define NEXTPACK  40u
+#define TURN      0x13BC8304u       /* 0 or 1: the one STORE fills next; the other is the latest */
+#define WRITE     0x09390FE8u       /* (4 half words): the 8 bytes to the flash. Does not wait */
+
+enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT };  /* as in design.py */
+static const struct { u32 at, set; } SET[] = {
+    [S_LOCK] = {0x0C7A48C0u, 0x0943E64Cu},      /* EJECT/LOAD LOCK */
+    [S_HOTLOAD] = {0x0C7A48CCu, 0x0943E6E6u},   /* 0 off, 1 on, 2 as set in rekordbox */
+    [S_HOTCOLOUR] = {0x0C7A48D0u, 0x0943E702u},
+    [S_QUANTIZE] = {BEATVALUE, 0x0943E684u},
+    [S_SLIPFLASH] = {0x0C7A48A4u, 0x0943E584u},
+    [S_LIGHT] = {0x0C7A4854u, 0x0943E610u},
+};
+
+static u32 chosen;                  /* one bit per lit button */
+
+static const page_t *sheet(void) { return (const page_t *)(BLOB + B->page); }
+
+static u32 own_key(void)            /* 0x40 | value: anything else was not written by us */
+{
+    u32 v = R8(PACKED + 7u);
+    return v >> 6 == 1u && (v & 3u) <= KEY_WHEEL ? v & 3u : KEY_AUTO;
+}
+
+static u32 setting(u32 s)
+{
+    if (s == S_TIME) return R32(TIMEMODE) == 1;
+    if (s == S_ACUE) return R8(ACUEON) == 1;
+    if (s == S_KEY) return own_key();
+    return R32(SET[s].at);
+}
+
+static void set(u32 s, u32 v)
+{
+    if (setting(s) == v) return;
+    if (s == S_TIME) {
+        ((void (*)(u32))SETTIME)(v);
+        ((void (*)(u32, u32))NOTE)(1, v);
+    } else if (s == S_ACUE) {
+        ((void (*)(u32))SETACUE)(v);
+    } else if (s == S_KEY) {
+        const u16 *p = (const u16 *)(PACKED + (R32(TURN) ? 0 : NEXTPACK));
+        R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(0x40u | v);
+        ((void (*)(u32, u32, u32, u32))WRITE)(R16(p), R16(p + 1), R16(p + 2), R16(p + 3));
+    } else {
+        ((void (*)(u32))SET[s].set)(v);
+        if (s == S_LIGHT) ((void (*)(u32))BACKLIGHT)(v);
+        ((void (*)(void))STORE)();
+    }
+}
+
+/* first thing in a picture: what the finger asked for since the last one */
+static void page_turn(void)
+{
+    u32 ask = page_ask;
+    if (ask) { page_ask = 0; set(ask >> 8 & 255u, ask & 255u); }
+    if (ui_page == page_want) return;
+    ui_page = page_want;
+    if (ui_page) { rows(BLOB + sheet()->pic, 0, 0, 800, sheet()->rows, 0); chosen = 0; }
+    else picture(0, 0, 800, sheet()->rows);
+    stem = 0xFFFF;
+    cover.drawn = !cover.there;
+    refresh(0, 0, 800, sheet()->rows);
+    const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
+    for (u32 i = 0; i < B->nlamps && i < 32u; i++, l++) if (l->y < sheet()->rows) shown &= ~(1u << i);
+}
+
+static void page_paint(void)
+{
+    const page_t *s = sheet();
+    const choice_t *c = s->choice;
+    u32 on = 0;
+    for (u32 i = 0; i < s->n && i < 32u; i++) {
+        u32 v = setting(c[i].setting);
+        on |= (u32)(c[i].upto ? v >= c[i].value : v == c[i].value) << i;
+    }
+    u32 change = on ^ chosen;
+    chosen = on;
+    for (; change; change &= change - 1u, c = s->choice) {
+        u32 i = 0;
+        while (!(change >> i & 1u)) i++;
+        c += i;
+        rows(BLOB + s->pic, c->x, c->y, c->x + c->w, c->y + c->h, on >> i & 1u ? s->lit[c->under] : 0);
+    }
+}

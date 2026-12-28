@@ -8,11 +8,11 @@ import numpy as np
 import pytest
 
 from conftest import STICK
-from layout import BOTTOM, OVER, OVER_WIDTH, STEM
+from layout import BOTTOM, OVER, OVER_WIDTH, PERFORM, STEM
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
-MEMORY, DELETE, PERFORM, BACK = (748, 190), (675, 190), (654, 26), (712, 37)     # all but the third: on the original screens
+MEMORY, DELETE, BACK = (748, 190), (675, 190), (712, 37)     # on the original screens
 HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 
@@ -103,9 +103,12 @@ def moves(player):
 
 
 def pause(player):
-    if moves(player):
+    for _ in range(4):                                      # a key may be missed
+        if not moves(player):
+            return
         player.key(PLAY)
         time.sleep(.3)
+    assert not moves(player), "it does not stop"
 
 
 def play(player):

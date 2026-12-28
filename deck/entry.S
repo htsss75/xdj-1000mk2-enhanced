@@ -21,7 +21,7 @@ _ui_head:
         .long   _ui_touch               /* plain C, in place of the touch screen's calibration */
         .long   _ui_panel               /* plain C, in place of the first call of the key decoder */
         .long   _ui_header              /* plain C, in place of what fills the playing screen's header */
-        .long   _ui_key                 /* a setting: how the key is written */
+        .long   _ui_page                /* 1 while the page of settings is up */
         .long   _ui_link                /* plain C, in place of what asks other players about a track */
 
         .macro  hook name, func, stock, done

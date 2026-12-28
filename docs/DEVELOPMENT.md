@@ -11,10 +11,11 @@ For people who want to read, build or change the code. The [README](../README.md
 | Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
-| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
-| Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | A page to choose this and other settings; for now it is a variable, `ui_key` |
+| Title, length, player and track number, time left or played (the TIME MODE key), tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
+| Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
+| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness and the key's notation. All but the last are the firmware's own, as in UTILITY; all are kept when the power is off | Waveform colours, My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
-| QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
+| QUANTIZE with its beat value, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
@@ -40,7 +41,9 @@ Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen an
 
 [deck/touch.c](../deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
-[deck/design.py](../deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
+[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has no settings of its own but one: it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where the key's notation is kept; UTILITY writes it back as it was.
+
+[deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
 
@@ -51,7 +54,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.0 million, about 45,000 of them in our code |
+| This one | 2.8 to 3.0 million, about 45,000 of them in our code (37,000 while SHORTCUT is open) |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
@@ -79,7 +82,8 @@ The tests run the real firmware in the emulator with our code in it, press its k
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 6 --dist worksteal     # about three minutes, six emulators at once
+$PY -m pytest tests -n 5 --dist worksteal     # about four minutes, five emulators at once
+$PY -m pytest tests --lf                      # what failed, again and alone: on a busy computer the emulator can miss a press
 ```
 
 `tests/test_link.py` uses two linked players ([tools/pair.py](../tools/pair.py)), the other one with the original firmware. Their saved point is made the first time, which takes a minute.

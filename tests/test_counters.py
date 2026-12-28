@@ -46,20 +46,13 @@ def test_player_number(player, layout):
         assert player.hold({PLAYER: number}, lambda s: shows(s, layout, "player", text))
 
 
-def test_the_tempo_is_what_the_original_shows(player, layout):
-    """not the speed the player runs at, which can be anything while it is not following"""
-    own = player.bytes(SPEED, 4), player.bytes(FOLLOWS, 4)
-    try:
-        for value, range_, follows, speed, text in ((0, 1, 0, -10000, "0.00"), (-447, 1, 0, 0, "-4.47"), (1234, 2, 0, -10000, "+12.34"),
-                                                    (-125, 3, 0, 0, "-12.5"), (1340, 1, 1, 469, "+4.69")):
-            assert player.hold({TEMPO: value, RANGENO: range_ + 1, RANGE: range_, FOLLOWS: follows, SPEED: speed},
-                               lambda s: shows(s, layout, "tempo", text)), text
-    finally:
-        g = player.d.Gdb()
-        for at, old in zip((SPEED, FOLLOWS), own):
-            g.write(at, old)
-        g.write(RANGE, b"\1\0\0\0")
-        g.close()
+def test_the_tempo_is_what_the_original_shows(start, layout):
+    """not the speed the player runs at, which can be anything while it is not following. It may not play again after this"""
+    player = start()
+    for value, range_, follows, speed, text in ((0, 1, 0, -10000, "0.00"), (-447, 1, 0, 0, "-4.47"), (1234, 2, 0, -10000, "+12.34"),
+                                                (-125, 3, 0, 0, "-12.5"), (1340, 1, 1, 469, "+4.69")):
+        assert player.hold({TEMPO: value, RANGENO: range_ + 1, RANGE: range_, FOLLOWS: follows, SPEED: speed},
+                           lambda s: shows(s, layout, "tempo", text)), text
 
 
 def test_beats_follow_the_music(player, layout):

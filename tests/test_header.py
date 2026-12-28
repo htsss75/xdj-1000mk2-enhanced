@@ -15,7 +15,7 @@ from make_test_tracks import TRACKS
 from PIL import Image
 from test_screen import NAV, clock, lamp, shows
 
-SETTING, TRACKNO, SYNC, GRID = 0x0A000028, 0x0E3413C4, 0x0D5AE918, 0x0E34143C
+PACKED, TRACKNO, SYNC, GRID = 0x0D737C88, 0x0E3413C4, 0x0D5AE918, 0x0E34143C
 COVERS, NEXT, COUNT = 0x157F905C, 0x7818, 512               # the firmware's store of decoded covers
 AUTO, NOTE, WHEEL = 0, 1, 2
 ALBUM = ("Glass Harbour", "Midnight Drive")
@@ -120,7 +120,9 @@ def no_cover(screen, layout):
 
 
 def set_key(player, how):
-    player.d.write(struct.unpack("<I", player.bytes(SETTING, 4))[0], struct.pack("<I", how))
+    """as the page of settings does: in the last byte of the firmware's packed settings, which it has twice"""
+    for a in (PACKED + 7, PACKED + 47):
+        player.d.write(a, bytes([0x40 | how]))
 
 
 def test_key_as_on_the_stick_and_in_both_notations(deck2, layout):

@@ -3,12 +3,12 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, exfat, link
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, settings, exfat, link
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
-screens (PERFORM, BROWSE, MENU...). exfat: an exFAT stick is put in and a track loaded from it.
+screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
@@ -44,6 +44,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
+         "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",)}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
@@ -204,6 +205,38 @@ def run(build, out, folder, covers, exfat, parts):
                 time.sleep(.6)
             until(lambda: deck.touch(*CLOSE.get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
 
+    def settings():
+        """as the player comes; then QUANTIZE by the half beat, the time played, and the key as 8A (ours only)"""
+        def turn(n):
+            for _ in range(abs(n)):
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:%d:0:rot" % (1 if n > 0 else -1), ("127.0.0.1", deck.KEYPORT))
+                time.sleep(.5)
+        if build:
+            sys.path.append(os.path.join(ROOT, "deck"))
+            import design
+            deck.touch(779, 26)
+            time.sleep(1)
+            shot("reglages")
+            for name, value in (("quantize", 1), ("time", 0), ("key", 2)):
+                x, y, w, h = next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value))
+                deck.touch(x + w // 2, y + h // 2)
+                time.sleep(.6)
+            shot("reglages-changes")
+            deck.touch(27, 26)
+        else:
+            until(lambda: tryui.original(567, 37, 1500), lambda: not closed(), "UTILITY")
+            time.sleep(1.5)
+            shot("reglages")
+            turn(2)
+            key("0x11:0x01")
+            turn(-1)
+            key("0x11:0x01", 1)
+            key("0x13:0x02", 1)                 # TIME MODE
+            shot("reglages-changes")
+            until(lambda: deck.touch(165, 37), closed, "leaving UTILITY")
+        time.sleep(1)
+        shot("reglages-lecture")
+
     def other_stick(image, name=None):
         """put in, and the first track of the first album loaded. name: pictures on the way"""
         deck.unplug()
@@ -241,6 +274,8 @@ def run(build, out, folder, covers, exfat, parts):
         if "screens" in parts:
             key("0x10:0x04", 1.5)               # out of the loop
             screens()
+        if "settings" in parts:
+            settings()
         if "exfat" in parts:
             other_stick(exfat, "exfat")
     finally:
@@ -269,7 +304,7 @@ def linked(build, out, folder, covers):
         if folder:
             swap_track(folder, covers, two)
         time.sleep(6)
-        one.touch(*((725, 27) if build else (51, 161)))
+        one.touch(*((684, 26) if build else (51, 161)))
         time.sleep(3)
         turn()
         turn()

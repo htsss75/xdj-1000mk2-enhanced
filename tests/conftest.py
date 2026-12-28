@@ -3,7 +3,7 @@
 They need the setup described in the README (the firmware is Pioneer's and is
 not in this repository); without it they are skipped.
 
-  python -m pytest tests -n 6 --dist worksteal     one emulator per worker
+  python -m pytest tests -n 5 --dist worksteal     one emulator per worker
 
 DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC=FOLDER of exfat/ (to see a test fail on purpose).
 """

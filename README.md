@@ -28,6 +28,8 @@ Same player, same buttons, same rekordbox sticks.
 | *In a 4-beat loop* | *In a 4-beat loop* |
 | ![Original screen, track from another player](docs/before-link.png) | ![New screen, track from another player](docs/after-link.png) |
 | *A track from another player, over LINK* | *A track from another player, over LINK* |
+| ![Original settings, in the UTILITY menu](docs/before-settings.png) | ![New settings page](docs/after-settings.png) |
+| *Settings, in the UTILITY menu* | *Settings, one tap away* |
 
 Same track, same moment, same cues on both sides.
 
@@ -38,11 +40,12 @@ Same track, same moment, same cues on both sides.
 - **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
+- **Your settings, one tap away.** Quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are still on the PERFORM page.
 
 ## What works today
 
-✅ works · ⏳ not tried yet · 🚧 being worked on · ⬜ not done yet
+✅ works · ⏳ not tried yet · ⬜ not done yet
 
 Nothing has been tried on a real XDJ-1000MK2 so far.
 
@@ -58,10 +61,10 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Key next to the BPM | ✅ | ⏳ |
 | Bars left before the next memory point, for you and the master player | ✅ | ⏳ |
 | Beat position, for you and the master player | ✅ | ⏳ |
-| Remaining time with milliseconds | ✅ | ⏳ |
+| Time left or played, with milliseconds | ✅ | ⏳ |
 | Whose USB stick the track is on, when players are linked | ✅ | ⏳ |
 | 3-band waveform for a track played over LINK | ✅ | ⏳ |
-| Keys as `Am` or `8A` (Camelot), your choice | 🚧 | ⬜ |
+| Keys as `Am` or `8A` (Camelot), your choice | ✅ | ⏳ |
 | Warning when the track is about to end | ⬜ | ⬜ |
 | The other player's waveform above yours | ⬜ | ⬜ |
 | How far apart the two beats are, in milliseconds | ⬜ | ⬜ |
@@ -111,7 +114,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 |---|:---:|:---:|
 | Touch buttons that light up under your finger | ✅ | ⏳ |
 | exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
-| Quick settings page | ⬜ | ⬜ |
+| SHORTCUT, a quick settings page like on the CDJ-1500X | ✅ | ⏳ |
 | Light theme | ⬜ | ⬜ |
 | Coloured title bar and headers | ⬜ | ⬜ |
 | Shortcuts: tap the time, the tempo or the key to change them | ⬜ | ⬜ |

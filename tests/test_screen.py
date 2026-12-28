@@ -4,11 +4,11 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, LENMS, MODEW, POSMS
-from layout import LAMPS
+from layout import BROWSE, INFO, PERFORM
 from make_test_tracks import TRACKS
 
 # our button, the original one that closes the screen again, the screen
-NAV = {"browse": ((430, 26), (165, 37), 2), "info": ((542, 26), (433, 37), 4), "perform": ((654, 26), (712, 37), 7)}
+NAV = {"browse": (BROWSE, (165, 37), 2), "info": (INFO, (433, 37), 4), "perform": (PERFORM, (712, 37), 7)}
 GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 
@@ -18,11 +18,11 @@ def shows(screen, layout, source, text, n=0, colour=None):
 
 
 def lamp(screen, layout, name):
-    x, y, w, h, lit = layout.lamps[LAMPS[name]]
-    got = screen[y:y + h, x:x + w]
-    if np.array_equal(got, lit):
+    place, lit, free = layout.lamp(name)
+    got = screen[place]
+    if not (got != lit)[free].any():
         return True
-    assert np.array_equal(got, layout.background[y:y + h, x:x + w]), f"{name}: neither lit nor unlit"
+    assert not (got != layout.background[place])[free].any(), f"{name}: neither lit nor unlit"
     return False
 
 

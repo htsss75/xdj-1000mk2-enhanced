@@ -14,16 +14,19 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
-         "grid": 27, "with key": 28, "over link": 29}
+         "grid": 27, "with key": 28, "over link": 29, "time played": 30}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9}
+# the buttons at the top
+BROWSE, TAG_LIST, INFO, MENU, PERFORM, LINK, REKORDBOX, SHORTCUT = [(x, 26) for x in (421, 474, 523, 572, 629, 684, 736, 779)]
 
 
 class Layout:
     def __init__(self, path):
         self.b = b = open(path, "rb").read()
-        (magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl, *box, self.look, hits, nh) = struct.unpack_from("<9I8h3I", b)
+        (magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl, *box, self.look, hits, nh, page) = struct.unpack_from("<9I8h4I", b)
         assert magic == 0x31304B44 and size == len(b)
         self.wave, self.over = tuple(box[:4]), tuple(box[4:])          # x0, y0, x1, y1
         self.fields = {}
@@ -36,10 +39,13 @@ class Layout:
             which, x, y, w, h, _, lit = struct.unpack_from("<6HI", b, lamps + 16 * i)
             self.lamps[which] = (x, y, w, h, np.frombuffer(b, "<u2", w * h, lit).reshape(h, w))
         self.hits = [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
-        self.background = np.stack([self._row(y) for y in range(480)])
+        self.background = np.stack([self._row(self.pic, y) for y in range(480)])
+        pic, _, self.rows, n, _, _ = struct.unpack_from("<2I4H", b, page)
+        self.sheet = np.stack([self._row(pic, y) for y in range(self.rows)])
+        self.choices = [struct.unpack_from("<4B4H", b, page + 272 + 12 * i) for i in range(n)]
 
-    def _row(self, y):
-        o, out, x = self.pic + struct.unpack_from("<I", self.b, self.pic + 4 * y)[0], np.zeros(800, np.uint16), 0
+    def _row(self, pic, y):
+        o, out, x = pic + struct.unpack_from("<I", self.b, pic + 4 * y)[0], np.zeros(800, np.uint16), 0
         while x < 800:
             n, c = struct.unpack_from("<HH", self.b, o)
             out[x:x + n] = c
@@ -77,6 +83,31 @@ class Layout:
         for yy, xx in zip(*ink.nonzero()):
             out[yy, xx] = mix(int(out[yy, xx]), colour or f["col"], int(ink[yy, xx]))
         return f["box"], out
+
+    def page(self, values):
+        """the page of settings, the upper part of the screen, with these {setting: value}"""
+        out, blue, fill = self.sheet.copy(), (26, 117, 240), 50
+        for setting, value, upto, under, x, y, w, h in self.choices:
+            now = values[setting]
+            if now != value and not (upto and now > value):
+                continue
+            grey = (out[y:y + h, x:x + w] >> 5 & 63) * 255 / 63             # the picture has no colours here
+            part, ink = np.clip((grey - 24 * under) / (fill - 24 * under), 0, 1)[..., None], np.clip((grey - fill) / (255 - fill), 0, 1)[..., None]
+            out[y:y + h, x:x + w] = packed((24 * under * (1 - part) + np.array(blue) * part) * (1 - ink) + 255 * ink)
+        return out
+
+    def spot(self, setting, value):
+        """where to touch to choose this"""
+        return next((x + w // 2, y + h // 2) for s, v, _, _, x, y, w, h in self.choices if (s, v) == (SETTINGS[setting], value))
+
+    def lamp(self, name):
+        """(its place, how it looks lit, which of its pixels no value stands on)"""
+        x, y, w, h, lit = self.lamps[LAMPS[name]]
+        free = np.ones((480, 800), bool)
+        for x0, y0, x1, y1 in [f["box"] for v in self.fields.values() for f in v]:
+            free[y0:y1, x0:x1] = False
+        place = slice(y, y + h), slice(x, x + w)
+        return place, lit, free[place]
 
     def waveform(self, w):
         """the big waveform's box for this state of the player (see wave_state in test_wave.py)"""
@@ -222,6 +253,17 @@ def stamp(out, shape, x0, y0, colour):
     for (j, i), m in np.ndenumerate(shape):
         if m and 0 <= x0 + i < out.shape[1] and y0 + j < out.shape[0]:
             out[y0 + j, x0 + i] = mix(mix(int(out[y0 + j, x0 + i]), colour, int(m) >> 4), 0, int(m) & 15)
+
+
+def packed(rgb):
+    """RGB565"""
+    r, g, b = np.moveaxis(np.round(rgb).astype(np.uint16), -1, 0)
+    return r >> 3 << 11 | g >> 2 << 5 | b >> 3
+
+
+def near(a, b):
+    """the same colours, but for one step of each part"""
+    return all((np.abs((a >> s & m).astype(int) - (b >> s & m).astype(int)) <= 1).all() for s, m in ((11, 31), (5, 63), (0, 31)))
 
 
 def mix(bg, fg, a):

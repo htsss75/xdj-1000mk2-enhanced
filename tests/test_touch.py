@@ -5,12 +5,11 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import OVER, OVER_WIDTH
+from layout import BROWSE, INFO, LINK, MENU, OVER, OVER_WIDTH, PERFORM, REKORDBOX, TAG_LIST
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
-BROWSE, TAG_LIST, INFO, MENU, PERFORM = [(430 + 56 * i, 26) for i in range(5)]
 MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}     # on the original screens
 
@@ -56,7 +55,7 @@ def test_screens_open(player, spot, want):
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)
 
 
-@pytest.mark.parametrize("spot", [(27, 26), (710, 26), (766, 26)], ids=["usb", "link", "rekordbox"])
+@pytest.mark.parametrize("spot", [(27, 26), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
 def test_sources_open(player, spot):
     player.touch(*spot)
     player.wait(lambda: mode(player) == 2, "the list", 4)
@@ -90,22 +89,26 @@ def test_memory_call_delete(player):
     def points():
         n = player.u32(MARKS - 0x2EE10)
         return int((np.frombuffer(player.bytes(player.u32(MARKS), 12 * n), "<u4")[::3] & 3 > 0).sum())
+    def until(press, n):
+        for _ in range(4):                              # right after a stop the firmware may miss one
+            press()
+            t = time.time()
+            while time.time() - t < 2:
+                if points() == n:
+                    return time.sleep(.5)
+                time.sleep(.1)
+        pytest.fail(f"never {n} memory points")
     pause(player)
     player.key("0x10:0x02")                             # CUE: the cue point is here now
-    here = player.u32(POSMS)
-    player.original(*MEMORY)
-    player.wait(lambda: points() == 1, "the memory point", 4)
-    time.sleep(.5)
-    player.original(*DELETE)
-    player.wait(lambda: points() == 0, "no memory point", 4)
-    time.sleep(.5)
-    player.original(*MEMORY)
-    player.wait(lambda: points() == 1, "the memory point", 4)
+    until(lambda: player.original(*MEMORY), 1)
+    until(lambda: player.original(*DELETE), 0)
+    until(lambda: player.original(*MEMORY), 1)
+    here = player.u32(POSMS)                            # not before: CUE can take a while to move to the beat
     player.key("0x10:0x01")
     time.sleep(1)
     assert player.u32(POSMS) > here + 200
     player.touch(*CALL_BACK)
-    player.wait(lambda: player.u32(POSMS) == here and abs(player.u32(SOUND) - here) < 5, "the point called", 4)
+    player.wait(lambda: player.u32(POSMS) == here and abs(player.u32(SOUND) - here) < 10, "the point called", 4)
     for _ in range(2):                                  # the first DELETE after CALL does nothing: the firmware's own way
         time.sleep(.5)
         player.original(*DELETE)

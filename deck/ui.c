@@ -10,7 +10,8 @@
  *  - the firmware's live waveform pictures are kept, moved and stretched into
  *    our boxes.
  *  - its messages ("SYNC ON") are kept too, over our overview;
- *  - a finger on one of our buttons is passed on to the original one.
+ *  - a finger on one of our buttons is passed on to the original one;
+ *  - a page of settings can take the place of all that is above the info row.
  * On every other screen nothing is touched, and coming back repaints.
  *
  * The method comes from XDJ Mod Studio (MIT, see THIRD-PARTY.md); this code and
@@ -46,6 +47,7 @@ typedef unsigned int u32;
 #define MTON     0x0D5B0E64u
 #define ACUEON   0x0D5B0E51u
 #define LOOPON   0x0D5AE89Cu
+#define BEATVALUE 0x0C7A48C8u       /* QUANTIZE goes by: 0 a beat, 1 half, 2 a quarter, 3 an eighth */
 #define LOOPSIZE 0x0E341438u        /* of the loop, or of the one the player would set: see value() */
 /* What the firmware's own screen is drawn from, words. Found with two linked players. (The audio side has a length, a
  * position and a BPM as well, but does not renew them for a track it still has in memory: they are then another track's) */
@@ -65,6 +67,7 @@ typedef unsigned int u32;
 #define MCOUNTOF 0x0E341428u        /* the player the next one is about */
 #define MCOUNT   0x0E34142Cu        /* the same for the master */
 #define NEEDLED  0x0E341430u        /* 1: COUNT is to the place touched on the overview */
+#define REMAINS  0x0E3413A4u        /* 1: the time left is shown, 0: the time played */
 #define GRIDON   0x0E34143Cu        /* 1: the rotary selector moves the beat grid, 0: it zooms */
 
 #define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
@@ -83,44 +86,51 @@ typedef unsigned int u32;
 typedef struct {
     u32 magic, size, pic, fields, nf, fonts, nfonts, lamps, nlamps;
     s16 wave[4], over[4];
-    u32 look, hits, nhits;
+    u32 look, hits, nhits, page;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
-typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], pad; u16 weight[2][3], colour[3], rows, most, pad3;
+typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, pad3;
                u16 stored, cue, memory[9], pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
+typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */
+typedef struct { u32 pic, hits; u16 rows, n, nhits, pad; u16 lit[2][64]; choice_t choice[]; } page_t;
 #define B ((const blob_t *)BLOB)
 
 u32 ui_on = 1;
 /* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
  * 7 waveform columns drawn, 8 whole waveforms drawn, 9 stock waveforms saved */
 u32 ui_count[10];
-u32 ui_key;                         /* how the key is written: KEY_AUTO, KEY_NOTE, KEY_WHEEL */
 static u32 painted, last[MAXF], shown;     /* shown: one bit per lit lamp */
 static u32 over_shown;              /* the track whose overview is on the picture */
 static u32 settled;                 /* until this picture the header's texts may still change */
 #define SETTLE 60u
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
+u32 ui_page;                        /* 1: the page of settings is up, see page.c */
+static u32 page_want, page_ask;     /* what a finger asked for: that it is up or not; a setting, 0x10000 | which << 8 | value */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
 
 /* ------------------------------------------------------------- painting -- */
-static void picture(int x0, int y0, int x1, int y1)
+/* a part of a packed picture. map: other colours for its greys, by their green, or 0 */
+static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
 {
-    u32 pic = BLOB + B->pic;
     for (int y = y0; y < y1; y++) {
         const u16 *r = (const u16 *)(pic + R32(pic + 4u * (u32)y));
         u16 *row = L + y * 800;
         for (int x = 0; x < x1; r += 2) {
             int e = x + r[0], a = x > x0 ? x : x0, b = e < x1 ? e : x1;
-            for (; a < b; a++) row[a] = r[1];
+            u32 c = map ? map[r[1] >> 5 & 63u] : r[1];
+            if (a < b && a & 1) row[a++] = (u16)c;
+            for (c |= c << 16; a + 1 < b; a += 2) *(volatile u32 *)(row + a) = c;      /* two at a time: past the cache each write counts */
+            if (a < b) row[a] = (u16)c;
             x = e;
         }
     }
 }
+static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + B->pic, x0, y0, x1, y1, 0); }
 
 static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
 {
@@ -137,6 +147,7 @@ static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u3
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
+static u32 own_key(void);           /* a setting: how it is written */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *minsec(char *o, u32 ms)
@@ -161,7 +172,7 @@ static char *title(char *o)
     return o;
 }
 
-typedef struct { u32 len, left; int tempo; } now_t;
+typedef struct { u32 len, clock; int tempo; } now_t;        /* clock: the time that is shown */
 
 /* the bar counters' colours, as on the original: red for the last four bars */
 #define SOON  0xE9C6u
@@ -169,6 +180,7 @@ typedef struct { u32 len, left; int tempo; } now_t;
 static u16 tone(int src, u16 col)
 {
     if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
+    if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
     if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
     if (src == 15 || src == 17) return R32(MCOUNT) <= 16u ? SOON : R32(MASTER) >= 5u ? 0xFFFFu : col;
     return col;
@@ -182,8 +194,8 @@ static u32 key(int src, const now_t *n)
     case 1:
         for (u32 i = 0, c; i < 90u && (c = R16(TITLE + 2u * i)); i++) v = v * 33u ^ c;
         break;
-    case 2: v = ok ? n->left / 1000u : 0x7FFFFFu; break;
-    case 3: v = ok ? n->left : 0x7FFFFFu; break;
+    case 2: v = ok ? n->clock / 1000u : 0x7FFFFFu; break;
+    case 3: v = ok ? n->clock : 0x7FFFFFu; break;
     case 4: v = n->len; break;
     case 5: case 6: v = ok << 16 | (R32(BPM100) & 0xFFFFu); break;
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
@@ -198,9 +210,10 @@ static u32 key(int src, const now_t *n)
     case 16: v = tone(src, 0); break;
     case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
     case 18:
-        v = ui_key;
+        v = own_key();
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
         break;
+    case 20: v = R32(BEATVALUE) << 1 | (R8(QUANTON) == 1); break;
     }
     return v << 1 | 1u;
 }
@@ -212,8 +225,8 @@ static void value(int src, const now_t *n, char *o)
     int beats = ok && bpm < 6000u && (bpm || src >= 11);
     switch (src) {
     case 1: o = title(o); break;
-    case 2: if (ok) o = minsec(o, n->left); else { *o++ = '-'; *o++ = '-'; *o++ = ':'; *o++ = '-'; *o++ = '-'; } break;
-    case 3: if (ok) { *o++ = '.'; *o++ = (char)('0' + n->left / 100u % 10u); o = two(o, n->left % 100u); } break;
+    case 2: if (ok) o = minsec(o, n->clock); else { *o++ = '-'; *o++ = '-'; *o++ = ':'; *o++ = '-'; *o++ = '-'; } break;
+    case 3: if (ok) { *o++ = '.'; *o++ = (char)('0' + n->clock / 100u % 10u); o = two(o, n->clock % 100u); } break;
     case 4: if (ok) o = minsec(o, n->len); break;
     case 5: case 11:
         if (beats) o = num(o, bpm / 10u);
@@ -259,7 +272,12 @@ static void value(int src, const now_t *n, char *o)
         *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
         if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
         break;
-    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, ui_key); break;
+    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own_key()); break;
+    case 20: {
+        static const char part[4][4] = {"1", "1/2", "1/4", "1/8"};
+        for (const char *r = part[R32(BEATVALUE) & 3u]; *r; ) *o++ = *r++;
+        break;
+    }
     }
     *o = 0;
 }
@@ -315,22 +333,37 @@ static u32 lit(u32 which)
     if (which < 24u) return R32(BEAT) == which - 19u && R32(ISMASTER) != 1;
     if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master */
     if (which == 29u) return link_player() != 0;
+    if (which == 30u) return R32(REMAINS) != 1;
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
+
+/* what is painted over: its values have to be painted again */
+static void refresh(int x0, int y0, int x1, int y1)
+{
+    const field_t *d = (const field_t *)(BLOB + B->fields);
+    for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
+}
+
+/* the page of settings covers this row */
+static int covered(int y) { return ui_page && y < ((const page_t *)(BLOB + B->page))->rows; }
 
 static void lamps(void)
 {
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
     u32 n = B->nlamps < 32u ? B->nlamps : 32u, on = 0;
-    for (u32 i = 0; i < n; i++) on |= lit(l[i].which) << i;
+    for (u32 i = 0; i < n; i++) if (!covered(l[i].y)) on |= lit(l[i].which) << i;
     u32 change = on ^ shown;
     if (!change) return;
     shown = on;
     for (u32 i = 0; i < n; i++, l++)    /* those that go out first: another may light up in the same place */
-        if (change & ~on & 1u << i) picture(l->x, l->y, l->x + l->w, l->y + l->h);
+        if (change & ~on & 1u << i) {
+            picture(l->x, l->y, l->x + l->w, l->y + l->h);
+            refresh(l->x, l->y, l->x + l->w, l->y + l->h);
+        }
     l -= n;
     for (u32 i = 0; i < n; i++, l++) {
         if (!(change & on & 1u << i)) continue;
+        refresh(l->x, l->y, l->x + l->w, l->y + l->h);
         const u16 *p = (const u16 *)(BLOB + l->lit);
         for (int y = 0; y < l->h; y++)
             for (int x = 0; x < l->w; x++) L[(l->y + y) * 800 + l->x + x] = *p++;
@@ -341,6 +374,7 @@ static void lamps(void)
 #include "over.c"
 #include "cover.c"
 #include "touch.c"
+#include "page.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
 static int tempo(void)
@@ -359,7 +393,7 @@ static void paint(void)
     u32 pos = R32(POSMS);
     n.len = R32(LENMS);
     if (n.len > 100u * 60000u) n.len = 0;
-    n.left = n.len > pos ? n.len - pos : 0;
+    n.clock = R32(REMAINS) != 1 ? pos : n.len > pos ? n.len - pos : 0;
     n.tempo = tempo();
     if (!painted) {
         picture(0, 0, 800, 480);
@@ -374,9 +408,12 @@ static void paint(void)
         ui_count[1]++;
     }
     unglow();
+    page_turn();
+    lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
     const field_t *d = (const field_t *)(BLOB + B->fields);
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) {
+        if (covered(d->y0)) continue;
         /* often enough: title and key 4 times a second, the milliseconds 30 times */
         if (last[i] && (d->src == 1 || d->src == 18 ? !now && ui_count[0] & 15u : d->src == 3 ? ui_count[0] & 1u : 0)) continue;
         u32 h = key(d->src, &n);
@@ -386,10 +423,9 @@ static void paint(void)
         field(d, s);
         ui_count[5]++;
     }
-    lamps();
     glow();
-    cover_paint();
-    stem_paint();
+    if (ui_page) page_paint();
+    else { cover_paint(); stem_paint(); }
     over_paint();
 }
 
@@ -450,6 +486,7 @@ static void list(u32 req)
         if (i + len > n) return;
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
+            if (w[i + 2] == 0x01F8008Fu && ui_page) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
             if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
@@ -481,7 +518,7 @@ static int composes(u32 req)
 int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
-    if (!active()) { painted = 0; return 0; }
+    if (!active()) { painted = 0; ui_page = page_want = page_ask = 0; return 0; }
     if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
         ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
         ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
