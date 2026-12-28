@@ -42,83 +42,84 @@ Same track, same moment, same cues on both sides.
 
 ## What works today
 
-✅ works in the emulator · 🚧 being worked on · ⬜ not done yet
+✅ works · ⏳ not tried yet · 🚧 being worked on · ⬜ not done yet
+
+Nothing has been tried on a real XDJ-1000MK2 so far.
 
 ### Deck screen
 
-| Feature | Status |
-|---|:---:|
-| CDJ-1500X-style deck screen | ✅ |
-| 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ |
-| 3-band overview of the whole track | ✅ |
-| Hot cues, memory points and loops on the waveform | ✅ |
-| Cover art next to the title | ✅ |
-| Key next to the BPM | ✅ |
-| Bars left before the next memory point, for you and the master player | ✅ |
-| Beat position, for you and the master player | ✅ |
-| Remaining time with milliseconds | ✅ |
-| Whose USB stick the track is on, when players are linked | ✅ |
-| 3-band waveform for a track played over LINK | ✅ |
-| Keys as `Am` or `8A` (Camelot), your choice | 🚧 |
-| Warning when the track is about to end | ⬜ |
-| The other player's waveform above yours | ⬜ |
-| How far apart the two beats are, in milliseconds | ⬜ |
-| Choice of phase meters | ⬜ |
-| Key sync: match the other player's key in one tap | ⬜ |
-| Key shift, in semitones | ⬜ |
-| Real tempo while SYNC is on, with the slider's position | ⬜ |
-| Names of your memory cues | ⬜ |
-| Hide the title of the track you play | ⬜ |
-| Redesigned page about the linked players | ⬜ |
+| Feature | Works in the emulator | Works on the real device |
+|---|:---:|:---:|
+| CDJ-1500X-style deck screen | ✅ | ⏳ |
+| 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ | ⏳ |
+| 3-band overview of the whole track | ✅ | ⏳ |
+| Hot cues, memory points and loops on the waveform | ✅ | ⏳ |
+| Cover art next to the title | ✅ | ⏳ |
+| Key next to the BPM | ✅ | ⏳ |
+| Bars left before the next memory point, for you and the master player | ✅ | ⏳ |
+| Beat position, for you and the master player | ✅ | ⏳ |
+| Remaining time with milliseconds | ✅ | ⏳ |
+| Whose USB stick the track is on, when players are linked | ✅ | ⏳ |
+| 3-band waveform for a track played over LINK | ✅ | ⏳ |
+| Keys as `Am` or `8A` (Camelot), your choice | 🚧 | ⬜ |
+| Warning when the track is about to end | ⬜ | ⬜ |
+| The other player's waveform above yours | ⬜ | ⬜ |
+| How far apart the two beats are, in milliseconds | ⬜ | ⬜ |
+| Choice of phase meters | ⬜ | ⬜ |
+| Key sync: match the other player's key in one tap | ⬜ | ⬜ |
+| Key shift, in semitones | ⬜ | ⬜ |
+| Real tempo while SYNC is on, with the slider's position | ⬜ | ⬜ |
+| Names of your memory cues | ⬜ | ⬜ |
+| Hide the title of the track you play | ⬜ | ⬜ |
+| Redesigned page about the linked players | ⬜ | ⬜ |
 
 ### Hot cues and loops
 
-| Feature | Status |
-|---|:---:|
-| Loop length always on screen | ✅ |
-| Halve or double a loop on the touch screen | ✅ |
-| All eight hot cues, beat jumps and loops on one page | ⬜ |
-| Large or compact pads | ⬜ |
-| Pads on the deck screen, without opening PERFORM | ⬜ |
-| Hot cues in their rekordbox colours on the pads | ⬜ |
-| Gate cue: a hot cue plays only while you hold it | ⬜ |
-| Beat jumps and loops of up to 32 beats | ⬜ |
-| Loops set with the rotary selector | ⬜ |
-| Instant release in VINYL mode | ⬜ |
+| Feature | Works in the emulator | Works on the real device |
+|---|:---:|:---:|
+| Loop length always on screen | ✅ | ⏳ |
+| Halve or double a loop on the touch screen | ✅ | ⏳ |
+| All eight hot cues, beat jumps and loops on one page | ⬜ | ⬜ |
+| Large or compact pads | ⬜ | ⬜ |
+| Pads on the deck screen, without opening PERFORM | ⬜ | ⬜ |
+| Hot cues in their rekordbox colours on the pads | ⬜ | ⬜ |
+| Gate cue: a hot cue plays only while you hold it | ⬜ | ⬜ |
+| Beat jumps and loops of up to 32 beats | ⬜ | ⬜ |
+| Loops set with the rotary selector | ⬜ | ⬜ |
+| Instant release in VINYL mode | ⬜ | ⬜ |
 
 ### Browsing
 
-| Feature | Status |
-|---|:---:|
-| New look for the track lists | ⬜ |
-| BPM, key and length in every list | ⬜ |
-| Choice of columns | ⬜ |
-| Full-screen lists | ⬜ |
-| Covers in the album list | ⬜ |
-| More details about a track while you browse | ⬜ |
-| Full page of information about the track | ⬜ |
-| Tracks that match the key you are playing, highlighted | ⬜ |
-| Full-screen track filter, with rekordbox My Tags | ⬜ |
-| Find tracks that match the master player's BPM and key | ⬜ |
-| Reverse the order of a list | ⬜ |
-| Library opens by itself when a stick is plugged in | ⬜ |
+| Feature | Works in the emulator | Works on the real device |
+|---|:---:|:---:|
+| New look for the track lists | ⬜ | ⬜ |
+| BPM, key and length in every list | ⬜ | ⬜ |
+| Choice of columns | ⬜ | ⬜ |
+| Full-screen lists | ⬜ | ⬜ |
+| Covers in the album list | ⬜ | ⬜ |
+| More details about a track while you browse | ⬜ | ⬜ |
+| Full page of information about the track | ⬜ | ⬜ |
+| Tracks that match the key you are playing, highlighted | ⬜ | ⬜ |
+| Full-screen track filter, with rekordbox My Tags | ⬜ | ⬜ |
+| Find tracks that match the master player's BPM and key | ⬜ | ⬜ |
+| Reverse the order of a list | ⬜ | ⬜ |
+| Library opens by itself when a stick is plugged in | ⬜ | ⬜ |
 
 ### Settings, sticks and files
 
-| Feature | Status |
-|---|:---:|
-| Touch buttons that light up under your finger | ✅ |
-| exFAT sticks, with hot cues and memory points saved to them | ✅ |
-| Quick settings page | ⬜ |
-| Light theme | ⬜ |
-| Coloured title bar and headers | ⬜ |
-| Shortcuts: tap the time, the tempo or the key to change them | ⬜ |
-| New screens in several languages | ⬜ |
-| Your own start-up picture | ⬜ |
-| WAV files the player normally refuses | ⬜ |
-| Clear reasons when a track won't load, or when an emergency loop starts | ⬜ |
-| **Tested on a real player** | ⬜ |
-| **An update you can install** | ⬜ |
+| Feature | Works in the emulator | Works on the real device |
+|---|:---:|:---:|
+| Touch buttons that light up under your finger | ✅ | ⏳ |
+| exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
+| Quick settings page | ⬜ | ⬜ |
+| Light theme | ⬜ | ⬜ |
+| Coloured title bar and headers | ⬜ | ⬜ |
+| Shortcuts: tap the time, the tempo or the key to change them | ⬜ | ⬜ |
+| New screens in several languages | ⬜ | ⬜ |
+| Your own start-up picture | ⬜ | ⬜ |
+| WAV files the player normally refuses | ⬜ | ⬜ |
+| Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
+| **An update you can install** | ⬜ | ⬜ |
 
 BROWSE, INFO, PERFORM and the other pages still look and work as they do on the original.
 
