@@ -26,7 +26,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
-| The logo at power-on fades in white, not dark red | |
+| The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
 The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
@@ -65,7 +65,7 @@ For a track on another player the firmware does not ask for the cover by its nam
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
-[tools/bootlogo.py](../tools/bootlogo.py) makes the logo at power-on white. It comes with no picture: it gives another colour to the three the firmware has, in its own image. Emulators started from a saved point do not show it; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
+[tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
 

@@ -14,7 +14,7 @@ link: a track from the stick of a second, linked player, which has the original 
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
 track in step, at two places; the three ways ours shows the other player. cards: LINK INFO, with that player playing.
 shift: another key for our track, by hand and with KEY SYNC, while that player plays.
-boot: the logo at power-on.
+boot: the start-up screen.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -32,7 +32,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-import bootlogo
+import bootscreen
 import coverstick
 import deck
 import exfatstick
@@ -334,7 +334,7 @@ def boot(build, out):
     if build:
         env["DECK_MAIN"] = os.path.join(out, "main")
         with open(os.path.join(deck.EMU, "extract", "xdj1000mk2", "main_unpacked.bin"), "rb") as f, open(env["DECK_MAIN"], "wb") as g:
-            g.write(bootlogo.white(f.read()))
+            g.write(bootscreen.ours(f.read()))
     deck.stop()
     time.sleep(1)
     deck.start("", env)

@@ -134,7 +134,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Coloured title bar and headers | ⬜ | ⬜ |
 | Shortcuts: tap the time, the tempo or the key to change them | ⬜ | ⬜ |
 | New screens in several languages | ⬜ | ⬜ |
-| Start-up logo in white instead of dark red | ✅ | ⏳ |
+| A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
 | Your own start-up picture | ⬜ | ⬜ |
 | WAV files the player normally refuses | ⬜ | ⬜ |
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
