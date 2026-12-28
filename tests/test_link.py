@@ -10,14 +10,18 @@ import time
 import coverstick
 import numpy as np
 import pytest
-from conftest import LENMS, MODEW, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, LINK, ORANGE, RGB, SPLIT
+from conftest import LENMS, MODEW, POSMS, STICK, TRACK, Deck, analyses
+from layout import BANDS, BLUE, INFO, LINK, ORANGE, RGB, SPLIT, near
 from test_analysis import HEAP_FREE
+from make_test_tracks import TRACKS as ALL
+from test_header import COVER, PLAYBPM, has_cover
+from test_page import PAGE
 from test_screen import lamp, shows
-from test_wave import analysis, assert_drawn, assert_no_flash, choose, pause, play
+from test_wave import WAVEPOS, analysis, assert_drawn, assert_no_flash, choose, entries, pause, play
 
 USB = 26, 26
 MASTER, SYNC, FOLLOWS = 0x0E341408, 0x0D5AE918, 0x0D5AEA88
+SAID = 0x0C7B6F04                           # what the players say about themselves, 0x124 bytes each; 0x2C: the track, 0 = none
 LONG = 4                                    # Midnight Drive is so many times as long there: 12 minutes
 TRACKS = "\u3010TRACK\u3011"
 TITLES = ("Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title")
@@ -72,7 +76,7 @@ def other(tmp_path_factory):
     """(image, analysis files) of the other player's stick"""
     from pyfatfs.PyFatFS import PyFatFS
     out = str(tmp_path_factory.mktemp("link") / "other.img")
-    shutil.copyfile(STICK, out)
+    coverstick.make(out)                    # with keys and covers
     fs = PyFatFS(out, offset=63 * 512)
     pdb = "/PIONEER/rekordbox/export.pdb"
     d = bytearray(fs.readbytes(pdb))
@@ -112,6 +116,7 @@ def other(tmp_path_factory):
 
 class Linked(Deck):
     """one of a pair that runs"""
+    patience = 1                            # two at a time play in bursts
 
     def __init__(self, module, built=None):
         self.d, self.counters = module, None
@@ -154,6 +159,19 @@ class Linked(Deck):
         self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000 and self.u32(TRACK), title, 12)
         time.sleep(.5)
 
+    def load_there(self, title, again=True):
+        """the same on the unmodified player, from its own stick. again=False: unless it is there already"""
+        if not again and self.title() == title:
+            return
+        self.key("0x13:0x04")
+        self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 10)
+        if self.title() == "USB":
+            self.choose(2)
+            self.press(lambda: self.title() == TRACKS, "tracks")
+        self.choose(TITLES.index(title))
+        self.press(lambda: self.u32(MODEW) == 1, "track")
+        self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000, title, 12)
+
     def from_other(self, layout, yes):
         """does the corner say whose stick it is?"""
         s = self.screen()
@@ -186,6 +204,17 @@ def assert_track(player, layout, files, title, kind=BANDS):
     assert_drawn(player, layout, files, kind, 10)
 
 
+def test_link_info_before_anything_is_loaded(linked, layout):
+    if linked.u32(SAID + 0x124 * 2 + 0x2C):
+        pytest.skip("the other player has a track already, and no way to lose it")
+    linked.touch(*INFO, ms=1100)
+    linked.wait(lambda: link_info(linked, layout, number=2, title=None, artist=None, key=None, bpm=None, plays=False, sync=False,
+                                  master=linked.u32(MASTER) == 2), "a card without a track", 5)
+    linked.touch(27, 26)
+    linked.wait(lambda: not linked.u32(linked.u32(PAGE)), "the playing screen", 3)
+    assert linked.alive()
+
+
 def test_bands_of_a_track_on_the_other_player(linked, layout, stick, other):
     """the same track is on both sticks, as long, with other bands"""
     assert analysis(stick, TITLES[0])["2EX"] != analysis(other[1], TITLES[0])["2EX"]
@@ -213,6 +242,15 @@ def test_with_neither_it_is_blue(linked, layout, other):
     choose(linked, layout, 1)
     assert_track(linked, layout, other[1], TITLES[3], BLUE)
     choose(linked, layout, 0)
+
+
+def test_a_cover_no_list_has_shown(linked):
+    """the firmware only gets those for its lists"""
+    linked.load(LINK, TITLES[3])
+    for i in range(16):                                     # whatever the lists of tests before this one have shown
+        linked.d.write(0x157F905C + 0x7818 * i, bytes(4))
+    assert linked.next_track() == TITLES[0]
+    linked.wait(lambda: has_cover(linked.screen()[COVER], TITLES[0]), "its cover", 8)
 
 
 @pytest.mark.parametrize("value, kind", [(1, RGB), (2, BLUE)], ids=["rgb", "blue"])
@@ -254,12 +292,7 @@ def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
                 time.sleep(.1)
         pytest.fail(f"no {name}")
     one.load(USB)
-    two.key("0x13:0x04")
-    two.wait(lambda: two.u32(MODEW) == 2 and two.title() == "USB" and two.chosen(), "a list", 10)
-    two.choose(2)
-    two.press(lambda: two.title() == TRACKS, "tracks")
-    two.choose(0)
-    two.press(lambda: two.u32(MODEW) == 1, "track")
+    two.load_there(TITLES[0])
     one.slider(0)
     two.slider(.2)
     play(one)
@@ -285,6 +318,205 @@ def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
     one.slider(0)
 
 
+def other_state(two, layout, files, kind=BANDS, zoom=2):
+    """for layout.strip(): where the other player is, and its track"""
+    f = analysis(files, two.title())
+    beats = entries(f["DAT"], b"PQTZ", 8)
+    return dict(kind=kind, zoom=zoom, pos=two.u32(POSMS) * 3 // 20, beats=[(int.from_bytes(b[4:].tobytes(), "big"), int(b[1])) for b in beats],
+                data=entries(f["2EX"], b"PWV7", 3) if kind == BANDS else entries(f["EXT"], *((b"PWV3", 1) if kind == BLUE else (b"PWV5", 2))),
+                gain=entries(f["2EX"], b"PWVC", 2).astype(int) @ [256, 1])
+
+
+def places(one, layout, state, more):
+    """where the strip above our waveform is drawn right for: columns away from the state's place"""
+    x0, y0, x1, y1 = layout.mate
+    got, want = one.screen()[y0:y1, x0:x1], layout.strip(state, more)
+    free = np.r_[0:398 - x0, 402 - x0:x1 - x0]              # but for the playhead
+    return [k - more for k in range(2 * more + 1) if np.array_equal(got[:, free], want[:, k:k + x1 - x0][:, free])]
+
+
+def stopped_at(two, x):
+    """stop the other player, and put it elsewhere"""
+    pause(two)
+    was = two.u32(POSMS)
+    for _ in range(4):
+        two.touch(x, 440)
+        time.sleep(1)
+        if two.u32(POSMS) != was:
+            return
+    pytest.fail("the needle search does nothing")
+
+
+def test_the_other_players_waveform(linked, layout, other):
+    """its track is one we have played from there before: it has read the files already (see link_first in link.c)"""
+    one, two = linked, linked.other
+    one.load(LINK)
+    one.load(USB, TITLES[1])
+    two.load_there(TITLES[0])
+    step = struct.unpack_from("<H", layout.b, layout.look + 32)[0] / 256 * 20 / 3       # ms per column
+    for x, (value, kind) in zip((250, 330, 400, 480), ((0, BANDS), (1, RGB), (2, BLUE), (0, BANDS))):
+        choose(one, layout, value)
+        stopped_at(two, x)
+        state = other_state(two, layout, other[1], kind)
+        before = [ms for ms, _ in state["beats"] if ms <= two.u32(POSMS) + 1][-2:]          # it says in which beat it is, no more
+        def right():
+            return any(abs(two.u32(POSMS) + k * step - ms) < 2 * step for k in places(one, layout, state, 100) for ms in before)
+        one.wait(right, f"its waveform, look {value}", 6)
+    s = one.screen()
+    assert lamp(s, layout, "shows 2") == (one.u32(MASTER) != 2)
+
+
+def test_the_other_player_plays(linked, layout, other):
+    """its waveform runs along where it is. Two of them here run at a third of the speed, and not the same: between two beats
+    of the slower one it can be ahead, and each beat puts it right"""
+    one, two = linked, linked.other
+    if not one.u32(TRACK):
+        one.load(USB)                                       # without a track of our own there is none
+    two.load_there(TITLES[0], again=False)
+    play(two)
+    step, away, t = struct.unpack_from("<H", layout.b, layout.look + 32)[0] / 256 * 20 / 3, [], time.time()
+
+    def right():
+        last = sorted(np.abs(away[-15:]))
+        return len(last) == 15 and last[2] < 60 and last[-1] < 60000 / 134
+    while time.time() - t < 40 and not right():             # how slow the emulator is shows after some beats
+        time.sleep(.3)
+        a = two.u32(POSMS)
+        state = other_state(two, layout, other[1])
+        found = places(one, layout, state, 60)
+        assert len(found) == 1, found                       # and always drawn right
+        away.append(found[0] * step - (two.u32(POSMS) - a) / 2)
+    print([round(v) for v in away])
+    assert right()
+
+
+def test_how_far_apart_the_beats_are(linked, layout):
+    """the same track on both, so the same tempo"""
+    one, two = linked, linked.other
+    two.load_there(TITLES[0], again=False)
+    one.load(USB)
+    play(one)
+    play(two)
+    one.wait(lambda: one.u32(POSMS) > 4000, "some beats", 40)
+    beat, away = 60000 / 134, []
+
+    def written():
+        s = one.screen()
+        for v in sorted(range(-240, 241), key=abs):
+            if shows(s, layout, "apart", f"{abs(v)} ms" + (" LATE" if v > 0 else " EARLY" if v else ""), 0, 0x07E0 if abs(v) < 6 else None):
+                return v
+        return None
+    for _ in range(12):
+        time.sleep(.3)
+        real, v = two.u32(POSMS) - one.u32(POSMS), written()
+        assert v is not None
+        away.append((v - real + beat / 2) % beat - beat / 2)
+    print([round(v) for v in away])
+    assert abs(np.median(away)) < 60
+    pause(two)
+    one.wait(lambda: shows(one.screen(), layout, "apart", ""), "nothing while the other one stands still", 5)
+    pause(one)
+
+
+def test_types_of_phase_meter(linked, layout, other):
+    one, two = linked, linked.other
+    if one.title() != TITLES[0]:
+        one.load(USB)
+    two.load_there(TITLES[0], again=False)
+    x0, y0, x1, y1 = layout.mate
+    choose(one, layout, 2, "phase")
+    stopped_at(two, 300)
+    state, free = other_state(two, layout, other[1]), np.r_[0:398 - x0, 402 - x0:x1 - x0]
+    ours = dict(pos=one.u32(WAVEPOS), beats=state["beats"])
+    states = [state | {"pos": ms * 3 // 20} for ms, _ in state["beats"] if ms <= two.u32(POSMS) + 1][-2:]
+    one.wait(lambda: any(np.array_equal(one.screen()[y0:y1, x0:x1][:, free], layout.lines(s, ours)[:, free]) for s in states), "the lines", 15)
+    choose(one, layout, 1, "phase")
+    dark = layout.background[y0:y1, x0:x1]
+
+    def boxes():                                            # nothing but the original's boxes, whichever is lit
+        s = one.screen()
+        for name in [f"master beat {i}" for i in (1, 2, 3, 4)] + [f"beat {i}" for i in (1, 2, 3, 4)] + [f"beat {i}, master" for i in (2, 3, 4)]:
+            place, lit, _ = layout.lamp(name)
+            if np.array_equal(s[place], lit):
+                s = s.copy()
+                s[place] = layout.background[place]
+        return np.array_equal(s[y0:y1, x0:x1][:, free], dark[:, free])
+    one.wait(boxes, "the boxes", 4)
+    choose(one, layout, 0, "phase")
+
+
+def link_info(one, layout, **want):
+    """the page is up and right; returns whether the cover is there"""
+    got = one.screen()[:layout.rows]
+    got[1, 1] = layout.info[1, 1]
+    place = layout.card_cover(0)
+    art, right = got[place].copy(), layout.link_info([want] if want else [])
+    got[place] = right[place]
+    return near(got, right) and (not want or (has_cover(art, want["title"], (54, 58), (0, 0, 108, 116)) if want["title"] in coverstick.COVER
+                                              else np.array_equal(art, layout.info[place])))
+
+
+def test_link_info(linked, layout):
+    """INFO held: a card with what the other player has loaded, and what it does"""
+    one, two = linked, linked.other
+
+    def card(what, seconds=12, **now):
+        def right():
+            bpm = two.u32(PLAYBPM)                              # the slider wanders a little
+            return any(link_info(one, layout, **known | dict(number=2, plays=False, sync=False, master=one.u32(MASTER) == 2, bpm=b) | now)
+                       for b in (bpm, bpm - 1, bpm + 1))
+        one.wait(right, what, seconds)
+    two.slider(0)
+    for title in (TITLES[1], TITLES[2], TITLES[0]):             # one of them has no cover
+        two.load_there(title)
+        play(two)                                               # it starts by itself, but not at once
+        pause(two)
+        if not one.u32(one.u32(PAGE)):
+            one.touch(*INFO, ms=1100)
+        one.wait(lambda: one.u32(one.u32(PAGE)) == 2, "the page", 3)
+        assert one.u32(MODEW) == 1
+        track = next(t for t in ALL if t[0] == title)
+        known = dict(title=title, artist=track[1], key=coverstick.KEY[title])
+        card(title, bpm=track[4] * 10)
+    play(two)
+    card("that it plays", plays=True)
+    two.slider(.5)
+    time.sleep(.5)
+    assert abs(two.u32(PLAYBPM) - 1340) > 40
+    card("its tempo", plays=True)
+    two.slider(0)
+    one.touch(764, 367)                                         # MASTER, here and there
+    card("that it is not the master", plays=True, master=False)
+    two.touch(748, 353)
+    card("that it is the master", plays=True, master=True)
+    for on in (True, False):
+        two.touch(675, 353)
+        card(f"SYNC {on}", plays=True, sync=on)
+    one.touch(27, 26)
+    one.wait(lambda: not one.u32(one.u32(PAGE)), "the playing screen", 3)
+
+
+def test_link_info_gives_its_memory_back(linked):
+    """each track the other player loads is asked about once while the page is up"""
+    one, two = linked, linked.other
+    pause(one)
+    one.touch(*INFO, ms=1100)
+    one.wait(lambda: one.u32(one.u32(PAGE)) == 2, "the page", 3)
+
+    def settled():
+        seen = []
+        one.wait(lambda: seen.append(one.u32(HEAP_FREE)) or len(seen) > 8 and len(set(seen[-8:])) == 1, "a quiet heap", 15)
+        return seen[-1]
+    free = []
+    for i in range(8):
+        two.key("0x12:0x02")                                    # the next track
+        time.sleep(2)
+        free.append(settled())
+    one.touch(27, 26)
+    print(free)
+    assert all(abs(a - b) < 40000 for a, b in zip(free[:4], free[4:])), free
+
+
 def test_no_other_waveform_flashes_up_first(linked, layout):
     linked.load(LINK)
     pause(linked)
@@ -307,10 +539,12 @@ def test_tracks_over_link_give_their_memory_back(linked):
     assert all(abs(a - b) < 40000 for a, b in zip(free[4:8], free[8:])), free       # the first time what the player keeps fills up
 
 
-def test_the_other_player_loses_its_stick(linked):
+def test_the_other_player_loses_its_stick(linked, other):
     linked.load(LINK)
     linked.other.d.unplug()
     time.sleep(3)
     assert linked.alive()
     linked.load(USB)
     assert linked.title() == TITLES[0] and linked.alive()
+    linked.other.d.plug(other[0])                           # for a test that comes after this one
+    time.sleep(4)

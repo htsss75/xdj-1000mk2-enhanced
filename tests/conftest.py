@@ -81,6 +81,7 @@ def layout(built):
 
 class Deck:
     """a running emulated player"""
+    patience = .2                           # standing still for so many seconds, it does not play
 
     def __init__(self, built=None, before=None, args=""):
         import deck

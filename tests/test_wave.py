@@ -73,13 +73,14 @@ def assert_drawn(player, layout, stick, kind=BANDS, timeout=5, needle=None):
         time.sleep(.2)
 
 
-def choose(player, layout, value):
-    """3BAND 0, RGB 1, BLUE 2, on the page of settings"""
+def choose(player, layout, value, setting="wave"):
+    """on the page of settings. Waveform: 3BAND 0, RGB 1, BLUE 2"""
+    bit = {"wave": 2, "phase": 4}[setting]
     def up():
         return player.u32(player.u32(0x0A000028))
-    for spot, done in ((SHORTCUT, up), (layout.spot("wave", value), lambda: player.bytes(PACKED + 7, 1)[0] >> 2 & 3 == value), (CLOSE, lambda: not up())):
+    for spot, done in ((SHORTCUT, up), (layout.spot(setting, value), lambda: player.bytes(PACKED + 7, 1)[0] >> bit & 3 == value), (CLOSE, lambda: not up())):
         player.touch(*spot, 150)
-        player.wait(done, f"the page, for colours {value}", 4)
+        player.wait(done, f"the page, for {setting} {value}", 4)
         time.sleep(.3)
 
 
@@ -110,9 +111,12 @@ def flags(player, i=None):
 
 
 def moves(player):
-    a = player.u32(WAVEPOS)
-    time.sleep(.2)
-    return player.u32(WAVEPOS) != a
+    a, t = player.u32(WAVEPOS), time.time()
+    while time.time() - t < player.patience:
+        time.sleep(.2)
+        if player.u32(WAVEPOS) != a:
+            return True
+    return False
 
 
 def pause(player):
@@ -353,6 +357,8 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
         s = track.screen()
         assert int(s[200, 399]) in (WHITE, RED)
         return [int(x) for x in np.nonzero((s[420:464] == GREEN).all(0))[0]]
+    if track.u32(POSMS) > track.u32(LENMS) // 2:            # the test before this one may have left it at the end
+        track.next_track()
     play(track)
     time.sleep(.5)
     at = None

@@ -88,12 +88,14 @@ typedef struct {
     u32 magic, size, pic, fields, nf, fonts, nfonts, lamps, nlamps;
     s16 wave[4], over[4];
     u32 look, hits, nhits, page;
+    s16 mate[4];
+    u32 info, cards;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
 typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, pad3;
-               u16 stored, cue, memory[9], pad2; u8 shape[10][169]; } look_t;
+               u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */
 typedef struct { u32 pic, hits; u16 rows, n, nhits, pad; u16 lit[2][64]; choice_t choice[]; } page_t;
@@ -111,8 +113,8 @@ static u32 settled;                 /* until this picture the header's texts may
 #define SETTLE 60u
 #define TITLE_X 122                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
-u32 ui_page;                        /* 1: the page of settings is up, see page.c */
-static u32 page_want, page_ask;     /* what a finger asked for: that it is up or not; a setting, 0x10000 | which << 8 | value */
+u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c */
+static u32 page_want, page_ask;     /* what a finger asked for: the page to be up, 0 = none; a setting, 0x10000 | which << 8 | value */
 static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
 static u32 ending;                  /* 1: 30 s or less are left; 2: the same, and the bar under the overview is dark for the moment */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
@@ -156,8 +158,9 @@ static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u3
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
-enum { OWN_KEY = 0, OWN_WAVE = 2 };
-static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours */
+enum { OWN_KEY = 0, OWN_WAVE = 2, OWN_PHASE = 4 };
+static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours, how the other player is shown */
+static struct { u32 who, known; int ms; } partner;     /* see mate.c. Whose waveform or beats are seen, 0: nobody's; our beat so much after its beat, known for so many pictures */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *minsec(char *o, u32 ms)
@@ -168,11 +171,11 @@ static char *minsec(char *o, u32 ms)
 }
 
 /* our letters are ASCII: Latin-1 accents lose the accent, the rest shows '?' */
-static char *title(char *o)
+static char *letters(const volatile u16 *from, int most, char *o)
 {
     static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
-    for (int i = 0; i < 90; i++) {
-        u32 c = R16(TITLE + 2u * (u32)i);
+    for (int i = 0; i < most; i++) {
+        u32 c = from[i];
         if (!c) break;
         if (c == 0x2019u || c == 0x2018u || c == '`') c = '\'';
         else if (c == 0x2013u || c == 0x2014u) c = '-';
@@ -191,6 +194,7 @@ typedef struct { u32 len, clock, follows; int tempo; } now_t;        /* clock: t
 static u16 tone(int src, u16 col)
 {
     if (src == 2 || src == 3) return ending ? SOON : col;
+    if (src == 22) return partner.ms < 6 && partner.ms > -6 ? GREEN : col;
     if (src == 21) return R32(FOLLOWS) ? ORANGE : col;
     if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
     if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
@@ -227,6 +231,7 @@ static u32 key(int src, const now_t *n)
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
         break;
     case 20: v = R32(BEATVALUE) << 1 | (R8(QUANTON) == 1); break;
+    case 22: v = partner.known > 8u ? 1u << 16 | (partner.ms & 0xFFFF) : 0; break;
     case 21: v = n->follows ? 1u << 18 | (R32(SLIDER) & 0xFFFFu) << 2 | (R8(RANGE) & 3u) : 0; break;
     }
     return v << 1 | 1u;
@@ -248,7 +253,7 @@ static void value(int src, const now_t *n, char *o)
     if (src < 11) bpm = (bpm + 5u) / 10u;
     int beats = ok && bpm < 6000u && (bpm || src >= 11);
     switch (src) {
-    case 1: if (!hidden) o = title(o); break;
+    case 1: if (!hidden) o = letters((const volatile u16 *)TITLE, 90, o); break;
     case 2: if (ok) o = minsec(o, n->clock); else { *o++ = '-'; *o++ = '-'; *o++ = ':'; *o++ = '-'; *o++ = '-'; } break;
     case 3: if (ok) { *o++ = '.'; *o++ = (char)('0' + n->clock / 100u % 10u); o = two(o, n->clock % 100u); } break;
     case 4: if (ok) o = minsec(o, n->len); break;
@@ -299,6 +304,11 @@ static void value(int src, const now_t *n, char *o)
         for (const char *r = n->follows ? "SLIDER " : "TEMPO"; *r; ) *o++ = *r++;
         if (n->follows) o = percent(o, (s16)R32(SLIDER));
         break;
+    case 22:                            /* our beat against the other player's */
+        if (partner.known <= 8u) break;
+        o = num(o, (u32)(partner.ms < 0 ? -partner.ms : partner.ms));
+        for (const char *r = !partner.ms ? " ms" : partner.ms < 0 ? " ms EARLY" : " ms LATE"; *r; ) *o++ = *r++;
+        break;
     }
     *o = 0;
 }
@@ -315,7 +325,7 @@ static void field(const field_t *d, char *s)
     u32 f = font(d->font);
     int w = 0, k, room = d->x1 - d->x, wide = d->x1 - d->x0;
     for (k = 0; s[k]; k++) w += glyph(f, (u8)s[k])->adv;
-    if (d->src == 1 && w > room) {      /* a long title: cut, with three dots */
+    if ((d->src == 1 || d->src == 41 || d->src == 42) && w > room) {     /* a long title or artist: cut, with three dots */
         int e = glyph(f, 127)->adv;
         for (w = 0, k = 0; w + glyph(f, (u8)s[k])->adv + e <= room; k++) w += glyph(f, (u8)s[k])->adv;
         s[k] = 127; s[k + 1] = 0;
@@ -357,6 +367,7 @@ static u32 lit(u32 which)
     if (which == 29u) return link_player() != 0;
     if (which == 30u) return R32(REMAINS) != 1;
     if (which == 31u) return hidden;
+    if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
 
@@ -367,8 +378,10 @@ static void refresh(int x0, int y0, int x1, int y1)
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
 }
 
-/* the page of settings covers this row */
-static int covered(int y) { return ui_page && y < ((const page_t *)(BLOB + B->page))->rows; }
+static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == 2u ? B->info : B->page)); }
+
+/* a page covers this row */
+static int covered(int y) { return ui_page && y < sheet(ui_page)->rows; }
 
 static void lamps(void)
 {
@@ -396,6 +409,7 @@ static void lamps(void)
 #include "over.c"
 #include "cover.c"
 #include "touch.c"
+#include "cards.c"
 #include "page.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
@@ -408,15 +422,18 @@ static int tempo(void)
     return (int)R32(FADER) * (R32(RANGENO) == 4u ? 10 : 1);
 }
 
+static u32 moves;                   /* the track does */
+
 /* the original's warning: from 30 s before the end the bar under the overview flashes, while the track plays */
 #define WARNING 30000u
 static u32 near_end(u32 len, u32 pos)
 {
     static u32 was, moved;
     if (pos != was) { was = pos; moved = ui_count[0]; }
+    moves = ui_count[0] - moved < 12u;
     u32 left = len > pos ? len - pos : 0;
     if (!len || left > WARNING) return 0;
-    return ui_count[0] - moved < 12u && left >> 8 & 1u ? 2 : 1;
+    return moves && left >> 8 & 1u ? 2 : 1;
 }
 
 static void paint(void)
@@ -430,6 +447,7 @@ static void paint(void)
     n.tempo = tempo();
     n.follows = R32(FOLLOWS);
     ending = near_end(n.len, pos);
+    mate_frame(moves, n.tempo);
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
@@ -443,7 +461,7 @@ static void paint(void)
         ui_count[1]++;
     }
     unglow();
-    page_turn();
+    u32 turned = page_turn();
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
@@ -460,7 +478,8 @@ static void paint(void)
         ui_count[5]++;
     }
     glow();
-    if (ui_page) page_paint();
+    if (ui_page == 2u) cards_paint(turned);
+    else if (ui_page) page_paint();
     else { cover_paint(); stem_paint(); }
     over_paint();
 }

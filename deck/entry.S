@@ -23,6 +23,7 @@ _ui_head:
         .long   _ui_header              /* plain C, in place of what fills the playing screen's header */
         .long   _ui_page                /* 1 while the page of settings is up */
         .long   _ui_link                /* plain C, in place of what asks other players about a track */
+        .long   _ui_beat                /* plain C, in place of what takes another player's beat */
 
         .macro  hook name, func, stock, done
         .global \name

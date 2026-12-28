@@ -108,10 +108,10 @@ def rgb(a):
     return np.stack([(a >> 11) * 255 / 31, (a >> 5 & 63) * 255 / 63, (a & 31) * 255 / 31], -1)
 
 
-def has_cover(screen, title):
-    """like the drawing: the firmware's picture of it went through a JPEG file and is 110 x 117, of which ours has 112 rows"""
-    small = coverstick.cover(coverstick.COVER[title], 240).resize((110, 117), Image.BOX).resize((40, 41), Image.BOX, (0, 2, 110, 114.75))
-    off = np.abs(rgb(screen[COVER]) - np.asarray(small, int))
+def has_cover(seen, title, size=(40, 41), part=(0, 2, 110, 114.75)):
+    """like the drawing: the firmware's picture of it went through a JPEG file and is 110 x 117, of which ours has this part"""
+    small = coverstick.cover(coverstick.COVER[title], 240).resize((110, 117), Image.BOX).resize(size, Image.BOX, part)
+    off = np.abs(rgb(seen) - np.asarray(small, int))
     return off.mean() < 8 and np.median(off) < 6
 
 
@@ -142,22 +142,22 @@ def test_covers_change_with_the_track(covers, layout):
     for _ in range(2):
         for title in ALBUM:
             to(covers, title)
-            covers.wait(lambda: has_cover(covers.screen(), title), f"the cover of {title}", 5)
+            covers.wait(lambda: has_cover(covers.screen()[COVER], title), f"the cover of {title}", 5)
     other = {ALBUM[0]: ALBUM[1], ALBUM[1]: ALBUM[0]}[covers.title()]
-    assert not has_cover(covers.screen(), other)            # or the comparison says nothing
+    assert not has_cover(covers.screen()[COVER], other)            # or the comparison says nothing
 
 
 def test_the_eye_hides_the_cover_too(covers, layout):
     for title in ALBUM:                                     # of the next track as well
         to(covers, title)
-        covers.wait(lambda: has_cover(covers.screen(), title), "the cover", 5)
+        covers.wait(lambda: has_cover(covers.screen()[COVER], title), "the cover", 5)
         covers.touch(*EYE, 150)
         covers.wait(lambda: no_cover(covers.screen(), layout) and shows(covers.screen(), layout, "title", ""), "nothing", 3)
         to(covers, next(t for t in ALBUM if t != title))
         time.sleep(1.5)
         assert no_cover(covers.screen(), layout)
         covers.touch(*EYE, 150)
-        covers.wait(lambda: has_cover(covers.screen(), covers.title()), "the cover again", 5)
+        covers.wait(lambda: has_cover(covers.screen()[COVER], covers.title()), "the cover again", 5)
 
 
 def test_cover_is_asked_for_when_the_firmware_has_not_got_it(covers):
@@ -171,7 +171,7 @@ def test_cover_is_asked_for_when_the_firmware_has_not_got_it(covers):
     finally:
         g.close()
     to(covers, here)
-    covers.wait(lambda: has_cover(covers.screen(), here), "the cover", 5)
+    covers.wait(lambda: has_cover(covers.screen()[COVER], here), "the cover", 5)
     assert covers.alive()
 
 
@@ -180,7 +180,7 @@ def test_header_is_the_same_after_another_screen(covers, layout, name):
     """the firmware's own header, which we read, says something else meanwhile"""
     there, back, mode = NAV[name]
     title = covers.title()
-    covers.wait(lambda: has_cover(covers.screen(), title), "the cover", 5)
+    covers.wait(lambda: has_cover(covers.screen()[COVER], title), "the cover", 5)
     covers.touch(*there)
     covers.wait(lambda: covers.u32(MODEW) == mode, name)
     time.sleep(1)
@@ -188,7 +188,7 @@ def test_header_is_the_same_after_another_screen(covers, layout, name):
     covers.wait(lambda: covers.u32(MODEW) == 1, "the player again")
     for what, there in (("title", title), ("key", coverstick.KEY[title])):
         covers.wait(lambda: shows(covers.screen(), layout, what, there), f"the {what} again", 1)
-    assert has_cover(covers.screen(), title)
+    assert has_cover(covers.screen()[COVER], title)
 
 
 def test_a_track_played_before_has_its_own_length_and_tempo(deck2, layout):

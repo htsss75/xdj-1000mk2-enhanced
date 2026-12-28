@@ -17,8 +17,10 @@ For people who want to read, build or change the code. The [README](../README.md
 | The eye next to the title hides it, and the cover, until it is touched again or the player is switched off | |
 | The last 30 seconds: the bar under the overview flashes while the track plays, as on the original, and the time is red | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
-| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation and the waveform's colours. All but the last two are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
+| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation, the waveform's colours and the phase meter. All but the last three are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
+| Another linked player above our waveform (the tempo master, or the one shown last): its waveform in the chosen look, or its beats and ours as lines, or the original's boxes. With both playing at tempos within 2 % of each other, how much later or earlier our beat comes, in ms | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
+| LINK INFO, opened by holding INFO as on the original: a card for each other player with its track's cover, title, artist and key, its tempo as it plays, and whether it plays, is the master or follows | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
 | QUANTIZE with its beat value, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
@@ -43,11 +45,19 @@ RGB is `PWV5`, one colour a column. BLUE is the firmware's own copy of `PWV3` in
 
 [deck/link.c](../deck/link.c) is for tracks on another player. The firmware asks that player for a plain blue waveform and a coloured overview only, but it answers for any part of any analysis file, so we ask for the bands and the colours as well, once per track: some 135 KB for three minutes of music. What the chosen look needs comes first, about five pictures (0.1 s) after the blue one would have been; the rest is there when the look is changed.
 
+The other player answers with Pioneer's own firmware too, but for one bug in it: it keeps the analysis files of the last four tracks, and looks for a part in a copy that it does not renew when it had the file already. The answer is then empty. A question about any other track there makes it right, so after an empty answer we ask one, and ours again.
+
+[deck/mate.c](../deck/mate.c) is the other player above our waveform. What a player says of itself five times a second is too coarse to scroll by, but it also sends a packet on every beat, and we get those on their way to the firmware: where it is now is the time of that beat in its track's beat grid, plus what has passed since at its speed. Its waveform and its beat grid are asked for as above. Its columns are as wide in time as ours, so that at the same speed the beats of both are the same distance apart. In the emulator the place is right to about 20 ms, and the milliseconds on the screen to about 8; the network and the speed of two emulators side by side are in that, and a real player has yet to show how good it is.
+
 [deck/cover.c](../deck/cover.c) takes the cover from the pictures the firmware has decoded for its lists and INFO, or asks the firmware for it, and makes it small once per track. [deck/key.c](../deck/key.c) writes the key.
+
+For a track on another player the firmware does not ask for the cover by its name but for "the one of line n of the list that is open", so it only comes for tracks the LINK list has shown. For those we ask by the name and give the answer to the firmware's cover task, which decodes and keeps it as one of its own.
+
+[deck/cards.c](../deck/cards.c) is LINK INFO. What a player does comes from the packets it sends anyway. What its track is called is asked for once per track, while the page is up. The page is opened by a long press, so INFO itself now opens when the finger leaves the button, not when it lands.
 
 [deck/touch.c](../deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
-[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has only two settings of its own, the key's notation and the waveform's colours. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept; UTILITY writes it back as it was.
+[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has only three settings of its own: the key's notation, the waveform's colours and the phase meter. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept; UTILITY writes it back as it was.
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
@@ -60,7 +70,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.0 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open) |
+| This one | 2.8 to 3.1 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open, 47,000 to 50,000 with another player above) |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 

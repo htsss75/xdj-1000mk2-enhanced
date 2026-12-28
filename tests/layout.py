@@ -18,11 +18,14 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
-         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31}
+         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, "shows 1": 32, "shows 2": 33, "shows 3": 34, "shows 4": 35}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22}
+CARD = {"number": 40, "title": 41, "artist": 42, "bpm": 43, "bpm10": 44, "key": 45, "nobody": 46}       # the values of a card
+CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
+CARD_COVER = 54, 58                                                                                       # its cover, w and h
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11}
 BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
 # the firmware's own shades: the waveform's, and those of the back and the front of its overview
 BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
@@ -35,23 +38,35 @@ BROWSE, TAG_LIST, INFO, MENU, PERFORM, LINK, REKORDBOX, SHORTCUT = [(x, 26) for 
 class Layout:
     def __init__(self, path):
         self.b = b = open(path, "rb").read()
-        (magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl, *box, self.look, hits, nh, page) = struct.unpack_from("<9I8h4I", b)
+        magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl = struct.unpack_from("<9I", b)
+        *box, self.look, hits, nh, page = struct.unpack_from("<8h4I", b, 36)
         assert magic == 0x31304B44 and size == len(b)
         self.wave, self.over = tuple(box[:4]), tuple(box[4:])          # x0, y0, x1, y1
-        self.fields = {}
-        for i in range(nf):
-            f = struct.unpack_from("<4B6hHH", b, fields + 20 * i)
-            self.fields.setdefault(f[0], []).append(
-                dict(font=f[1], align=f[2], x=f[4], y=f[5], box=f[6:10], col=f[10]))
-        self.lamps = {}
-        for i in range(nl):
-            which, x, y, w, h, _, lit = struct.unpack_from("<6HI", b, lamps + 16 * i)
-            self.lamps[which] = (x, y, w, h, np.frombuffer(b, "<u2", w * h, lit).reshape(h, w))
+        self.mate = struct.unpack_from("<4h", b, 68)
+        self.fields, self.lamps = self._fields(fields, nf), self._lamps(lamps, nl)
         self.hits = [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
         self.background = np.stack([self._row(self.pic, y) for y in range(480)])
         pic, _, self.rows, n, _, _ = struct.unpack_from("<2I4H", b, page)
         self.sheet = np.stack([self._row(pic, y) for y in range(self.rows)])
         self.choices = [struct.unpack_from("<4B4H", b, page + 272 + 12 * i) for i in range(n)]
+        info, cards = struct.unpack_from("<2I", b, 76)                 # the page about the other players
+        self.info = np.stack([self._row(struct.unpack_from("<I", b, info)[0], y) for y in range(self.rows)])
+        self.card_top, self.card_high, *self.card_art, self.card_pitch, nf, nl, _, fields, lamps = struct.unpack_from("<4h4H2I", b, cards)
+        self.card_fields, self.card_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
+
+    def _fields(self, at, n):
+        out = {}
+        for i in range(n):
+            f = struct.unpack_from("<4B6hHH", self.b, at + 20 * i)
+            out.setdefault(f[0], []).append(dict(font=f[1], align=f[2], x=f[4], y=f[5], box=f[6:10], col=f[10]))
+        return out
+
+    def _lamps(self, at, n):
+        out = {}
+        for i in range(n):
+            which, x, y, w, h, _, lit = struct.unpack_from("<6HI", self.b, at + 16 * i)
+            out[which] = (x, y, w, h, np.frombuffer(self.b, "<u2", w * h, lit).reshape(h, w))
+        return out
 
     def _row(self, pic, y):
         o, out, x = pic + struct.unpack_from("<I", self.b, pic + 4 * y)[0], np.zeros(800, np.uint16), 0
@@ -69,11 +84,15 @@ class Layout:
     def text(self, source, s, n=0, colour=None):
         """(box, picture) of the n-th field of this source showing s"""
         f = self.fields[SOURCES[source]][n]
+        return f["box"], self._write(f, s, self.background, colour, source == "title")
+
+    def _write(self, f, s, over, colour=None, cut=False):
+        """the field's box out of this picture with the text in it. cut: too long, it ends in three dots"""
         x0, y0, x1, y1 = f["box"]
-        out = self.background[y0:y1, x0:x1].copy()
+        out = over[y0:y1, x0:x1].copy()
         width = sum(self._glyph(f["font"], c)[5] for c in s)
         room = x1 - f["x"]
-        if source == "title" and width > room:
+        if cut and width > room:
             dots, k, width = self._glyph(f["font"], "\x7f")[5], 0, 0
             while width + self._glyph(f["font"], s[k])[5] + dots <= room:
                 width += self._glyph(f["font"], s[k])[5]
@@ -91,7 +110,35 @@ class Layout:
             x += adv
         for yy, xx in zip(*ink.nonzero()):
             out[yy, xx] = mix(int(out[yy, xx]), colour or f["col"], int(ink[yy, xx]))
-        return f["box"], out
+        return out
+
+    def link_info(self, players):
+        """the page about the other players, for these: dicts of number, title (None: no track), artist, bpm (x10, None), key, plays, master, sync.
+        Without covers: where those are, see card_cover()"""
+        out = self.info.copy()
+        out[self.card_top + len(players) * self.card_pitch:] = 0
+        if not players:
+            f = self.card_fields[CARD["nobody"]][0]
+            x0, y0, x1, y1 = f["box"]
+            out[y0:y1, x0:x1] = self._write(f, "No other player is linked", out)
+        for i, p in enumerate(players):
+            there, bpm = p["title"] is not None, p["bpm"]
+            for name, s in (("number", str(p["number"])), ("title", p["title"] if there else "No track"), ("artist", p["artist"] if there else ""),
+                            ("bpm", "---" if bpm is None else str(bpm // 10)), ("bpm10", "" if bpm is None else f".{bpm % 10}"),
+                            ("key", p["key"] if there else "")):
+                f = self.card_fields[CARD[name]][0]
+                x0, y0, x1, y1 = f["box"]
+                out[y0 + i * self.card_pitch:y1 + i * self.card_pitch, x0:x1] = self._write(
+                    f, s, self.info, None if there or name != "title" else 0x632C, name in ("title", "artist"))
+            for name, on in (("plays", p["plays"]), ("stands", there and not p["plays"]), ("master", p["master"]), ("sync", p["sync"])):
+                x, y, w, h, lit = self.card_lamps[CARD_LAMPS[name]]
+                if on:
+                    out[y + i * self.card_pitch:y + h + i * self.card_pitch, x:x + w] = lit
+        return out
+
+    def card_cover(self, i):
+        x, y = self.card_art[0], self.card_art[1] + i * self.card_pitch
+        return slice(y, y + CARD_COVER[1]), slice(x, x + CARD_COVER[0])
 
     def page(self, values):
         """the page of settings, the upper part of the screen, with these {setting: value}"""
@@ -121,22 +168,63 @@ class Layout:
         place = slice(y, y + h), slice(x, x + w)
         return place, lit, free[place]
 
+    def body(self, w, part, rows, shrink=lambda h: h):
+        """these entries in one column of the big waveform, from the middle line outwards: the colour of each row, 0 where there is none"""
+        band = struct.unpack_from("<8H", self.b, self.look)
+        *colour, high, most = struct.unpack_from("<5H", self.b, self.look + 52)
+        d = np.arange(rows)
+        if not len(part):
+            return np.zeros(rows, np.uint16)
+        if w["kind"] in (RGB, BLUE):
+            h, one = one_colour(part, w["kind"])
+            return np.where(d < shrink(h * most // 31), one, 0).astype(np.uint16)
+        h = [min(int(m) * (high * g // 100) >> 8, most) for m, g in zip(part.max(0), w["gain"])] if w["kind"] == 7 else colour_heights(part, colour, most)
+        return np.array(band, np.uint16)[sum((d < shrink(v)) << k for k, v in enumerate(h))]
+
+    def strip(self, w, more=0):
+        """another player's waveform above ours: its state is like that for waveform(). With more, so many columns more on both sides"""
+        v = struct.unpack_from("<20H", self.b, self.look)
+        beat, bar, step = v[8], v[9], v[14 + w["zoom"]]
+        first = (w["pos"] << 8) // step - 400 + self.mate[0] - more
+        out = np.zeros((48, 800 - self.mate[0] + 2 * more), np.uint16)
+        for x in range(out.shape[1]):
+            c = first + x
+            i, e = c * step >> 8, (c + 1) * step >> 8
+            if c >= 0 and i < len(w["data"]):
+                half = self.body(w, w["data"][i:max(e, i + 1)], 17, lambda h: (h * 13 + 32) >> 6)
+                out[7:24, x], out[24:41, x] = half[::-1], half
+        for ms, n in w["beats"]:
+            c = (ms * 3 // 20 << 8) // step - first
+            for x in (c, c + 1):
+                if 0 <= x < out.shape[1]:
+                    out[:6, x] = out[42:, x] = bar if n == 1 else beat
+        return out
+
+    def lines(self, w, ours):
+        """the beats of another player and ours as lines, for the places of both"""
+        v, colours = struct.unpack_from("<20H", self.b, self.look), struct.unpack_from("<2H", self.b, self.look + 86)
+        step, out = v[14 + w["zoom"]], np.zeros((48, 800 - self.mate[0]), np.uint16)
+        for s, colour, rows in ((w, colours[0], range(22, -1, -1)), (ours, colours[1], range(25, 48))):
+            for ms, n in s["beats"]:
+                c = (ms * 3 // 20 << 8) // step - (s["pos"] << 8) // step + 400 - self.mate[0]
+                for x in (c, c + 1):
+                    if 0 <= x < out.shape[1]:
+                        out[list(rows)[:20 if n == 1 else 10], x] = colour
+        return out
+
     def waveform(self, w):
         """the big waveform's box for this state of the player (see wave_state in test_wave.py)"""
         b, at = self.b, self.look
         v = struct.unpack_from("<20H", b, at)
         band, beat, bar, looped, step = v[:8], v[8], v[9], v[10], v[14 + w["zoom"]]
-        *colour, rows, most = struct.unpack_from("<5H", b, at + 52)
-        gain = [rows * g // 100 for g in w["gain"]]
         stored, cue, *memory = struct.unpack_from("<11H", b, at + 64)
-        shapes = np.frombuffer(b, np.uint8, 1690, at + 88).reshape(10, 13, 13)
+        shapes = np.frombuffer(b, np.uint8, 1690, at + 92).reshape(10, 13, 13)
         out = np.zeros((196, 800), np.uint16)
         left = (w["pos"] << 8) // step - 400
         ticks = {}
         for ms, n in w["beats"]:
             c = (ms * 3 // 20 << 8) // step - left
             ticks[c] = ticks[c + 1] = bar if n == 1 else beat
-        d = np.arange(98)
         for x in range(800):
             c = left + x
             i = c * step >> 8
@@ -147,14 +235,8 @@ class Layout:
             col = np.full(98, looped if flags & 8 else stored if flags & 16 else band[0], np.uint16)
             if x in ticks:
                 col[80:90] = ticks[x]
-            part = w["data"][i:e]
-            if w["kind"] in (RGB, BLUE):
-                high, one = one_colour(part, w["kind"])
-                col[:high * most // 31] = one
-            elif len(part):
-                h = [min(int(m) * g >> 8, most) for m, g in zip(part.max(0), gain)] if w["kind"] == 7 else colour_heights(part, colour, most)
-                index = (d < h[0]) * 1 + (d < h[1]) * 2 + (d < h[2]) * 4
-                col = np.where(index, np.array(band, np.uint16)[index], col)
+            body = self.body(w, w["data"][i:e], 98)
+            col = np.where(body, body, col)
             out[:98, x], out[98:, x] = col[::-1], col
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
             letter, colour, point, cued = mark(w["marks"][i], memory)
@@ -176,7 +258,7 @@ class Layout:
         v = struct.unpack_from("<20H", b, at)
         beat, colours, weight = v[8], v[11:14], struct.unpack_from("<6H", b, at + 40)[0 if len(w["small"][0]) == 3 else 3:][:3]
         cue, *memory = struct.unpack_from("<10H", b, at + 66)
-        shapes = np.frombuffer(b, np.uint8, 1690, at + 88).reshape(10, 13, 13)
+        shapes = np.frombuffer(b, np.uint8, 1690, at + 92).reshape(10, 13, 13)
         x0, y0, x1, _ = self.over
         width, n, length = x1 - x0, len(w["small"]), w["length"]
         table = w["kind"] in (RGB, BLUE)

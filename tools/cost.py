@@ -34,25 +34,26 @@ def plugin():
     return SO
 
 
-def out():
-    return os.path.join(deck.RUN, "insncount.bin")
+def out(run=None):
+    """run: the folder of one of a pair"""
+    return os.path.join(run or deck.RUN, "insncount.bin")
 
 
-def args():
-    return f" -plugin {plugin()},out={out()},lo={CODE:#x},hi={CODE_END:#x}"
+def args(run=None):
+    return f" -plugin {plugin()},out={out(run)},lo={CODE:#x},hi={CODE_END:#x}"
 
 
-def read():
+def read(run=None):
     """{(block, length): (instructions, accesses past the cache)}"""
-    d = open(out(), "rb").read()
+    d = open(out(run), "rb").read()
     return {(a, n): (c, u) for a, n, c, u in struct.iter_unpack("<IIQQ", d[4:4 + 24 * struct.unpack_from("<I", d)[0]])}
 
 
-def span(seconds):
+def span(seconds, run=None):
     """what was executed in between"""
-    a = read()
+    a = read(run)
     time.sleep(seconds)
-    b = read()
+    b = read(run)
     return {k: (v[0] - a.get(k, (0, 0))[0], v[1] - a.get(k, (0, 0))[1]) for k, v in b.items() if v[0] != a.get(k, (0, 0))[0]}
 
 

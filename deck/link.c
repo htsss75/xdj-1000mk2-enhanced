@@ -54,7 +54,7 @@ static far_t *join(far_t *f, far_t *more)
 }
 
 /* one section, 0 if there is none; fails: the player does not answer such questions */
-static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ext, int *fails)
+static u32 link_once(u32 player, far_t *f, int i, const char *tag, const char *ext, int *fails)
 {
     typedef int ask_t(u32, u32, const char *, const char *, u32 *, u32 *, u32 *);
     u32 size = 0, data = 0, x = 0;
@@ -66,10 +66,39 @@ static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ex
     return f->at[i] = at;
 }
 
+/* the same, and once more if there is none. An XDJ-1000MK2 looks the answer up in a
+ * copy of what it knows of the track, and that copy is not made anew when it has read
+ * the file before: then it says there is nothing. It is after a question about another
+ * track; the one before this one is there for sure */
+static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ext, int *fails)
+{
+    static u32 source, id, before;
+    if (f->source != source) { source = f->source; id = f->id; before = 0; }
+    if (f->id != id) { before = id; id = f->id; }
+    for (int again = 0; ; again = 1) {
+        u32 at = link_once(player, f, i, tag, ext, fails);
+        if (at || *fails || again) return at;
+        drop(f->data[i]);
+        f->id = before ? before : id == 1u ? 2u : 1u;
+        link_once(player, f, i, "PWVC", "2EX", fails);
+        drop(f->data[i]);
+        f->data[i] = f->at[i] = 0;
+        f->id = id;
+        if (*fails) return 0;
+    }
+}
+
+static int mate_fetch(u32 server, u32 message);     /* mate.c */
+static int cards_fetch(u32 server, u32 message);    /* cards.c */
+static int art_fetch(u32 server, u32 message);      /* cover.c */
+
 /* in the task that talks to other players, in place of REQUEST; for tracks on this player's stick too */
 int ui_link(u32 server, u32 message)
 {
     u32 type = R32(message + 36u), source = R32(message + 44u), id = R32(message + 48u);
+    if (type == 99u) return mate_fetch(server, message);
+    if (type == 98u) return cards_fetch(server, message);
+    if (type == 97u) return art_fetch(server, message);
     link.busy = ui_on == 1 && source & 255u;
     link.source = source; link.id = id;
     int r = ((int (*)(u32, u32))REQUEST)(server, message), fails = 0;

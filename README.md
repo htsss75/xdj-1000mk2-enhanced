@@ -44,8 +44,9 @@ Same track, same moment, same cues on both sides.
 - **A waveform as wide as the screen.** The boxes around it are gone, so you see more of what is coming.
 - **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
+- **Both tracks, one above the other.** With two players linked, the other one's waveform runs above yours, with the gap between the beats in milliseconds. Prefer the beats as lines, or the four original boxes? That is a setting too.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
-- **Your settings, one tap away.** Waveform colours, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
+- **Your settings, one tap away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are still on the PERFORM page.
 
 ## What works today
@@ -74,12 +75,12 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Whose USB stick the track is on, when players are linked | ✅ | ⏳ |
 | 3-band waveform for a track played over LINK | ✅ | ⏳ |
 | Keys as `Am` or `8A` (Camelot), your choice | ✅ | ⏳ |
-| The other player's waveform above yours | ⬜ | ⬜ |
-| How far apart the two beats are, in milliseconds | ⬜ | ⬜ |
-| Choice of phase meters | ⬜ | ⬜ |
+| The other player's waveform above yours | ✅ | ⏳ |
+| How far apart the two beats are, in milliseconds | ✅ | ⏳ |
+| Choice of phase meters: the other waveform, the beats as lines, or the original boxes | ✅ | ⏳ |
+| A page about the linked players: cover, title, key, tempo, and who is the master. Hold INFO to open it | ✅ | ⏳ |
 | Key sync: match the other player's key in one tap | ⬜ | ⬜ |
 | Key shift, in semitones | ⬜ | ⬜ |
-| Redesigned page about the linked players | ⬜ | ⬜ |
 
 ### Hot cues and loops
 
@@ -129,7 +130,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
 | **An update you can install** | ⬜ | ⬜ |
 
-BROWSE, INFO, PERFORM and the other pages still look and work as they do on the original.
+BROWSE, INFO, PERFORM and the other pages still look and work as they do on the original. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Questions
 

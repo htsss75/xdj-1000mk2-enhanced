@@ -3,7 +3,7 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
@@ -11,7 +11,8 @@ on the overview while playing, and a loop with AUTO CUE on. screens: then the ot
 screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
-is the tempo master and plays a track of its own, ours follows it with its slider elsewhere.
+is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
+track in step, at two places; the three ways ours shows the other player. cards: LINK INFO, with that player playing.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -49,9 +50,11 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
-         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",)}
-LINKED = "link", "sync"
-SAME = dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause")          # the original's picture for a step it does not have
+         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",),
+         "other": ("autre-lecteur", "autre-lecteur-type-1", "autre-lecteur-type-2"), "cards": ("page-link-info",)}
+LINKED = "link", "sync", "other", "cards"
+# the original's picture for a step it does not have
+SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"], "autre-lecteur")}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -351,14 +354,22 @@ def linked(build, out, folder, covers, parts):
                 time.sleep(.1)
         sys.exit(f"{word:#x} does not become {value}")
 
-    def sync():
-        key("0x13:0x04", 4, two)
-        turn(two)
-        turn(two)
-        key("0x11:0x01", 3, two)
-        key("0x11:0x01", 8, two)
-        for p in (one, two):
+    def together(track):
+        """player 2 plays this one of its tracks and is the tempo master, player 1 follows"""
+        for p in (one, two):                        # before: a player that is given the same track as the master's follows at once
             slider(p, 0)
+        key("0x13:0x04", 4, two)
+        if two.dump(0x0DA77E0E, 6).decode("utf-16-le") == "USB":
+            turn(two)
+            turn(two)
+            key("0x11:0x01", 3, two)
+        else:                                       # the list it was left in, on the track of then
+            for _ in range(3):
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:255:0:rot", ("127.0.0.1", two.KEYPORT))
+                time.sleep(1.5)
+        for _ in range(track):
+            turn(two)
+        key("0x11:0x01", 8, two)
         slider(two, .15)
         until(two, (748, 353), 0x0E341404, 1)       # MASTER
         for p in (one, two):
@@ -366,7 +377,35 @@ def linked(build, out, folder, covers, parts):
             time.sleep(.5)
             if p.peek(POSMS)[0] == a:
                 p.key(PLAY + ":150")
-        until(one, (709, 368) if build else (675, 353), 0x0D5AEA88, 1)
+        if not one.peek(0x0D5AEA88)[0]:
+            until(one, (709, 368) if build else (675, 353), 0x0D5AEA88, 1)
+
+    def other():
+        together(1)
+        two.touch(round(116 + 504 * .2), 440)
+        time.sleep(8)
+        one.shot(os.path.join(out, "autre-lecteur.png"))
+        if build:
+            sys.path.append(os.path.join(ROOT, "deck"))
+            import design
+            for value, name in ((1, "-type-1"), (2, "-type-2"), (0, None)):
+                for x, y, w, h in ((779, 26, 0, 0), next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS["phase"], value)), (27, 26, 0, 0)):
+                    one.touch(x + w // 2, y + h // 2)
+                    time.sleep(1)
+                if name:
+                    time.sleep(2)
+                    one.shot(os.path.join(out, f"autre-lecteur{name}.png"))
+
+    def cards():
+        together(0)
+        one.touch(*((523, 26, 1500) if build else (433, 37, 1500)))
+        time.sleep(6)
+        one.shot(os.path.join(out, "page-link-info.png"))
+        one.touch(*((27, 26) if build else (433, 37)))
+        time.sleep(1.5)
+
+    def sync():
+        together(0)
         slider(one, .38)
         time.sleep(5)                               # the firmware says that this changes nothing
         one.shot(os.path.join(out, "sync-slider.png"))
@@ -393,6 +432,10 @@ def linked(build, out, folder, covers, parts):
         assert one.peek(MODEW)[0] == 1 and one.dump(0x0DA77E0E, 28).decode("utf-16-le") == "Midnight Drive"
         if "link" in parts:
             one.shot(os.path.join(out, "par-link.png"))
+        if "other" in parts:
+            other()
+        if "cards" in parts:
+            cards()
         if "sync" in parts:
             sync()
     finally:

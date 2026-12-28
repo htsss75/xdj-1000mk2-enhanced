@@ -21,7 +21,7 @@
 #define TURN      0x13BC8304u       /* 0 or 1: the one STORE fills next; the other is the latest */
 #define WRITE     0x09390FE8u       /* (4 half words): the 8 bytes to the flash. Does not wait */
 
-enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE };  /* as in design.py */
+enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE, S_PHASE };  /* as in design.py */
 static const struct { u32 at, set; } SET[] = {
     [S_LOCK] = {0x0C7A48C0u, 0x0943E64Cu},      /* EJECT/LOAD LOCK */
     [S_HOTLOAD] = {0x0C7A48CCu, 0x0943E6E6u},   /* 0 off, 1 on, 2 as set in rekordbox */
@@ -32,8 +32,6 @@ static const struct { u32 at, set; } SET[] = {
 };
 
 static u32 chosen;                  /* one bit per lit button */
-
-static const page_t *sheet(void) { return (const page_t *)(BLOB + B->page); }
 
 static u32 own(u32 shift)           /* 0..2 each. A byte without the 0x40 was not written by us */
 {
@@ -48,6 +46,7 @@ static u32 setting(u32 s)
     if (s == S_ACUE) return R8(ACUEON) == 1;
     if (s == S_KEY) return own(OWN_KEY);
     if (s == S_WAVE) return own(OWN_WAVE);
+    if (s == S_PHASE) return own(OWN_PHASE);
     return R32(SET[s].at);
 }
 
@@ -59,8 +58,10 @@ static void set(u32 s, u32 v)
         ((void (*)(u32, u32))NOTE)(1, v);
     } else if (s == S_ACUE) {
         ((void (*)(u32))SETACUE)(v);
-    } else if (s == S_KEY || s == S_WAVE) {
-        u32 all = s == S_KEY ? own(OWN_WAVE) << OWN_WAVE | v << OWN_KEY : v << OWN_WAVE | own(OWN_KEY) << OWN_KEY;
+    } else if (s == S_KEY || s == S_WAVE || s == S_PHASE) {
+        u32 at = s == S_KEY ? OWN_KEY : s == S_WAVE ? OWN_WAVE : OWN_PHASE;
+        u32 all = own(OWN_KEY) << OWN_KEY | own(OWN_WAVE) << OWN_WAVE | own(OWN_PHASE) << OWN_PHASE;
+        all = (all & ~(3u << at)) | v << at;
         const u16 *p = (const u16 *)(PACKED + (R32(TURN) ? 0 : NEXTPACK));
         R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(0x40u | all);
         ((void (*)(u32, u32, u32, u32))WRITE)(R16(p), R16(p + 1), R16(p + 2), R16(p + 3));
@@ -71,25 +72,27 @@ static void set(u32 s, u32 v)
     }
 }
 
-/* first thing in a picture: what the finger asked for since the last one */
-static void page_turn(void)
+/* first thing in a picture: what the finger asked for since the last one. 1 = another page is up, or none */
+static u32 page_turn(void)
 {
     u32 ask = page_ask;
     if (ask) { page_ask = 0; set(ask >> 8 & 255u, ask & 255u); }
-    if (ui_page == page_want) return;
+    if (ui_page == page_want) return 0;
     ui_page = page_want;
-    if (ui_page) { rows(BLOB + sheet()->pic, 0, 0, 800, sheet()->rows, 0); chosen = 0; }
-    else picture(0, 0, 800, sheet()->rows);
+    int high = sheet(ui_page)->rows;                                    /* the same for both */
+    if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, 0, 800, high, 0); chosen = 0; }
+    else picture(0, 0, 800, high);
     stem = 0xFFFF;
     cover.drawn = !cover.there;
-    refresh(0, 0, 800, sheet()->rows);
+    refresh(0, 0, 800, high);
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < sheet()->rows) shown[i >> 5] &= ~(1u << (i & 31u));
+    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < high) shown[i >> 5] &= ~(1u << (i & 31u));
+    return 1;
 }
 
 static void page_paint(void)
 {
-    const page_t *s = sheet();
+    const page_t *s = sheet(1);
     const choice_t *c = s->choice;
     u32 on = 0;
     for (u32 i = 0; i < s->n && i < 32u; i++) {

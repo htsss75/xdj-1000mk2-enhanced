@@ -38,12 +38,16 @@
 enum { AS_BANDS, AS_RGB, AS_BLUE };     /* the setting, see page.c */
 enum { BLUE = 1, RGB = 2, SPLIT = 5, BANDS = 7 };
 
+#define DATA \
+    u32 kind;                       /* what is drawn; 0: nothing of ours */ \
+    const u8 *big; u32 nbig;        /* entries */ \
+    u32 gain[3];                    /* BANDS: rows per value of low, mid, high, Q8 */
+typedef struct { DATA } data_t;     /* a big waveform */
 static struct {
-    u32 kind;                       /* what is drawn; 0: the firmware's own waveform */
+    union { data_t d; struct { DATA }; };
     u32 want;                       /* the setting it was chosen for */
-    const u8 *big, *small;          /* entries */
-    u32 nbig, nsmall, smallkind;    /* smallkind: BLUE, RGB, 4 (PWV4) or 6 (PWV6) */
-    u32 gain[3];                    /* rows per value of low, mid, high, Q8 */
+    const u8 *small;                /* the overview's entries */
+    u32 nsmall, smallkind;          /* smallkind: BLUE, RGB, 4 (PWV4) or 6 (PWV6) */
     u32 section, id, len, from;     /* what was looked at last */
     u32 serial;                     /* goes up with every track */
     u32 since;                      /* the picture it came up in */
@@ -94,20 +98,31 @@ static const u8 *entries(u32 a, u32 size, u32 *n)
 
 #include "link.c"
 
+/* 3 bands, from these sections (pwvc 0 = there is none) */
+static int data_bands(data_t *d, u32 pwv7, u32 pwvc)
+{
+    u32 m;
+    const u8 *q = entries(pwv7, 3, &m);
+    if (!q) return 0;
+    d->kind = BANDS; d->big = q; d->nbig = m;
+    /* rekordbox's gain for each band of this track, percent, 80 to 500 */
+    q = pwvc ? entries(pwvc, 2, &m) : 0;
+    for (u32 k = 0; k < 3u; k++) {
+        const u8 *g = q && m >= 3u ? q + 2u * k : 0;
+        u32 v = g ? (u32)g[0] << 8 | g[1] : 100u;
+        d->gain[k] = look()->rows * (v < 1000u ? v : 1000u) / 100u;
+    }
+    return 1;
+}
+
 /* the waveforms of the track on screen: n entries, from these sections (0 = there is none) */
 static void wave_use(u32 n, u32 pwv7, u32 pwv6, u32 pwvc, u32 pwv5, u32 pwv4)
 {
     u32 m;
     const u8 *q = pwv7 && wave.want == AS_BANDS ? entries(pwv7, 3, &m) : 0;
     if (q && m + 150u > n) {
-        wave.kind = BANDS; wave.section = pwv7; wave.big = q; wave.nbig = m;
-        /* rekordbox's gain for each band of this track, percent, 80 to 500 */
-        q = pwvc ? entries(pwvc, 2, &m) : 0;
-        for (u32 k = 0; k < 3u; k++) {
-            const u8 *g = q && m >= 3u ? q + 2u * k : 0;
-            u32 v = g ? (u32)g[0] << 8 | g[1] : 100u;
-            wave.gain[k] = look()->rows * (v < 1000u ? v : 1000u) / 100u;
-        }
+        data_bands(&wave.d, pwv7, pwvc);
+        wave.section = pwv7;
     } else if (pwv5 && (q = entries(pwv5, 2, &m))) {
         wave.kind = wave.want == AS_BANDS ? SPLIT : RGB; wave.section = pwv5; wave.big = q; wave.nbig = m;
     }
@@ -184,23 +199,23 @@ static void wave_track(void)
 
 /* ------------------------------------------------------ the big waveform -- */
 /* how far each band reaches from the middle line, over entries [i, e) */
-static void heights(u32 i, u32 e, u32 *h)
+static void heights(const data_t *w, u32 i, u32 e, u32 *h)
 {
     u32 lo = 0, mi = 0, hi = 0, most = look()->most;
-    if (e > wave.nbig) e = wave.nbig;
-    if (wave.kind == BANDS) {
-        const u8 *p = wave.big + 3u * i;
+    if (e > w->nbig) e = w->nbig;
+    if (w->kind == BANDS) {
+        const u8 *p = w->big + 3u * i;
         for (; i < e; i++, p += 3) {
             if (p[0] > lo) lo = p[0];
             if (p[1] > mi) mi = p[1];
             if (p[2] > hi) hi = p[2];
         }
-        h[0] = lo * wave.gain[0] >> 8; h[1] = mi * wave.gain[1] >> 8; h[2] = hi * wave.gain[2] >> 8;
+        h[0] = lo * w->gain[0] >> 8; h[1] = mi * w->gain[1] >> 8; h[2] = hi * w->gain[2] >> 8;
         for (i = 0; i < 3u; i++) if (h[i] > most) h[i] = most;
         return;
     }
     u32 best = 0;                               /* RRRGGGBB BHHHHH00: the highest one, its colours as bands */
-    const u8 *p = wave.big + 2u * i;
+    const u8 *p = w->big + 2u * i;
     for (; i < e; i++, p += 2) {
         u32 v = (u32)p[0] << 8 | p[1];
         if ((v & 0x7Cu) > (best & 0x7Cu)) best = v;
@@ -215,12 +230,12 @@ static void heights(u32 i, u32 e, u32 *h)
 }
 
 /* RGB and BLUE: the highest of these entries, in one colour */
-static u32 solid(u32 i, u32 e, u32 *h)
+static u32 solid(const data_t *w, u32 i, u32 e, u32 *h)
 {
-    const u8 *p = wave.big;
+    const u8 *p = w->big;
     u32 best = 0, v, high;
-    if (e > wave.nbig) e = wave.nbig;
-    if (wave.kind == BLUE) {
+    if (e > w->nbig) e = w->nbig;
+    if (w->kind == BLUE) {
         for (; i < e; i++) if (((v = p[i]) & 31u) > (best & 31u)) best = v;
         high = best & 31u;
         v = R16(BLUES + 2u * (best >> 5));
@@ -286,7 +301,7 @@ static void pair(int c)
         i = (u32)(c + j) * wave.step >> 8; e = (u32)(c + j + 1) * wave.step >> 8;
         if (e == i) e++;
         if (i >= wave.len) continue;
-        if (wave.kind < SPLIT) one[j] = solid(i, e, h[j]); else heights(i, e, h[j]);
+        if (wave.kind < SPLIT) one[j] = solid(&wave.d, i, e, h[j]); else heights(&wave.d, i, e, h[j]);
         for (int b = 0; b < 3; b++) if (h[j][b] > top) top = h[j][b];
         u32 m = wave.marks ? R32(wave.marks + 12u * i) : 0;
         if (m & 0x18u) bg[j] = m & 8u ? k->looped : k->stored;
@@ -436,22 +451,24 @@ static int wave_scroll(void)
     return left;
 }
 
-/* one copy: w columns from column x of the ring to column `to` of the screen */
-static volatile u32 *copy(volatile u32 *q, u32 cmd, u32 x, u32 to, u32 w)
+/* one copy: w columns and h rows, from column x, row y of the ring to column `to`, row t of the screen */
+static volatile u32 *copy(volatile u32 *q, u32 cmd, u32 x, int y, u32 to, int top, u32 w, int h)
 {
-    u32 t = (u32)B->wave[1], e = t + WH - 1u, r = to + w - 1u;
-    q[0] = cmd; q[1] = x << 16; q[2] = w << 16 | WH; q[3] = 0;
+    u32 t = (u32)top, e = t + (u32)h - 1u, r = to + w - 1u;
+    q[0] = cmd; q[1] = x << 16 | (u32)y; q[2] = w << 16 | (u32)h; q[3] = 0;
     q[4] = to << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = to << 16 | e;
     return q + 8;
 }
 
+#include "mate.c"
+
 /* the list that copies the firmware's waveform to the screen, its copy command
- * at i: from our ring instead. The list's memory has room for the two more */
+ * at i: from our ring instead, and the other player's. If its memory has no room for so many more, ours alone */
 static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
 {
     volatile u32 *q = w + i;
-    u32 cmd = q[0], got = 0;
-    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || (RAW(w) & 0x1FFFFFFFu) + 4u * (n + 16u) > R32(req + 8u)) return;
+    u32 cmd = q[0], got = 0, room = (R32(req + 8u) - ((u32)w & 0x1FFFFFFFu)) / 4u;
+    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || n + 16u > room) return;
     for (u32 k = 0; k + 2u < i; k += w[k] >> 24 == 0x18u ? 3u : w[k] >> 24 == 0x40u || w[k] >> 24 == 0x48u ? 2u : 1u) {
         if (w[k] >> 24 != 0x18u) continue;
         if (w[k + 1u] == 0x4Cu) { w[k + 2u] = (u32)wave.ring & 0x1FFFFFFFu; got |= 1u; }
@@ -459,9 +476,11 @@ static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
     }
     if (got != 3u) return;
     u32 sync = q[8], x = (u32)(wave_scroll() + RING * 4096) % RING, first = RING - x;
-    if (first >= 800u) q = copy(q, cmd, x, 0, 800);
-    else { q = copy(q, cmd, x, 0, first); q = copy(q, cmd, 0, first, 800u - first); }
-    q = copy(q, cmd, RING, 398, 4);             /* the playhead */
+    int top = B->wave[1];
+    if (first >= 800u) q = copy(q, cmd, x, 0, 0, top, 800, WH);
+    else { q = copy(q, cmd, x, 0, 0, top, first, WH); q = copy(q, cmd, 0, 0, first, top, 800u - first, WH); }
+    q = copy(q, cmd, RING, 0, 398, top, 4, WH); /* the playhead */
+    if (n + 56u <= room) q = mate_show(q, cmd); else mate.view = 0;
     q[0] = sync; q[1] = 0;
     R32(req - 4u) = (u32)(q + 2);
     ui_count[3]++;
@@ -472,7 +491,7 @@ static void wave_head(u16 colour)               /* the four spare columns: the p
     playhead = colour;
     if (!wave.ring) return;
     volatile u32 *q = (volatile u32 *)(wave.ring + RING);
-    for (int y = 0; y < WH; y++, q += PITCH / 2) { q[0] = (u32)colour << 16; q[1] = colour; }
+    for (int y = 0; y < WH + SH; y++, q += PITCH / 2) { q[0] = (u32)colour << 16; q[1] = colour; }
 }
 
 static u16 stem;                                /* the colour of the line's ends above and under the box, in the UI picture */
@@ -491,11 +510,11 @@ static void stem_paint(void)
  * drawn; locking and unlocking it still sends the list wave_show() waits for */
 void ui_wave(void)
 {
-    if (active() && !wave.ring) {               /* once: 326 KB of the firmware's heap (it has 66 MB free) */
-        u32 m = ((u32 (*)(u32))MALLOC)(PITCH * WH * 2 + 64);
+    if (active() && !wave.ring) {               /* once: 406 KB of the firmware's heap (it has 66 MB free) */
+        u32 m = ((u32 (*)(u32))MALLOC)(PITCH * (WH + SH) * 2 + 64);
         if (m) {
             m = (m + 63u) & ~63u;
-            for (u32 a = m & ~31u; a < m + PITCH * WH * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
+            for (u32 a = m & ~31u; a < m + PITCH * (WH + SH) * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
             wave.ring = (u16 *)RAW(m);
             wave_head(playhead);
             wave.id = 0;

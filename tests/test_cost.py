@@ -1,34 +1,66 @@
 """What a picture costs the player: instructions, counted by a QEMU plugin."""
 import os
+import tempfile
 import time
 
-from layout import SHORTCUT
-from test_wave import choose
+import cost
+from conftest import POSMS
+from layout import INFO, SHORTCUT
+from pair import Pair
+from test_link import TITLES, USB, Linked
+from test_page import PAGE
+from test_wave import choose, play
 
-PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,000,000, with the firmware's own 5,300,000 to 6,000,000
+PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,100,000, with the firmware's own 5,300,000 to 6,000,000
 OURS, UNCACHED = 50_000, 1_200  # our code alone (46,000 and 1,040): instructions, memory accesses past the cache
+LINKED = 54_000                 # and with another player's waveform above ours (49,000)
+
+
+def measured(seconds, limit, run=None):
+    """instructions of our code per picture"""
+    s = cost.span(seconds, run)
+    n = cost.runs(s, cost.PAINTER)
+    total, (ours, uncached) = cost.work(s) / n, cost.ours(s)
+    print(f"{n} pictures, {total:,.0f} instructions each; ours {ours / n:,.0f}, {uncached / n:,.0f} past the cache")
+    assert n > 20
+    assert total < PICTURE and ours / n < limit and uncached / n < UNCACHED
+    return ours / n
 
 
 def test_a_picture_stays_cheap(start, layout):
-    import cost
-    def measured():
-        s = cost.span(4)
-        n = cost.runs(s, cost.PAINTER)
-        total, (ours, uncached) = cost.work(s) / n, cost.ours(s)
-        print(f"{n} pictures, {total:,.0f} instructions each; ours {ours / n:,.0f}, {uncached / n:,.0f} past the cache")
-        assert n > 20
-        assert total < PICTURE and ours / n < OURS and uncached / n < UNCACHED
-        return ours / n
     player = start(args=cost.args())
     player.wait(lambda: os.path.exists(cost.out()), "the counter", 5)
     player.next_track()
     time.sleep(2.5)                             # loading a track costs too, once
-    playing = measured()
+    playing = measured(4, OURS)
     for look in (1, 2, 0):                      # RGB and BLUE are not to cost more than three bands. The same look twice: up to 3 % apart
         choose(player, layout, look)
         time.sleep(1)
-        assert not look or measured() < playing * 1.05
+        assert not look or measured(4, OURS) < playing * 1.05
     player.touch(*SHORTCUT)                     # with the page of settings up it has to be less
     time.sleep(1)
-    page = measured()
+    page = measured(4, OURS)
     assert player.u32(player.u32(0x0A000028)) and page < playing
+
+
+def test_another_player_costs_little(built, layout):
+    pair = Pair(tempfile.mkdtemp(prefix="pair-", dir=os.environ["DECK_RUN"]), cost.args)
+    try:
+        one, two = Linked(pair.players[0], built), Linked(pair.players[1])
+        one.load(USB, TITLES[1])
+        play(one)
+        two.load_there(TITLES[0])
+        play(two)
+        for kind in (0, 1, 2):                  # WAVE, TYPE 1, TYPE 2
+            choose(one, layout, kind, "phase")
+            time.sleep(1.5)
+            a = one.u32(POSMS), two.u32(POSMS)
+            measured(6, LINKED, one.d.RUN)
+            assert one.u32(POSMS) > a[0] and two.u32(POSMS) > a[1]      # both still play
+        one.touch(*INFO, ms=1100)               # LINK INFO in place of the waveform
+        one.wait(lambda: one.u32(one.u32(PAGE)) == 2, "the page", 3)
+        time.sleep(2)                           # until the cover is there
+        measured(6, OURS, one.d.RUN)
+        assert one.u32(one.u32(PAGE)) == 2
+    finally:
+        pair.stop()

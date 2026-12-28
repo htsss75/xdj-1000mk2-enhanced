@@ -4,7 +4,7 @@ import time
 
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import SETTINGS, SHORTCUT, SOON, TAG_LIST, near
+from layout import INFO, SETTINGS, SHORTCUT, SOON, TAG_LIST, near
 from test_screen import NAV, clock, lamp, shows
 
 PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
@@ -13,19 +13,20 @@ WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolo
          "slipflash": 0x0C7A48A4, "light": 0x0C7A4854}
 CHOICES = {"time": (0, 1), "autocue": (1, 0), "key": (1, 2, 0), "lock": (1, 0), "hotload": (0, 1, 2), "hotcolour": (1, 0),
            "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3),
-           "wave": (1, 2, 0)}     # the last: as the player comes
+           "wave": (1, 2, 0), "phase": (1, 2, 0)}       # the last: as the player comes
 # in the 8 packed bytes: byte, mask, and what is there for each value
 KEPT = {"lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
         "hotcolour": (6, 0x80, (0, 0x80)), "slipflash": (2, 0x04, (0, 4)), "light": (0, 0xE0, (None, 0x20, 0x40, 0x60, 0x80, 0xA0)),
-        "key": (7, 0xC3, (0x40, 0x41, 0x42)), "wave": (7, 0xCC, (0x40, 0x44, 0x48))}
+        "key": (7, 0xC3, (0x40, 0x41, 0x42)), "wave": (7, 0xCC, (0x40, 0x44, 0x48)), "phase": (7, 0xF0, (0x40, 0x50, 0x60))}
+OWN = {"key": 0, "wave": 2, "phase": 4}                     # ours, two bits each: nothing was there before
 
 
 def value(player, name):
     if name == "autocue":
         return player.bytes(0x0D5B0E51, 1)[0]
-    if name in ("key", "wave"):                             # ours: nothing was there before
+    if name in OWN:
         v = player.bytes(PACKED + 7, 1)[0]
-        return v >> (2 if name == "wave" else 0) & 3 if v & 64 else 0
+        return v >> OWN[name] & 3 if v & 64 else 0
     return player.u32(WORDS[name])
 
 
@@ -194,3 +195,16 @@ def test_settings_outlive_the_power(start, layout):
     player.d.Qmp()("system_reset")
     time.sleep(3)
     player.wait(lambda: [value(player, name) for name in want] == list(want.values()), "the settings", 70)
+
+
+def test_link_info_without_another_player(player, layout):
+    """INFO held. With another player: test_link.py"""
+    player.touch(*INFO, ms=1100)
+    player.wait(lambda: is_up(player) == 2, "the page", 3)
+
+    def right():
+        got, want = player.screen()[:layout.rows], layout.link_info([])
+        got[1, 1] = want[1, 1]
+        return near(got, want)
+    player.wait(right, "that nobody is there", 3)
+    assert player.u32(MODEW) == 1

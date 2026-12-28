@@ -12,15 +12,20 @@
 #define COVERS   0x157F905Cu        /* 512 of these: state (1 = there), 3 words, the cover's name (2 words), a strip for lists, the picture */
 #define COVER_ST 0x7818u            /* from one to the next */
 #define ASK      0x09411FE8u        /* (name, {0, 0, 0}, number of ours): get this one. Does not wait; 0 = will do */
+#define IMAGE    0x09293BB0u        /* (player, cover's number, &size, &JPEG): ask another player; the JPEG is to be freed. 0x09293C98 is the same by the track's number */
+#define COVERBOX 0x157F8044u        /* -> mailbox of the task that keeps the covers */
+#define PICTURE  97u                /* a question of ours, like QUESTION in mate.c */
+#define LARGEST  0x8000u            /* bytes; covers of 80 x 80 have less than 10000 */
 
-#define COVER_X  62                 /* design.py draws a note there */
-#define COVER_Y  6
-#define COVER_W  40
-#define COVER_H  41
 #define TRIES    40u                /* 4 times a second: a stick needs less than a second, a player on the network more */
+#define WIDEST   54                 /* w at most */
 
+/* a cover on the screen, w and x even; design.py draws a note there. by: so many of the firmware's columns and rows,
+ * skip rows at its top left out, become 4. small: w * h colours */
+typedef struct { u32 player, id, tries, when; u8 asked, there, drawn, w, h, by, skip; s16 x, y; u16 *small; } art_t;
+static u16 cover_small[40 * 41];
+static art_t cover = {.w = 40, .h = 41, .by = 11, .skip = 2, .x = 62, .y = 6, .small = cover_small};
 static struct { u32 player, id; } wanted;   /* the cover's name: player, device and kind in one word; 0 = the track has none */
-static struct { u32 player, id, tries; u8 asked, there, drawn; u16 small[COVER_W * COVER_H]; } cover;
 
 /* in the interface's task. line: {kind, name (2 words), u16 length, text}; the first is the header's own */
 u32 ui_header(u32 line, u32 lines)
@@ -32,64 +37,97 @@ u32 ui_header(u32 line, u32 lines)
     return ((u32 (*)(u32, u32))HEADER)(line, lines);
 }
 
-static u32 cover_find(void)
+static u32 art_find(const art_t *a)
 {
     for (u32 p = COVERS; p < COVERS + 512u * COVER_ST; p += COVER_ST)
-        if (R32(p) == 1 && R32(p + 20u) == cover.id && R32(p + 16u) == cover.player) return p;
+        if (R32(p) == 1 && R32(p + 20u) == a->id && R32(p + 16u) == a->player) return p;
     return 0;
 }
 
-/* 11 columns or rows become 4; of the rows, two at the top and at the bottom are left out */
-static void cover_shrink(u32 place)
+static void art_shrink(const art_t *a, u32 place)
 {
-    u32 from = RAW((place + 0x11A8u + 15u) & ~15u) + 2u * 224u, y = 0;
-    u16 *o = cover.small;
-    for (u32 j = 1; j <= COVER_H; j++) {
-        u32 r[COVER_W], g[COVER_W], b[COVER_W], rows = 0;
-        for (int i = 0; i < COVER_W; i++) r[i] = g[i] = b[i] = 0;
-        for (; y < j * 11u / 4u; y++, rows++, from += 224u) {
+    u32 from = RAW((place + 0x11A8u + 15u) & ~15u) + a->skip * 224u, y = 0, by = a->by, w = a->w;
+    u16 *o = a->small;
+    for (u32 j = 1; j <= a->h; j++) {
+        u32 r[WIDEST], g[WIDEST], b[WIDEST], rows = 0;
+        for (u32 i = 0; i < w; i++) r[i] = g[i] = b[i] = 0;
+        for (; y < j * by / 4u; y++, rows++, from += 224u) {
             u32 two = 0, x = 0;
-            for (u32 i = 0; i < COVER_W; i++)
-                for (; x < (i + 1u) * 11u / 4u; x++) {
+            for (u32 i = 0; i < w; i++)
+                for (; x < (i + 1u) * by / 4u; x++) {
                     two = x & 1u ? two >> 16 : R32(from + 2u * x);
                     r[i] += two >> 11 & 31u; g[i] += two >> 5 & 63u; b[i] += two & 31u;
                 }
         }
-        for (u32 i = 0; i < COVER_W; i++) {
-            u32 n = rows * ((i + 1u) * 11u / 4u - i * 11u / 4u), k = 65536u / n + 1u;
+        for (u32 i = 0; i < w; i++) {
+            u32 n = rows * ((i + 1u) * by / 4u - i * by / 4u), k = 65536u / n + 1u;
             *o++ = (u16)opaque((r[i] * k >> 16) << 11 | (g[i] * k >> 16) << 5 | b[i] * k >> 16);
         }
     }
 }
 
+/* once per picture or so: which cover it is to be, id 0 = none. It comes as soon as the firmware has it */
+static void art_want(art_t *a, u32 player, u32 id)
+{
+    if (id != a->id || player != a->player) {
+        a->id = id;
+        a->player = player;
+        a->tries = a->asked = 0;
+        if (a->there) a->there = a->drawn = 0;
+    }
+    if (!id || a->there || a->tries >= TRIES || (a->tries && ui_count[0] - a->when < 16u)) return;
+    u32 at = art_find(a);
+    a->tries++;
+    a->when = ui_count[0];
+    if (at) {
+        art_shrink(a, at);
+        if (art_find(a) == at) a->there = 1, a->drawn = 0;              /* not given to another one meanwhile */
+    } else if (!a->asked) {
+        static u32 number = 0x4B440000u;
+        u32 name[2] = {player, id};
+        u16 none[3] = {0, 0, 0};
+        a->asked = ((int (*)(u32 *, u16 *, u32))ASK)(name, none, ++number) == 0;
+        if (a->asked && player & 255u) link_send(PICTURE, number, player, id);
+    }
+}
+
+/* In the task that talks to other players. For a track of theirs the firmware does not ask for the cover by its name but
+ * for "that of line n of the list that is open", so all it gets for us is a no. We ask by the name and hand the
+ * answer to the task that keeps the covers, as if the firmware's had come late: it has kept a place for it. */
+static int art_fetch(u32 server, u32 message)
+{
+    u32 number = R32(message + 40u), source = R32(message + 44u), id = R32(message + 48u), from = source, size = 0, data = 0;
+    u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &from);
+    if (player) {
+        if (!((int (*)(u32, u32, u32 *, u32 *))IMAGE)(player, id, &size, &data) || !data || size > LARGEST) size = 0;
+        drop(player);
+    }
+    u32 *m = (u32 *)((u32 (*)(u32))MALLOC)(0x70u + ((size + 3u) & ~3u));
+    if (m) {
+        for (u32 i = 0; i < 0x70u / 4u; i++) m[i] = 0;
+        m[1] = TAG('_', 'M', 'S', 'G'); m[2] = 0x13C5u; m[3] = number; m[7] = size; m[8] = 0x70u;  /* that task frees it; size 0: there is none */
+        m[9] = source; m[10] = id;
+        for (u32 i = 0; i < size; i++) ((u8 *)m)[0x70u + i] = R8(data + i);
+        ((int (*)(u32, u32))SEND)(R32(COVERBOX), (u32)m);
+    }
+    drop(data);
+    return 0;
+}
+
+/* it, or what is under it in the picture */
+static void art_draw(art_t *a, u32 pic, u32 hide)
+{
+    a->drawn = 1;
+    if (!a->there || hide) { rows(pic, a->x, a->y, a->x + a->w, a->y + a->h, 0); return; }
+    const u16 *p = a->small;
+    for (int y = a->y; y < a->y + a->h; y++) {
+        volatile u32 *o = (volatile u32 *)(L + y * 800 + a->x);
+        for (int x = 0; x < a->w; x += 2, p += 2) *o++ = p[0] | (u32)p[1] << 16;
+    }
+}
+
 static void cover_paint(void)
 {
-    u32 id = R32(LENMS) ? wanted.id : 0;
-    if (id != cover.id || wanted.player != cover.player) {
-        cover.id = id;
-        cover.player = wanted.player;
-        cover.tries = cover.asked = 0;
-        if (cover.there) cover.there = cover.drawn = 0;
-    }
-    if (id && !cover.there && cover.tries < TRIES && (!cover.tries || !(ui_count[0] & 15u))) {
-        u32 at = cover_find();
-        cover.tries++;
-        if (at) {
-            cover_shrink(at);
-            if (cover_find() == at) cover.there = 1, cover.drawn = 0;       /* not given to another one meanwhile */
-        } else if (!cover.asked) {
-            static u32 number = 0x4B440000u;
-            u32 name[2] = {cover.player, id};
-            u16 none[3] = {0, 0, 0};
-            cover.asked = ((int (*)(u32 *, u16 *, u32))ASK)(name, none, ++number) == 0;
-        }
-    }
-    if (cover.drawn) return;
-    cover.drawn = 1;
-    if (!cover.there || hidden) { picture(COVER_X, COVER_Y, COVER_X + COVER_W, COVER_Y + COVER_H); return; }
-    const u16 *p = cover.small;
-    for (int y = COVER_Y; y < COVER_Y + COVER_H; y++) {
-        volatile u32 *o = (volatile u32 *)(L + y * 800 + COVER_X);
-        for (int x = 0; x < COVER_W; x += 2, p += 2) *o++ = p[0] | (u32)p[1] << 16;
-    }
+    art_want(&cover, wanted.player, R32(LENMS) ? wanted.id : 0);
+    if (!cover.drawn) art_draw(&cover, BLOB + B->pic, hidden);
 }

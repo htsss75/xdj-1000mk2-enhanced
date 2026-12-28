@@ -8,23 +8,38 @@
  * in the panel's report instead.
  *
  * What is under the finger when it comes down stays the target until it leaves:
- * a press that opens another screen must not go on there as a second one. */
+ * a press that opens another screen must not go on there as a second one.
+ * INFO is held for LINK INFO: that is a page of ours, see cards.c. */
 #define CALIBRATE 0x0950D29Cu       /* (&x, &y): raw to pixels, in place; outside 1..799, 1..479 = no finger */
 #define PANEL     0x09248BE4u       /* the first thing the panel report's decoder calls */
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
 
 enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6 };
 
+#define LONG  700u                  /* ms, for a button that opens a page of ours when it is held */
+#define AGAIN 120u                  /* so long the original's button is pressed when it was not held */
+
 static const hit_t *volatile held;  /* the button under the finger */
 static u32 pen;                     /* 0 no finger, 1 not for us, 2 ours */
+static u32 down;                    /* since when, ms */
+static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
 
 void ui_touch(int *x, int *y)
 {
     ((void (*)(int *, int *))CALIBRATE)(x, y);
     int px = *x, py = *y;
-    if (px <= 0 || px >= 800 || py <= 0 || py >= 480) { pen = 0; held = 0; return; }
+    if (px <= 0 || px >= 800 || py <= 0 || py >= 480) {
+        const hit_t *h = held;
+        if (pen && h && h->kind == SPOT && h->byte) { late = h; down = R32(CLOCK); }
+        pen = 0; held = 0;
+        if (!late) return;
+        if (!active() || R32(CLOCK) - down > AGAIN) late = 0; else { *x = late->x; *y = late->y; }
+        return;
+    }
+    late = 0;
     if (!pen) {
-        const page_t *s = (const page_t *)(BLOB + B->page);
+        const page_t *s = sheet(ui_page);
+        down = R32(CLOCK);
         const hit_t *h = (const hit_t *)(BLOB + (covered(py) ? s->hits : B->hits)), *end = h + (covered(py) ? s->nhits : B->nhits);
         pen = 1;
         if (!active()) return;
@@ -41,6 +56,11 @@ void ui_touch(int *x, int *y)
     if (pen == 1) return;
     const hit_t *h = held;
     if (!h || h->kind == KEY) { *x = *y = 0; return; }      /* the firmware's button here is not to be seen */
+    if (h->kind == SPOT && h->byte) {                       /* the original does the one at once and the other after a second. Here */
+        *x = *y = 0;                                        /* it opens its own screen when the finger leaves, or our page */
+        if (R32(CLOCK) - down > LONG) { page_want = h->byte; held = 0; }
+        return;
+    }
     *x = h->x; *y = h->y;
     if (h->kind == STRIP) {                                 /* needle search: along the overview */
         int w = h->box[2] - h->box[0], at = px - h->box[0];

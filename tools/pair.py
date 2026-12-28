@@ -43,7 +43,9 @@ def ports(n):
 class Pair:
     """players: two modules like deck.py, each for one of them, in the order of their player numbers"""
 
-    def __init__(self, folder):
+    def __init__(self, folder, args=lambda run: ""):
+        """args: more QEMU options for the player that has this folder, like cost.args"""
+        self.args = args
         os.makedirs(POINT, exist_ok=True)
         with open(os.path.join(POINT, "lock"), "w") as lock:        # one makes it, the others wait
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -86,7 +88,7 @@ class Pair:
             d = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(d)
             d.RUN, d.QMP, d.GDB, d.KEYPORT = run, os.path.join(run, "qmp.sock"), os.path.join(run, "gdb.sock"), port + n - 1
-            args = deck.SOCKETS.format(run) + (f" -incoming file:{POINT}/{n}.vm" if restore else "")
+            args = deck.SOCKETS.format(run) + (f" -incoming file:{POINT}/{n}.vm" if restore else "") + self.args(run)
             # the launcher's own command for this player, in a process that becomes the emulator
             code = ("import os; from launcher import deck, model; from launcher.layout import Layout; l = Layout(); "
                     f"a, e = deck.command(l, model.load('xdj1000mk2'), dict(os.environ), {n}); os.execvpe(a[0], a, e)")
