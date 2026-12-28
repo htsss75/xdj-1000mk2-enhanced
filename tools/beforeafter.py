@@ -3,7 +3,7 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards, shift
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
@@ -14,6 +14,7 @@ link: a track from the stick of a second, linked player, which has the original 
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
 track in step, at two places; the three ways ours shows the other player. cards: LINK INFO, with that player playing.
 shift: another key for our track, by hand and with KEY SYNC, while that player plays.
+boot: the logo at power-on.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -31,6 +32,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
+import bootlogo
 import coverstick
 import deck
 import exfatstick
@@ -53,7 +55,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
          "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",),
          "other": ("autre-lecteur", "autre-lecteur-type-1", "autre-lecteur-type-2"), "cards": ("page-link-info",),
-         "shift": ("tonalite-decalee", "tonalite-key-sync")}
+         "shift": ("tonalite-decalee", "tonalite-key-sync"), "boot": ("demarrage",)}
 LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
 SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur")}
@@ -326,6 +328,28 @@ def run(build, out, folder, covers, exfat, parts):
         deck.stop()
 
 
+def boot(build, out):
+    """power on, and the last picture before the playing screen"""
+    env, last = {}, None
+    if build:
+        env["DECK_MAIN"] = os.path.join(out, "main")
+        with open(os.path.join(deck.EMU, "extract", "xdj1000mk2", "main_unpacked.bin"), "rb") as f, open(env["DECK_MAIN"], "wb") as g:
+            g.write(bootlogo.white(f.read()))
+    deck.stop()
+    time.sleep(1)
+    deck.start("", env)
+    try:
+        while not last or not np.asarray(last)[:80].any():
+            last = deck.shot(os.path.join(out, "now.png")).convert("RGB")
+            if not np.asarray(last)[:80].any():
+                last.save(os.path.join(out, "demarrage.png"))
+    finally:
+        deck.stop()
+        for name in ("main", "now.png"):
+            if os.path.exists(os.path.join(out, name)):
+                os.remove(os.path.join(out, name))
+
+
 def linked(build, out, folder, covers, parts):
     """player 1, playing the second track on player 2's stick"""
     from pair import Pair
@@ -482,8 +506,10 @@ def main(name, parts, folder, again=False):
         new = os.path.join(t, "new")
         os.makedirs(new)
         what = None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers
-        if set(parts) - set(LINKED):
-            run(*what, exfat, [p for p in parts if p not in LINKED])
+        if "boot" in parts:
+            boot(*what[:2])
+        if set(parts) - set(LINKED) - {"boot"}:
+            run(*what, exfat, [p for p in parts if p not in LINKED + ("boot",)])
         if set(parts) & set(LINKED):
             linked(*what, parts)
         if not again:
