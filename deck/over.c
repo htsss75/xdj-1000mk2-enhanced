@@ -33,6 +33,8 @@ static struct {
     int head;                       /* the playhead's column, from X0 */
     u16 colour;
     u32 said, message;              /* a message was in the lists of this picture; the bands are out of its way */
+    u32 sum;                        /* of the firmware's table, if that is drawn */
+    u32 looks;                      /* wave.looks when it was painted */
     u32 needle, drawn;              /* where a finger on the overview would jump to: its column + 1, 0 = none */
 } over;
 
@@ -64,8 +66,17 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
     const look_t *k = look();
     u32 six = wave.smallkind == 6u, size = six ? 3u : 6u, w = (u32)WIDTH, a = 0, b = 0, t = 0;
     u32 i = (u32)c * wave.nsmall / w, e = (u32)(c + 1) * wave.nsmall / w;
-    const u16 *weight = k->weight[!six];
-    do {                                    /* the highest of the entries that share this column */
+    const u16 *weight = k->weight[!six], *in = k->over;
+    u16 two[2];
+    if (wave.smallkind < 4u) {              /* two colours: up to the front's height, and above it up to the back's */
+        const u16 *p = (const u16 *)wave.small + 3u * i;
+        u32 shade = p[2] & 14u;
+        two[0] = wave.smallkind == RGB ? (u16)opaque(p[1]) : R16(SHADES + 16u + shade);
+        two[1] = wave.smallkind == RGB ? p[0] : R16(SHADES + shade);
+        in = two;
+        b = t = ((u32)p[2] >> 10) * HIGH * 32u / 5u;        /* 40 is the most there is; Q8 */
+        a = ((u32)p[2] >> 4 & 63u) * HIGH * 32u / 5u;
+    } else do {                                    /* the highest of the entries that share this column */
         const u8 *p = wave.small + i * size + size - 3u;    /* PWV4 has three more bytes in front */
         u32 l = p[0] * weight[0], m = l + p[1] * weight[1], h = m + p[2] * weight[2];
         if (h >= t) { a = l; b = m; t = h; }
@@ -76,7 +87,7 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
     u32 half = c < over.head ? 0x7BEFu : 0;                 /* played: half as bright */
     u16 *o = q + (BASE - 1) * CHUNK;
     for (u32 y = 0; y < t; y++, o -= CHUNK) {
-        u32 v = k->over[y < a ? 0 : y < b ? 1 : 2];
+        u32 v = in[y < a ? 0 : y < b ? 1 : 2];
         *o = (u16)(half ? v >> 1 & half : v);
     }
     for (int y = BAR; y < BAR + 3; y++) q[y * CHUNK] = half ? k->beat : 0xFFFFu;
@@ -163,9 +174,14 @@ static void over_paint(void)
         over_shown = 0;
         return;
     }
+    if (wave.smallkind < 4u) {              /* it can come after the rest of the track, and nothing says so */
+        u32 sum = 0;
+        for (int i = NSMALL * 6 / 4 - 1; i >= 0; i -= 29) sum = sum * 31u ^ ((const u32 *)wave.small)[i];
+        if (sum != over.sum) { over.sum = sum; over_shown = 0; }
+    }
     int head = (int)((pos < wave.len ? pos : wave.len - 1u) * (u32)WIDTH / wave.len), old = over.head;
-    if (over_shown != wave.serial) {
-        over_shown = wave.serial;
+    if (over_shown != wave.serial || over.looks != wave.looks) {
+        over_shown = wave.serial; over.looks = wave.looks;
         if (over.serial != wave.serial) { over.serial = wave.serial; over.n[over.shown] = 0; over_look(); }
         over.head = head; over.colour = playhead; over.drawn = over.needle; over.message = said;
         over_range(0, 800);

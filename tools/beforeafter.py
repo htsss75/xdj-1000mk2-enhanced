@@ -3,12 +3,13 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, settings, exfat, link
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, screens, settings, exfat, link
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
-screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. exfat: an exFAT stick is put in and a track loaded from it.
+screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
+looks of our waveform, next to the only one there. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
@@ -45,7 +46,9 @@ CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
+         "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",)}
+SAME = dict.fromkeys(STEPS["colours"], "pause")          # the original's picture for a step it does not have
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -163,6 +166,23 @@ def run(build, out, folder, covers, exfat, parts):
     def shot(step):
         deck.shot(os.path.join(out, step + ".png"))
 
+    def choose(*settings, page=None):
+        """on our page of settings; page: its picture, before and after"""
+        sys.path.append(os.path.join(ROOT, "deck"))
+        import design
+        deck.touch(779, 26)
+        time.sleep(1)
+        if page:
+            shot(page)
+        for name, value in settings:
+            x, y, w, h = next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value))
+            deck.touch(x + w // 2, y + h // 2)
+            time.sleep(.6)
+        if page:
+            shot(page + "-changes")
+        deck.touch(27, 26)
+        time.sleep(1)
+
     def playing():
         cue(.12)
         hot(0)
@@ -176,6 +196,11 @@ def run(build, out, folder, covers, exfat, parts):
         shot("lecture")
         play(False)
         shot("pause")
+        if build and "colours" in parts:
+            for step, value in zip(STEPS["colours"], (0, 1, 2)):
+                choose(("wave", value))
+                shot(step)
+            choose(("wave", 0))
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0E:255:50:rot", ("127.0.0.1", deck.KEYPORT))
         time.sleep(1)
         shot("zoom")
@@ -212,17 +237,7 @@ def run(build, out, folder, covers, exfat, parts):
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:%d:0:rot" % (1 if n > 0 else -1), ("127.0.0.1", deck.KEYPORT))
                 time.sleep(.5)
         if build:
-            sys.path.append(os.path.join(ROOT, "deck"))
-            import design
-            deck.touch(779, 26)
-            time.sleep(1)
-            shot("reglages")
-            for name, value in (("quantize", 1), ("time", 0), ("key", 2)):
-                x, y, w, h = next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value))
-                deck.touch(x + w // 2, y + h // 2)
-                time.sleep(.6)
-            shot("reglages-changes")
-            deck.touch(27, 26)
+            choose(("quantize", 1), ("time", 0), ("key", 2), page="reglages")
         else:
             until(lambda: tryui.original(567, 37, 1500), lambda: not closed(), "UTILITY")
             time.sleep(1.5)
@@ -234,7 +249,7 @@ def run(build, out, folder, covers, exfat, parts):
             key("0x13:0x02", 1)                 # TIME MODE
             shot("reglages-changes")
             until(lambda: deck.touch(165, 37), closed, "leaving UTILITY")
-        time.sleep(1)
+            time.sleep(1)
         shot("reglages-lecture")
 
     def other_stick(image, name=None):
@@ -364,7 +379,7 @@ def sheet(out, parts):
     if out == BASE:
         cells = [(k % 3, k // 3, s, BASE) for k, s in enumerate(steps)]
     else:
-        cells = [(k, i, f"{side}   {s}", at) for i, s in enumerate(steps)
+        cells = [(k, i, f"{side}   {SAME.get(s, s) if at == BASE else s}", at) for i, s in enumerate(steps)
                  for k, (side, at) in enumerate((("AVANT (firmware officiel 1.45)", BASE), ("APRES (notre mod)", out)))]
     im = Image.new("RGB", (820 * (max(c[0] for c in cells) + 1) - 10, 510 * (cells[-1][1] + 1)), (70, 70, 70))
     for x, y, title, at in cells:
@@ -382,4 +397,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or (list(STEPS) if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p != "colours"] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

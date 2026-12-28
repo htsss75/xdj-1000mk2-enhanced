@@ -86,7 +86,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
          "grid": 27, "with key": 28, "over link": 29, "time played": 30}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10}
 
 
 def font(face, size):
@@ -180,16 +180,24 @@ class Screen:
         self.fields.append((SOURCES[source], self.fonts.index(key), align, x, y, box, col))
 
     def switch(self, x, y, name, setting, options, under=BLACK, wide=60):
-        """one row of buttons of which one is lit: options = (text, value)..., under the name"""
+        """one row of buttons of which one is lit: options = (text, value) or (text, value, colours of a small picture)...,
+        under the name"""
         high, n = 42, len(options)
         self.text(x + 1, y, name, "regular", 11, SOFT)
         top = y + 8
         self.box(x, top, x + (wide + 1) * n - 2, top + high - 1, BUTTON, None, 4)
-        for i, (text, value) in enumerate(options):
+        for i, (text, value, *stripes) in enumerate(options):
             x0 = x + (wide + 1) * i
             if i:
                 self.box(x0 - 1, top, x0 - 1, top + high - 1, under)
-            self.text(x0 + wide / 2, top + (high + 8) / 2, text, "regular", 11.5, WHITE, 1, 0 if len(text) > 8 else 0.7)
+            if stripes:
+                left, n, full = x0 + 12, len(stripes[0]), 34
+                self.box(left - 1, top + 8, left + full, top + 17, BLACK)
+                for k, colour in enumerate(stripes[0]):         # never as much red as blue: greys change when it is lit
+                    self.box(left + k * full // n, top + 9, left + (k + 1) * full // n - 1, top + 16, colour)
+                self.text(x0 + wide / 2, top + 33, text, "regular", 10, WHITE, 1, 0.5)
+            else:
+                self.text(x0 + wide / 2, top + (high + 8) / 2, text, "regular", 11.5, WHITE, 1, 0 if len(text) > 8 else 0.7)
             self.choice(setting, value, x0, top, wide, high, under)
 
     def choice(self, setting, value, x, y, w, h, under=BLACK, upto=False, area=None):
@@ -354,6 +362,8 @@ def build():
     return s
 
 
+RAINBOW = [(231, 30, 30), (243, 112, 33), (222, 222, 50), (108, 186, 69), (40, 167, 74), (72, 184, 170), (30, 98, 173), (30, 45, 110),
+           (60, 36, 120), (160, 64, 120)]
 ROWS = 337                                      # of the page of settings: down to the info row
 
 
@@ -375,8 +385,10 @@ def build_page():
     p.switch(20, two, "Hot Cue Auto Load", "hotload", (("OFF", 0), ("rekordbox", 2), ("ON", 1)))
     p.switch(312, two, "Slip Flashing", "slipflash", (("OFF", 0), ("ON", 1)))
     p.switch(20, three, "Quantize Beat Value", "quantize", (("1/8", 3), ("1/4", 2), ("1/2", 1), ("1", 0)))
-    p.switch(472, one, "Key", "key", (("AUTO", 0), ("Am", 1), ("8A", 2)), PANEL)
-    p.switch(472, two, "Hot Cue Color", "hotcolour", (("OFF", 0), ("ON", 1)), PANEL)
+    p.switch(312, three, "Hot Cue Color", "hotcolour", (("OFF", 0), ("ON", 1)))
+    p.switch(472, one, "Waveform Color", "wave", (("BLUE", 2, [(43, 102, 178)]), ("RGB", 1, RAINBOW),
+                                                  ("3BAND", 0, [WHITE, (247, 157, 29), (30, 110, 180)])), PANEL)
+    p.switch(472, two, "Key", "key", (("AUTO", 0), ("Am", 1), ("8A", 2)), PANEL)
     p.text(473, three, "LCD Brightness", "regular", 11, SOFT)
     for x, k in ((478, 0), (762, 1)):                           # a small sun and a large one
         r = 2 + k
@@ -400,6 +412,8 @@ def lit_look():
         for g in range(64):
             v = g * 255 / 63
             a, b, t = ((under,) * 3, BLUE, (v - under) / (BUTTON[0] - under)) if v <= BUTTON[0] else (BLUE, WHITE, (v - BUTTON[0]) / (255 - BUTTON[0]))
+            if v < under - 2:                                   # darker than what is under it: a black edge, it stays
+                a = b = (round(v),) * 3
             t = min(max(t, 0), 1)
             if abs(v - BUTTON[0]) < 2.1:                        # the fill itself, as 6 bits have it
                 t, a = 0, BLUE

@@ -1,4 +1,4 @@
-/* wave.c -- the 3-band waveforms (part of ui.c).
+/* wave.c -- the waveforms, in 3 bands, RGB or BLUE (part of ui.c).
  *
  * The big one is a ring: a picture RING columns wide in which only the columns
  * that scroll into view are drawn (a few per picture); the 2D engine copies it
@@ -7,11 +7,13 @@
  * again every time, is left out: that saves far more than ours costs.
  * The overview is in over.c.
  *
- * Data, best first: PWV7 / PWV6 (3 bands, .2EX), PWV5 / PWV4 (colour, .EXT)
- * split into bands. All of it stays where the firmware's loader put it; that of
- * a track on another player is fetched, see link.c. An
- * entry of PWV7, PWV6 and PWVC is low, mid, high: found with the sound of real
- * tracks. The published notes say mid, high, low, and are wrong. */
+ * Data for 3 bands, best first: PWV7 / PWV6 (.2EX), PWV5 / PWV4 (colour, .EXT)
+ * split into bands. For RGB PWV5, for BLUE the firmware's copy of PWV3; the
+ * overviews of these two are in a table of the firmware's, colours and all. A
+ * track that has not what is asked for is shown in BLUE. All of it stays where
+ * the firmware's loader put it; that of a track on another player is fetched,
+ * see link.c. An entry of PWV7, PWV6 and PWVC is low, mid, high: found with the
+ * sound of real tracks. The published notes say mid, high, low, and are wrong. */
 #define ANLZ     0x0B2268A4u        /* -> analysis cache: +0x420 count, +0x424 tracks, latest used last */
 #define TRACK    0x0DA7B920u        /* the track on screen: length (1/150 s), .., +12 beats, +16 {ms, 1..4} */
 #define MARKS    (TRACK + 0x2EE10u) /* -> {flags, kind, colour} per 1/150 s, see markers() */
@@ -22,6 +24,10 @@
 #define LOCK     0x0935A24Cu        /* (layer, &pixels, &pitch) */
 #define UNLOCK   0x0935A2ECu        /* (layer): and its copy to the screen is sent */
 #define PAINTER  0x095345DAu
+#define BLUES    0x13BCAD7Cu        /* its shades of blue, by how high the sound is: u16[8] */
+#define SMALL    0x0DA7AB10u        /* its overview: {colour of the back, of the front, back << 10 | front << 4 | shade << 1 | 1} */
+#define NSMALL   600u
+#define SHADES   0x13BC984Cu        /* the overview's blues: u16 back[8], front[8] */
 #define MALLOC   0x093829F4u
 
 #define RING 816                    /* columns; 16 more than the screen shows, so none in view is overwritten */
@@ -29,14 +35,19 @@
 #define WH 196                      /* rows, = the box in design.py */
 #define MID (WH / 2)
 
+enum { AS_BANDS, AS_RGB, AS_BLUE };     /* the setting, see page.c */
+enum { BLUE = 1, RGB = 2, SPLIT = 5, BANDS = 7 };
+
 static struct {
-    u32 kind;                       /* 7 or 5: the data in use; 0: the firmware's own waveform */
+    u32 kind;                       /* what is drawn; 0: the firmware's own waveform */
+    u32 want;                       /* the setting it was chosen for */
     const u8 *big, *small;          /* entries */
-    u32 nbig, nsmall, smallkind;
+    u32 nbig, nsmall, smallkind;    /* smallkind: BLUE, RGB, 4 (PWV4) or 6 (PWV6) */
     u32 gain[3];                    /* rows per value of low, mid, high, Q8 */
     u32 section, id, len, from;     /* what was looked at last */
     u32 serial;                     /* goes up with every track */
     u32 since;                      /* the picture it came up in */
+    u32 looks;                      /* goes up when it is to look different */
     u16 *ring;
     int valid, lo, hi;              /* columns in the ring: [lo, hi), 0 = the start of the track */
     u32 step;
@@ -83,13 +94,13 @@ static const u8 *entries(u32 a, u32 size, u32 *n)
 
 #include "link.c"
 
-/* the bands of the track on screen: n entries, from these sections (0 = there is none) */
+/* the waveforms of the track on screen: n entries, from these sections (0 = there is none) */
 static void wave_use(u32 n, u32 pwv7, u32 pwv6, u32 pwvc, u32 pwv5, u32 pwv4)
 {
     u32 m;
-    const u8 *q = pwv7 ? entries(pwv7, 3, &m) : 0;
+    const u8 *q = pwv7 && wave.want == AS_BANDS ? entries(pwv7, 3, &m) : 0;
     if (q && m + 150u > n) {
-        wave.kind = 7; wave.section = pwv7; wave.big = q; wave.nbig = m;
+        wave.kind = BANDS; wave.section = pwv7; wave.big = q; wave.nbig = m;
         /* rekordbox's gain for each band of this track, percent, 80 to 500 */
         q = pwvc ? entries(pwvc, 2, &m) : 0;
         for (u32 k = 0; k < 3u; k++) {
@@ -98,44 +109,26 @@ static void wave_use(u32 n, u32 pwv7, u32 pwv6, u32 pwvc, u32 pwv5, u32 pwv4)
             wave.gain[k] = look()->rows * (v < 1000u ? v : 1000u) / 100u;
         }
     } else if (pwv5 && (q = entries(pwv5, 2, &m))) {
-        wave.kind = 5; wave.section = pwv5; wave.big = q; wave.nbig = m;
+        wave.kind = wave.want == AS_BANDS ? SPLIT : RGB; wave.section = pwv5; wave.big = q; wave.nbig = m;
     }
     wave.smallkind = pwv6 ? 6 : 4;
     wave.small = pwv6 ? entries(pwv6, 3, &wave.nsmall) : pwv4 ? entries(pwv4, 6, &wave.nsmall) : 0;
 }
 
-/* Once per picture: is it still the same track, and is its data still there?
- * The loader keeps up to four tracks. The one on screen is the one with as many
+/* The loader keeps up to four tracks. The one on screen is the one with as many
  * entries as the copy the firmware draws from (1/150 s: two tracks hardly ever
  * agree); the latest used, should two be the same. A track of another player is
  * never looked for there: it may be as long as one of ours. */
-static void wave_track(void)
+static void wave_find(u32 n)
 {
-    u32 len = R32(TRACK), base = R32(ANLZ), own = R32(COLOURS), n = 0, p = 0, id = 0;
-    int news = link_take();
-    u32 from = link_player() ? link.source ^ link.id << 8 : 0;      /* known a moment after the track has come up */
-    if (len && in_ram(own)) { n = R32(own); p = R32(own + 16u); }
-    if (in_ram(p) && n > 64u && n < 0x400000u) id = own ^ n << 8 ^ R32((p + n) & ~3u);
-    if (id == wave.id && len == wave.len && from == wave.from && !news) {
-        if (wave.kind ? R32(wave.section) == (wave.kind == 7u ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5')) : !id) return;
-    } else {
-        wave.serial++;
-        wave.since = ui_count[0];
-    }
-    wave.id = id; wave.len = len; wave.from = from;
-    wave.kind = 0;
-    wave.valid = 0;
-    if (!id || !wave.ring) return;
-    u32 t = 0, off = 150u, a, m;
-    if (from) {
+    u32 base = R32(ANLZ), t = 0, off = 150u, a, m;
+    if (wave.from) {
         const far_t *f = link.now;
         if (!f || f->id != link.id || f->source != link.source) return;
         if (!(a = f->at[0] ? f->at[0] : f->at[3]) || !entries(a, f->at[0] ? 3 : 2, &m)) return;
         if ((m > n ? m - n : n - m) <= off) wave_use(n, f->at[0], f->at[1], f->at[2], f->at[3], f->at[4]);
         return;
     }
-    link_free(link.now);
-    link.now = 0;
     if (!in_ram(base)) return;
     for (u32 i = 0, tracks = R32(base + 0x420u); i < tracks && i < 4u; i++) {
         u32 c = R32(base + 0x424u + 4u * i);
@@ -147,14 +140,46 @@ static void wave_track(void)
                     section(t + 0xF40u, TAG('P', 'W', 'V', '5')), section(t + 0xF40u, TAG('P', 'W', 'V', '4')));
 }
 
-/* The firmware's own waveforms are not to flash up: the old one when a track goes,
- * the new ones before the bands are there. Over LINK those take some pictures
- * more, and the firmware has its overview long before the rest. No longer than
- * 2 s: after that they show, for some tracks have nothing else */
+/* The firmware's own waveforms, or our blue one, are not to flash up: the old one when
+ * a track goes, the new ones before the bands are there. Over LINK those take some
+ * pictures more, and the firmware has its overview long before the rest. No longer
+ * than 2 s: after that they show, for some tracks have nothing else */
 static int wave_soon(int overview)
 {
     u32 t = ui_count[0] - wave.since;
     return !wave.kind && (t < 4u || (t < 120u && (wave.id ? link.busy : (u32)overview)));
+}
+
+/* once per picture: is it still the same track, is its data still there, and is this how it is to look? */
+static void wave_track(void)
+{
+    u32 len = R32(TRACK), copy = R32(COLOURS), n = 0, p = 0, id = 0, want = own(OWN_WAVE);
+    int news = link_take();
+    u32 from = link_player() ? link.source ^ link.id << 8 : 0;      /* known a moment after the track has come up */
+    if (!from && link.now) { link_free(link.now); link.now = 0; }
+    if (len && in_ram(copy)) { n = R32(copy); p = R32(copy + 16u); }
+    if (in_ram(p) && n > 64u && n < 0x400000u) id = copy ^ n << 8 ^ R32((p + n) & ~3u);
+    int same = id == wave.id && len == wave.len && from == wave.from;
+    if (same && !news && want == wave.want) {
+        if (!id) return;
+        if (wave.kind == BLUE) {            /* for want of something better? For a while that may still come */
+            if (want == AS_BLUE || ui_count[0] & 15u || ui_count[0] - wave.since > 240u) return;
+        } else if (wave.kind && R32(wave.section) == (wave.kind == BANDS ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5'))) return;
+    }
+    if (!same) { wave.serial++; wave.since = ui_count[0]; }
+    u32 kind = wave.kind, had = wave.section;
+    wave.id = id; wave.len = len; wave.from = from; wave.want = want;
+    wave.kind = 0;
+    if (id && wave.ring) {
+        if (want != AS_BLUE) wave_find(n);
+        if (!wave.kind && (want == AS_BLUE || !wave_soon(0))) {
+            wave.kind = BLUE; wave.section = p; wave.big = (const u8 *)p; wave.nbig = n;
+        }
+        if (wave.kind == BLUE || wave.kind == RGB) { wave.small = (const u8 *)SMALL; wave.nsmall = NSMALL; wave.smallkind = wave.kind; }
+    }
+    if (same && wave.kind == kind && wave.section == had) return;
+    wave.valid = 0;
+    wave.looks++;
 }
 
 /* ------------------------------------------------------ the big waveform -- */
@@ -163,7 +188,7 @@ static void heights(u32 i, u32 e, u32 *h)
 {
     u32 lo = 0, mi = 0, hi = 0, most = look()->most;
     if (e > wave.nbig) e = wave.nbig;
-    if (wave.kind == 7u) {
+    if (wave.kind == BANDS) {
         const u8 *p = wave.big + 3u * i;
         for (; i < e; i++, p += 3) {
             if (p[0] > lo) lo = p[0];
@@ -187,6 +212,26 @@ static void heights(u32 i, u32 e, u32 *h)
     const u16 *k = look()->colour;
     h[0] = (m * r >> 4) * k[0] >> 12; h[1] = (m * g >> 4) * k[1] >> 12; h[2] = (m * b >> 4) * k[2] >> 12;
     for (i = 0; i < 3u; i++) if (h[i] > most) h[i] = most;
+}
+
+/* RGB and BLUE: the highest of these entries, in one colour */
+static u32 solid(u32 i, u32 e, u32 *h)
+{
+    const u8 *p = wave.big;
+    u32 best = 0, v, high;
+    if (e > wave.nbig) e = wave.nbig;
+    if (wave.kind == BLUE) {
+        for (; i < e; i++) if (((v = p[i]) & 31u) > (best & 31u)) best = v;
+        high = best & 31u;
+        v = R16(BLUES + 2u * (best >> 5));
+    } else {
+        for (p += 2u * i; i < e; i++, p += 2) if (((v = (u32)p[0] << 8 | p[1]) & 0x7Cu) > (best & 0x7Cu)) best = v;
+        high = best >> 2 & 31u;
+        u32 r = best >> 13, g = best >> 10 & 7u, b = best >> 7 & 7u;        /* low, mid, high */
+        v = opaque((r << 2 | r >> 1) << 11 | (g << 3 | g) << 5 | b << 2 | b >> 1);
+    }
+    *h = high * look()->most / 31u;
+    return v;
 }
 
 static int beat_at(u32 i) { return (int)((R32(TRACK + 16u + 8u * i) * 3u / 20u << 8) / wave.step); }
@@ -230,7 +275,7 @@ static u16 marked(int c)
 static void pair(int c)
 {
     const look_t *k = look();
-    u32 h[2][3], bg[2], t[2], top = 0;
+    u32 h[2][3], one[2] = {0, 0}, bg[2], t[2], top = 0;
     for (int j = 0; j < 2; j++) {
         u32 i = 0, e = 0;
         h[j][0] = h[j][1] = h[j][2] = 0;
@@ -240,7 +285,7 @@ static void pair(int c)
         i = (u32)(c + j) * wave.step >> 8; e = (u32)(c + j + 1) * wave.step >> 8;
         if (e == i) e++;
         if (i >= wave.len) continue;
-        heights(i, e, h[j]);
+        if (wave.kind < SPLIT) one[j] = solid(i, e, h[j]); else heights(i, e, h[j]);
         for (int b = 0; b < 3; b++) if (h[j][b] > top) top = h[j][b];
         u32 m = wave.marks ? R32(wave.marks + 12u * i) : 0;
         if (m & 0x18u) bg[j] = m & 8u ? k->looped : k->stored;
@@ -250,6 +295,11 @@ static void pair(int c)
     wave.seen[at] = marked(c); wave.seen[at + 1u] = marked(c + 1);
     volatile u32 *up = (volatile u32 *)(wave.ring + at + (MID - 1) * PITCH), *down = up + PITCH / 2;
     u32 d = 0, none = bg[0] | bg[1] << 16;
+    if (wave.kind < SPLIT) for (; d < top; d++) {
+        u32 v = (h[0][0] > d ? one[0] : bg[0]) | (h[1][0] > d ? one[1] : bg[1]) << 16;
+        *up = v; *down = v;
+        up -= PITCH / 2; down += PITCH / 2;
+    }
     for (; d < top; d++) {
         u32 a = (h[0][0] > d) | (u32)(h[0][1] > d) << 1 | (u32)(h[0][2] > d) << 2;
         u32 b = (h[1][0] > d) | (u32)(h[1][1] > d) << 1 | (u32)(h[1][2] > d) << 2;
@@ -277,7 +327,7 @@ static u32 letter(const u32 *p, u32 *col)       /* the hot cue of an entry, 8 = 
     int n = 7;
     if (!(p[1] & 3u)) return 8;
     while (n >= 0 && !(p[0] & LETTER[n])) n--;
-    *col = (c & 255u) == 9u ? (c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u) : p[1] & 1u ? 0x07E0u : 0xFB80u;
+    *col = (c & 255u) == 9u ? opaque((c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u)) : p[1] & 1u ? 0x07E0u : 0xFB80u;
     return n < 0 ? 8u : (u32)n;
 }
 static u32 memory(const u32 *p, u32 *col)       /* has the entry a memory point? */

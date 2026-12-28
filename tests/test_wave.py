@@ -1,4 +1,4 @@
-"""The 3-band waveform: drawn from the track's own file, and only as much as needed. And the overview."""
+"""The waveform, in 3 bands, RGB and BLUE: drawn from the track's own file, and only as much as needed. And the overview."""
 import shutil
 import socket
 import struct
@@ -8,13 +8,14 @@ import numpy as np
 import pytest
 
 from conftest import STICK
-from layout import BOTTOM, OVER, OVER_WIDTH, PERFORM, STEM
+from layout import BANDS, BLUE, BOTTOM, OVER, OVER_WIDTH, PERFORM, RGB, SHORTCUT, SPLIT, STEM
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
 MEMORY, DELETE, BACK = (748, 190), (675, 190), (712, 37)     # on the original screens
 HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
+CLOSE, PACKED, SMALL = (27, 26), 0x0D737C88, 0x0DA7AB10     # the page's cross; the settings; the firmware's overview
 
 
 def analysis(stick, title):
@@ -30,11 +31,12 @@ def entries(data, tag, size):
     return np.frombuffer(data, np.uint8, (end - head) // size * size, i + head).reshape(-1, size)
 
 
-def wave_state(player, stick, kind=7):
+def wave_state(player, stick, kind=BANDS):
     """of a player that is stopped"""
     f = analysis(stick, player.title())
-    data = entries(f["2EX"], b"PWV7", 3) if kind == 7 else entries(f["EXT"], b"PWV5", 2)
-    small = entries(f["2EX"], b"PWV6", 3) if kind == 7 else entries(f["EXT"], b"PWV4", 6)
+    data = entries(f["2EX"], b"PWV7", 3) if kind == BANDS else entries(f["EXT"], b"PWV3", 1) if kind == BLUE else entries(f["EXT"], b"PWV5", 2)
+    small = (entries(f["2EX"], b"PWV6", 3) if kind == BANDS else entries(f["EXT"], b"PWV4", 6) if kind == SPLIT else
+             np.frombuffer(player.bytes(SMALL, 3600), "<u2").reshape(-1, 3))
     gain = entries(f["2EX"], b"PWVC", 2).astype(int) @ [256, 1]        # percent
     length, _, _, beats = struct.unpack("<4I", player.bytes(TRACK, 16))
     marks, pos = np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3), player.u32(WAVEPOS)
@@ -49,7 +51,7 @@ def box(player, layout):
     return player.screen()[y0:y1, x0:x1]
 
 
-def assert_drawn(player, layout, stick, kind=7, timeout=5, needle=None):
+def assert_drawn(player, layout, stick, kind=BANDS, timeout=5, needle=None):
     """the waveform, the overview and the line's ends are what they have to be, soon"""
     def wrong():
         shown, state = player.screen(), wave_state(player, stick, kind) | {"needle": needle}
@@ -68,6 +70,16 @@ def assert_drawn(player, layout, stick, kind=7, timeout=5, needle=None):
         if time.time() - t > timeout:
             pytest.fail(str(bad))
         time.sleep(.2)
+
+
+def choose(player, layout, value):
+    """3BAND 0, RGB 1, BLUE 2, on the page of settings"""
+    def up():
+        return player.u32(player.u32(0x0A000028))
+    for spot, done in ((SHORTCUT, up), (layout.spot("wave", value), lambda: player.bytes(PACKED + 7, 1)[0] >> 2 & 3 == value), (CLOSE, lambda: not up())):
+        player.touch(*spot, 150)
+        player.wait(done, f"the page, for colours {value}", 4)
+        time.sleep(.3)
 
 
 def foreign(layout, screen):
@@ -117,6 +129,21 @@ def play(player):
             return
         player.key(PLAY)
     assert moves(player), "it does not play"
+
+
+def remember(player):
+    """a memory point where the cue point is; the original's button may miss a touch, and a second one does nothing"""
+    def there():
+        f = np.frombuffer(player.bytes(player.u32(MARKS), 12 * player.u32(TRACK)), "<u4")[::3]
+        return ((f & 3 > 0) & (f & 4 > 0)).any()
+    for _ in range(4):
+        t = time.time()
+        while time.time() - t < 2:
+            if there():
+                return
+            time.sleep(.2)
+        player.original(*MEMORY)
+    player.wait(there, "a memory point at the cue point")
 
 
 def perform(player, pad):
@@ -204,8 +231,7 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
     pause(track)
     track.key(CUE)
     time.sleep(.5)
-    track.original(*MEMORY)
-    track.wait(lambda: both(3, 4), "a memory point at the cue point")
+    remember(track)
     perform(track, HOT_B)
     at = track.wait(both, "a memory point and hot cue B at one place")[0]
     track.key(CUE)
@@ -277,6 +303,106 @@ def test_no_other_waveform_flashes_up_first(track, layout):
     assert_no_flash(track, layout, 2.5)
 
 
+@pytest.fixture(params=[(1, RGB), (2, BLUE)], ids=["rgb", "blue"])
+def coloured(track, layout, request):
+    """the track stopped a few seconds in, its waveform in one of the other looks: (player, what it is drawn from)"""
+    play(track)
+    choose(track, layout, request.param[0])
+    time.sleep(1.5)
+    pause(track)
+    yield track, request.param[1]
+    choose(track, layout, 0)
+
+
+def test_other_looks_at_every_zoom_level(coloured, layout, stick):
+    player, kind = coloured
+    for turn in (1, 1, -1, -1, -1, -1, 1, 1):
+        zoom(player, turn)
+        assert_drawn(player, layout, stick, kind)
+    x = round(OVER + OVER_WIDTH * .6)
+    player.touch(x, 440, 400)
+    player.wait(lambda: abs(player.u32(WAVEPOS) / player.u32(TRACK) - .6) < .015, "60% of the track", 4)
+    assert_drawn(player, layout, stick, kind)
+    assert len(np.unique(box(player, layout))) > 5
+
+
+def test_magenta_in_the_overview(coloured, layout, stick):
+    """a colour that the display leaves out: the firmware makes it of a sound that has lows and highs and nothing between"""
+    player, kind = coloured
+    old = player.bytes(SMALL, 3600)
+    new = np.frombuffer(old, "<u2").reshape(-1, 3).copy()
+    new[300:, 1:] = 0xF81F, 40 << 10 | 30 << 4 | 1
+    for data in (new.tobytes(), old):
+        for i in range(0, 3600, 240):
+            player.d.write(SMALL + i, data[i:i + 240])
+        assert_drawn(player, layout, stick, kind)           # painted again, for the table is another
+
+
+def test_another_look_at_once(track, layout, stick):
+    """stopped, where nothing scrolls into view: all of it is drawn again, and the overview's marks never go"""
+    play(track)
+    time.sleep(1)
+    pause(track)
+    track.key(CUE)
+    time.sleep(.5)
+    remember(track)
+    assert_drawn(track, layout, stick)
+
+    def marks(s):
+        return s[BOTTOM[1] + 1:BOTTOM[1] + 13, OVER:OVER + OVER_WIDTH]      # above the track itself
+    old = marks(track.screen())
+    assert old.any()
+    track.touch(*SHORTCUT, 150)
+    time.sleep(.8)
+    for value in (1, 2, 0):
+        track.touch(*layout.spot("wave", value), 150)
+        t = time.time()
+        while time.time() - t < 1:
+            assert (marks(track.screen()) == old).all(), f"the marks go, for colours {value}"
+    track.touch(*CLOSE)
+    time.sleep(.6)
+    for value, kind in ((1, RGB), (2, BLUE), (1, RGB), (0, BANDS), (2, BLUE), (0, BANDS)):
+        choose(track, layout, value)
+        assert_drawn(track, layout, stick, kind, 2)
+
+
+def test_other_looks_scroll_and_show_cues(coloured, layout, stick):
+    player, kind = coloured
+    play(player)
+    time.sleep(.5)
+    f, c, w = player.count("frames"), player.count("columns"), player.count("whole waveforms")
+    time.sleep(2)
+    f, c, w = player.count("frames") - f, player.count("columns") - c, player.count("whole waveforms") - w
+    pause(player)
+    assert w == 0 and f > 13 and 0 < c / f < 16, f"{c} columns in {f} pictures"
+    assert_drawn(player, layout, stick, kind)
+    player.key(CUE)
+    time.sleep(.5)
+    remember(player)
+    assert_drawn(player, layout, stick, kind)
+
+
+def test_a_new_track_in_another_look(coloured, layout, stick):
+    """the overview goes from the old one to nothing to the new one, and is never half of it"""
+    player, kind = coloured
+
+    def bars(s):
+        return s[BOTTOM[1] + 20:BOTTOM[1] + 60, OVER + 100:OVER + OVER_WIDTH]
+    old, title, seen, t = bars(player.screen()), player.title(), [], time.time()
+
+    def there():                                            # the new one, for some pictures
+        return player.title() != title and len(seen) > 40 and all(s.any() and (s != old).any() for _, s in seen[-40:])
+    player.d.key("0x12:0x02:150")
+    while time.time() - t < 10 and not there():
+        seen.append((player.title(), bars(player.screen())))
+    assert there(), "no new overview"
+    for name, s in seen:
+        assert not s.any() or min((s != old).any(0).mean(), (s != seen[-1][1]).any(0).mean()) < .05, \
+            f"neither the overview of {title} nor that of {player.title()}, while the title was {name}"
+    pause(player)
+    assert_drawn(player, layout, stick, kind)
+
+
 def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, tmp_path):
     from pyfatfs.PyFatFS import PyFatFS
     image = str(tmp_path / "bare.img")
@@ -301,7 +427,10 @@ def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, t
 def test_track_without_the_file_uses_its_colours(start, layout, stick):
     player = start()                            # its track was loaded before our code was there
     pause(player)
-    assert_drawn(player, layout, stick, kind=5)
+    assert_drawn(player, layout, stick, SPLIT)
+    for value, kind in ((1, RGB), (2, BLUE), (0, SPLIT)):
+        choose(player, layout, value)
+        assert_drawn(player, layout, stick, kind)
 
 
 def test_a_pulled_stick_leaves_no_remains(start, layout, stick):

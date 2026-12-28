@@ -3,12 +3,13 @@ import os
 import time
 
 from layout import SHORTCUT
+from test_wave import choose
 
 PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,000,000, with the firmware's own 5,300,000 to 6,000,000
 OURS, UNCACHED = 50_000, 1_200  # our code alone (46,000 and 1,040): instructions, memory accesses past the cache
 
 
-def test_a_picture_stays_cheap(start):
+def test_a_picture_stays_cheap(start, layout):
     import cost
     def measured():
         s = cost.span(4)
@@ -23,6 +24,10 @@ def test_a_picture_stays_cheap(start):
     player.next_track()
     time.sleep(2.5)                             # loading a track costs too, once
     playing = measured()
+    for look in (1, 2, 0):                      # RGB and BLUE are not to cost more than three bands
+        choose(player, layout, look)
+        time.sleep(1)
+        assert not look or measured() < playing * 1.03
     player.touch(*SHORTCUT)                     # with the page of settings up it has to be less
     time.sleep(1)
     page = measured()

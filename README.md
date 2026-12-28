@@ -33,14 +33,19 @@ Same player, same buttons, same rekordbox sticks.
 
 Same track, same moment, same cues on both sides.
 
+### Three looks for the waveform
+
+![The same moment of a track in 3BAND, RGB and BLUE](docs/waveform-colours.png)
+
 ## Why you might like it
 
 - **See the sound, not just the volume.** Bass is blue, mids are orange, highs are white. You see the kick, the bassline and the breakdown coming.
+- **Or in the colours you are used to.** 3-band, RGB or plain blue: choose on the settings page, even while the track plays.
 - **A waveform as wide as the screen.** The boxes around it are gone, so you see more of what is coming.
 - **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
-- **Your settings, one tap away.** Quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
+- **Your settings, one tap away.** Waveform colours, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are still on the PERFORM page.
 
 ## What works today
@@ -56,6 +61,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | CDJ-1500X-style deck screen | ✅ | ⏳ |
 | 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ | ⏳ |
 | 3-band overview of the whole track | ✅ | ⏳ |
+| Waveform colours: 3BAND, RGB or BLUE, your choice | ✅ | ⏳ |
 | Hot cues, memory points and loops on the waveform | ✅ | ⏳ |
 | Cover art next to the title | ✅ | ⏳ |
 | Key next to the BPM | ✅ | ⏳ |
@@ -72,7 +78,6 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Key sync: match the other player's key in one tap | ⬜ | ⬜ |
 | Key shift, in semitones | ⬜ | ⬜ |
 | Real tempo while SYNC is on, with the slider's position | ⬜ | ⬜ |
-| Names of your memory cues | ⬜ | ⬜ |
 | Hide the title of the track you play | ⬜ | ⬜ |
 | Redesigned page about the linked players | ⬜ | ⬜ |
 

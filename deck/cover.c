@@ -57,7 +57,7 @@ static void cover_shrink(u32 place)
         }
         for (u32 i = 0; i < COVER_W; i++) {
             u32 n = rows * ((i + 1u) * 11u / 4u - i * 11u / 4u), k = 65536u / n + 1u;
-            *o++ = (u16)((r[i] * k >> 16) << 11 | (g[i] * k >> 16) << 5 | b[i] * k >> 16);
+            *o++ = (u16)opaque((r[i] * k >> 16) << 11 | (g[i] * k >> 16) << 5 | b[i] * k >> 16);
         }
     }
 }

@@ -12,19 +12,20 @@ PACKED, SLIP, QUANTIZE = 0x0D737C88, 0x0D5AE8DC, 0x0C7A485C                     
 WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolour": 0x0C7A48D0, "quantize": 0x0C7A48C8,
          "slipflash": 0x0C7A48A4, "light": 0x0C7A4854}
 CHOICES = {"time": (0, 1), "autocue": (1, 0), "key": (1, 2, 0), "lock": (1, 0), "hotload": (0, 1, 2), "hotcolour": (1, 0),
-           "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3)}     # the last: as the player comes
+           "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3),
+           "wave": (1, 2, 0)}     # the last: as the player comes
 # in the 8 packed bytes: byte, mask, and what is there for each value
 KEPT = {"lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
         "hotcolour": (6, 0x80, (0, 0x80)), "slipflash": (2, 0x04, (0, 4)), "light": (0, 0xE0, (None, 0x20, 0x40, 0x60, 0x80, 0xA0)),
-        "key": (7, 0xFF, (0x40, 0x41, 0x42))}
+        "key": (7, 0xC3, (0x40, 0x41, 0x42)), "wave": (7, 0xCC, (0x40, 0x44, 0x48))}
 
 
 def value(player, name):
     if name == "autocue":
         return player.bytes(0x0D5B0E51, 1)[0]
-    if name == "key":                                       # ours: nothing was there before
+    if name in ("key", "wave"):                             # ours: nothing was there before
         v = player.bytes(PACKED + 7, 1)[0]
-        return v & 63 if v & 64 else 0
+        return v >> (2 if name == "wave" else 0) & 3 if v & 64 else 0
     return player.u32(WORDS[name])
 
 
@@ -147,7 +148,7 @@ def test_what_is_under_the_page_is_dead(player, layout):
     """CALL, SLIP's old place, the firmware's buttons in their own places, and the space between ours"""
     show(player, layout)
     before = values(player)
-    for spot in ((300, 26), (629, 26), (165, 60), (280, 180), (380, 300), (700, 110), (748, 190), (440, 200)):
+    for spot in ((300, 26), (629, 26), (165, 60), (280, 180), (380, 322), (700, 110), (748, 190), (440, 200)):
         player.touch(*spot, 150)
         time.sleep(.3)
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot
@@ -180,7 +181,7 @@ def test_a_new_track_does_not_come_through(player, layout):
 def test_settings_outlive_the_power(start, layout):
     """switched off and on: the firmware starts anew, from what it has in its flash"""
     player = start()
-    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "key": 2}      # the key last: storing another keeps it too
+    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "wave": 1, "key": 2}       # the last two share a byte
     show(player, layout)
     for name, v in want.items():
         player.touch(*layout.spot(name, v))

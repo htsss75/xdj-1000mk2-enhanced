@@ -18,7 +18,12 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10}
+BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
+# the firmware's own shades: the waveform's, and those of the back and the front of its overview
+BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
+BACKS = (0x0A4E, 0x0B11, 0x0377, 0x0C55, 0x5C95, 0x6C97, 0x6C97, 0x9D77)
+FRONTS = (0x1313, 0x1417, 0x0C9F, 0x15DD, 0x7E1C, 0x961F, 0x961F, 0xD75F)
 # the buttons at the top
 BROWSE, TAG_LIST, INFO, MENU, PERFORM, LINK, REKORDBOX, SHORTCUT = [(x, 26) for x in (421, 474, 523, 572, 629, 684, 736, 779)]
 
@@ -91,9 +96,12 @@ class Layout:
             now = values[setting]
             if now != value and not (upto and now > value):
                 continue
-            grey = (out[y:y + h, x:x + w] >> 5 & 63) * 255 / 63             # the picture has no colours here
+            old = out[y:y + h, x:x + w].copy()
+            grey = (old >> 5 & 63) * 255 / 63
             part, ink = np.clip((grey - 24 * under) / (fill - 24 * under), 0, 1)[..., None], np.clip((grey - fill) / (255 - fill), 0, 1)[..., None]
-            out[y:y + h, x:x + w] = packed((24 * under * (1 - part) + np.array(blue) * part) * (1 - ink) + 255 * ink)
+            new = packed((24 * under * (1 - part) + np.array(blue) * part) * (1 - ink) + 255 * ink)
+            small = (old >> 11 != old & 31) | (grey < 24 * under - 2)       # the small pictures' colours and black edges stay
+            out[y:y + h, x:x + w] = np.where(small, old, new)
         return out
 
     def spot(self, setting, value):
@@ -136,7 +144,10 @@ class Layout:
             if x in ticks:
                 col[80:90] = ticks[x]
             part = w["data"][i:e]
-            if len(part):
+            if w["kind"] in (RGB, BLUE):
+                high, one = one_colour(part, w["kind"])
+                col[:high * most // 31] = one
+            elif len(part):
                 h = [min(int(m) * g >> 8, most) for m, g in zip(part.max(0), gain)] if w["kind"] == 7 else colour_heights(part, colour, most)
                 index = (d < h[0]) * 1 + (d < h[1]) * 2 + (d < h[2]) * 4
                 col = np.where(index, np.array(band, np.uint16)[index], col)
@@ -164,13 +175,23 @@ class Layout:
         shapes = np.frombuffer(b, np.uint8, 1690, at + 88).reshape(10, 13, 13)
         x0, y0, x1, _ = self.over
         width, n, length = x1 - x0, len(w["small"]), w["length"]
-        tops = np.cumsum(w["small"][:, -3:].astype(int) * weight, 1)
+        table = w["kind"] in (RGB, BLUE)
+        tops = None if table else np.cumsum(w["small"][:, -3:].astype(int) * weight, 1)
         head = min(w["pos"], length - 1) * width // length
         out = np.zeros((80, width), np.uint16)
         for x in range(width):
             i, e = x * n // width, max((x + 1) * n // width, x * n // width + 1)
-            low, mid, high = max(tops[i:e][::-1], key=lambda t: t[2]) >> 8         # the last of the highest
-            col = np.array([colours[0]] * low + [colours[1]] * (mid - low) + [colours[2]] * (high - mid), np.uint16)[:46]
+            if table:                                                               # the firmware's own: 40 high at most
+                back, front, bits = map(int, w["small"][i])
+                front = opaque(front)
+                if w["kind"] == BLUE:
+                    back, front = BACKS[bits >> 1 & 7], FRONTS[bits >> 1 & 7]
+                high = (bits >> 10) * 46 // 40
+                low = min((bits >> 4 & 63) * 46 // 40, high)
+                col = np.array([front] * low + [back] * (high - low), np.uint16)
+            else:
+                low, mid, high = max(tops[i:e][::-1], key=lambda t: t[2]) >> 8     # the last of the highest
+                col = np.array([colours[0]] * low + [colours[1]] * (mid - low) + [colours[2]] * (high - mid), np.uint16)[:46]
             if x < head:                                                            # played: half as bright
                 r, g, l = col >> 11, col >> 5 & 63, col & 31
                 col = r // 2 << 11 | g // 2 << 5 | l // 2
@@ -225,13 +246,30 @@ def colour_heights(part, rows, most):
     return [min((bright * c >> 4) * r >> 12, most) for c, r in zip(rgb, rows)]
 
 
+def one_colour(part, kind):
+    """the highest of these entries: (0..31, its colour)"""
+    if not len(part):
+        return 0, 0
+    if kind == BLUE:                                        # PWV3: height in 5 bits, shade in 3
+        v = max(map(int, part[:, 0]), key=lambda v: v & 31)
+        return v & 31, BLUES[v >> 5]
+    v = max((int(a) << 8 | int(b) for a, b in part), key=lambda v: v & 0x7C)
+    r, g, b = v >> 13, v >> 10 & 7, v >> 7 & 7              # low, mid, high
+    return v >> 2 & 31, opaque(round(r * 31 / 7) << 11 | 9 * g << 5 | round(b * 31 / 7))
+
+
+def opaque(c):
+    """where the player finds this magenta it shows what is under our picture"""
+    return 0xF83F if c == 0xF81F else c
+
+
 def mark(entry, memory):
     """an entry of the firmware's table: hot cue or None, its colour, colour of a memory point or None, cue point?"""
     flags, kind, colour = map(int, entry)
     letter = [k for k, f in enumerate((0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000)) if flags & f and kind & 3]
     rgb = [colour >> s & 255 for s in (24, 16, 8)]
     return (letter[-1] if letter else None,
-            rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3 if colour & 255 == 9 else 0x07E0 if kind & 1 else 0xFB80,
+            opaque(rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3) if colour & 255 == 9 else 0x07E0 if kind & 1 else 0xFB80,
             0xFFFF if flags & 2 else memory[colour if colour < 9 else 0] if flags & 1 else None,
             bool(flags & 4))
 

@@ -7,13 +7,14 @@ For people who want to read, build or change the code. The [README](../README.md
 | Works | Not yet |
 |---|---|
 | 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform. Also for tracks played over LINK, from an XDJ-1000MK2 with Pioneer's own firmware too | LINK from other models, and from rekordbox on a computer: not tried |
+| The same in RGB or BLUE, changed at once, also for a track over LINK. A track without the data for the chosen look is shown in BLUE | |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
 | Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, player and track number, time left or played (the TIME MODE key), tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
-| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness and the key's notation. All but the last are the firmware's own, as in UTILITY; all are kept when the power is off | Waveform colours, My Settings |
+| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation and the waveform's colours. All but the last two are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
 | QUANTIZE with its beat value, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
@@ -35,13 +36,15 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 
 Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
 
-[deck/link.c](../deck/link.c) is for tracks on another player. The firmware asks that player for a plain blue waveform only, but it answers for any part of any analysis file, so we ask for the bands as well, once per track: some 80 KB for three minutes of music, there about five pictures (0.1 s) after the blue one would have been.
+RGB is `PWV5`, one colour a column. BLUE is the firmware's own copy of `PWV3` in the firmware's own shades. For the overviews of both we read the table the firmware makes for its own, which has a colour and a height for a front and a back layer. The display leaves out pixels of the colour `0xF81F`, so whatever takes its colour from a track goes through `opaque()`.
+
+[deck/link.c](../deck/link.c) is for tracks on another player. The firmware asks that player for a plain blue waveform and a coloured overview only, but it answers for any part of any analysis file, so we ask for the bands and the colours as well, once per track: some 135 KB for three minutes of music. What the chosen look needs comes first, about five pictures (0.1 s) after the blue one would have been; the rest is there when the look is changed.
 
 [deck/cover.c](../deck/cover.c) takes the cover from the pictures the firmware has decoded for its lists and INFO, or asks the firmware for it, and makes it small once per track. [deck/key.c](../deck/key.c) writes the key.
 
 [deck/touch.c](../deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
-[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has no settings of its own but one: it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where the key's notation is kept; UTILITY writes it back as it was.
+[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has only two settings of its own, the key's notation and the waveform's colours. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept; UTILITY writes it back as it was.
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
@@ -54,7 +57,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.0 million, about 45,000 of them in our code (37,000 while SHORTCUT is open) |
+| This one | 2.8 to 3.0 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open) |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 

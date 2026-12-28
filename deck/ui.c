@@ -114,7 +114,7 @@ static u32 link_player(void);       /* the other player the track is on, 0 = it 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
 
 /* ------------------------------------------------------------- painting -- */
-/* a part of a packed picture. map: other colours for its greys, by their green, or 0 */
+/* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green, or 0 */
 static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
 {
     for (int y = y0; y < y1; y++) {
@@ -122,7 +122,7 @@ static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
         u16 *row = L + y * 800;
         for (int x = 0; x < x1; r += 2) {
             int e = x + r[0], a = x > x0 ? x : x0, b = e < x1 ? e : x1;
-            u32 c = map ? map[r[1] >> 5 & 63u] : r[1];
+            u32 c = map && r[1] >> 11 == (r[1] & 31u) ? map[r[1] >> 5 & 63u] : r[1];
             if (a < b && a & 1) row[a++] = (u16)c;
             for (c |= c << 16; a + 1 < b; a += 2) *(volatile u32 *)(row + a) = c;      /* two at a time: past the cache each write counts */
             if (a < b) row[a] = (u16)c;
@@ -131,6 +131,9 @@ static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
     }
 }
 static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + B->pic, x0, y0, x1, y1, 0); }
+
+/* the display shows nothing of ours where this magenta is: colours that come with a track go one step beside it */
+static u32 opaque(u32 c) { return c == 0xF81Fu ? 0xF83Fu : c; }
 
 static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
 {
@@ -147,7 +150,8 @@ static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u3
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
-static u32 own_key(void);           /* a setting: how it is written */
+enum { OWN_KEY = 0, OWN_WAVE = 2 };
+static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *minsec(char *o, u32 ms)
@@ -210,7 +214,7 @@ static u32 key(int src, const now_t *n)
     case 16: v = tone(src, 0); break;
     case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
     case 18:
-        v = own_key();
+        v = own(OWN_KEY);
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
         break;
     case 20: v = R32(BEATVALUE) << 1 | (R8(QUANTON) == 1); break;
@@ -272,7 +276,7 @@ static void value(int src, const now_t *n, char *o)
         *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
         if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
         break;
-    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own_key()); break;
+    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own(OWN_KEY)); break;
     case 20: {
         static const char part[4][4] = {"1", "1/2", "1/4", "1/8"};
         for (const char *r = part[R32(BEATVALUE) & 3u]; *r; ) *o++ = *r++;

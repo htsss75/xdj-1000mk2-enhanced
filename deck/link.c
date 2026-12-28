@@ -1,10 +1,11 @@
-/* link.c -- the 3-band waveform of a track that is on another player (part of ui.c).
+/* link.c -- the waveforms of a track that is on another player (part of ui.c).
  *
  * For a track played over LINK the firmware asks the player that has it for a
- * plain blue waveform and nothing else, six questions in all. Those players
+ * plain blue waveform and a coloured overview, six questions in all. Those players
  * answer for any section of any analysis file, though: an XDJ-1000MK2 with
  * Pioneer's own firmware does too. So after the sixth question we ask for the
- * bands, with the firmware's own functions, in its own task for this.
+ * bands and the colours, with the firmware's own functions, in its own task for
+ * this: what is to be seen first, then the rest, for when the setting is changed.
  *
  * What comes is handed to the drawing task as one word, swapped with
  * interrupts off: the one who takes it out has to free it. */
@@ -17,7 +18,7 @@
 typedef struct { u32 source, id, at[5], data[5]; } far_t;   /* in the order of wave_use(); at = the section in the data */
 static struct {
     u32 source, id;                 /* the track asked for last. Source: player (0 = this one), device, kind in one word */
-    volatile u32 busy;              /* the bands of that track have been asked for, or will be */
+    volatile u32 busy;              /* what is to be seen of that track has been asked for, or will be */
     volatile u32 fresh;             /* -> far_t the drawing task has not seen yet */
     far_t *now;                     /* the drawing task's */
 } link;
@@ -36,6 +37,20 @@ static void link_free(far_t *f)
     if (!f) return;
     for (int i = 0; i < 5; i++) drop(f->data[i]);
     drop((u32)f);
+}
+
+static int alike(const far_t *a, const far_t *b) { return a->id == b->id && a->source == b->source; }
+
+/* two parts of one track into one, the first; the other is gone then */
+static far_t *join(far_t *f, far_t *more)
+{
+    for (int i = 0; i < 5; i++) {
+        if (f->data[i]) continue;
+        f->data[i] = more->data[i]; f->at[i] = more->at[i];
+        more->data[i] = 0;
+    }
+    link_free(more);
+    return f;
 }
 
 /* one section, 0 if there is none; fails: the player does not answer such questions */
@@ -61,18 +76,22 @@ int ui_link(u32 server, u32 message)
     if (type != LAST || !link.busy) return r;
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
     if (!player) { link.busy = 0; return r; }
-    far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f);
-    if (f) {
+    int rgb = own(OWN_WAVE) == AS_RGB;
+    for (int step = 0; step < 2 && !fails; step++) {
+        far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f), *old;
+        if (!f) break;
         for (u32 i = 0; i < sizeof *f / 4u; i++) ((u32 *)f)[i] = 0;
         f->source = source; f->id = id;
-        if (link_ask(player, f, 0, "PWV7", "2EX", &fails)) {
+        if (step != rgb) link_ask(player, f, 3, "PWV5", "EXT", &fails);
+        else if (link_ask(player, f, 0, "PWV7", "2EX", &fails)) {
             link_ask(player, f, 1, "PWV6", "2EX", &fails);
             link_ask(player, f, 2, "PWVC", "2EX", &fails);
-        } else if (!fails) {
-            link_ask(player, f, 3, "PWV5", "EXT", &fails);
-            link_ask(player, f, 4, "PWV4", "EXT", &fails);
-        }
-        link_free((far_t *)swap(&link.fresh, (u32)f));
+        } else if (!fails) link_ask(player, f, 4, "PWV4", "EXT", &fails);
+        u32 done = f->at[rgb ? 3 : 0];
+        old = (far_t *)swap(&link.fresh, 0);            /* not taken yet */
+        if (old && alike(f, old)) f = join(f, old); else link_free(old);
+        swap(&link.fresh, (u32)f);
+        if (done) link.busy = 0;
     }
     link.busy = 0;
     drop(player);
@@ -87,6 +106,7 @@ static int link_take(void)
     if (!link.fresh) return 0;
     far_t *f = (far_t *)swap(&link.fresh, 0);
     if (!f) return 0;
+    if (link.now && alike(link.now, f)) { join(link.now, f); return 1; }
     link_free(link.now);
     link.now = f;
     return 1;

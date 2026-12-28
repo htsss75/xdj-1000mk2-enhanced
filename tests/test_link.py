@@ -11,10 +11,10 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, STICK, TRACK, Deck, analyses
-from layout import LINK
+from layout import BANDS, BLUE, LINK, RGB, SPLIT
 from test_analysis import HEAP_FREE
 from test_screen import lamp, shows
-from test_wave import analysis, assert_drawn, assert_no_flash, foreign, pause
+from test_wave import analysis, assert_drawn, assert_no_flash, choose, pause
 
 USB = 26, 26
 LONG = 4                                    # Midnight Drive is so many times as long there: 12 minutes
@@ -44,11 +44,11 @@ def joined(d, new):
 
 
 def backwards(d):
-    """its 3-band waveform the other way round: not to be mistaken for the one on our own stick"""
+    """its waveforms the other way round: not to be mistaken for the one on our own stick"""
     new = parts(d)
     for p in new:
-        if p[0] in (b"PWV6", b"PWV7"):
-            p[2] = np.frombuffer(p[2], np.uint8).reshape(-1, 3)[::-1].tobytes()
+        if p[0] in (b"PWV3", b"PWV5", b"PWV6", b"PWV7"):
+            p[2] = np.frombuffer(p[2], np.uint8).reshape(-1, {b"PWV3": 1, b"PWV5": 2}.get(p[0], 3))[::-1].tobytes()
     return joined(d, new)
 
 
@@ -87,7 +87,8 @@ def other(tmp_path_factory):
     for row in list(coverstick.rows(d, coverstick.TRACKS)):
         title, folder = text(row, 17), text(row, 14).rsplit("/", 1)[0]
         if title == TITLES[0]:
-            change(folder, "2EX", backwards)
+            for extension in ("EXT", "2EX"):
+                change(folder, extension, backwards)
         elif title == TITLES[1]:
             for at, size in ((row + 0x10, "<I"), (row + 0x54, "<H")):       # size of the file, seconds
                 struct.pack_into(size, d, at, struct.unpack_from(size, d, at)[0] * LONG)
@@ -178,7 +179,7 @@ def linked(built, other):
         pair.stop()
 
 
-def assert_track(player, layout, files, title, kind=7):
+def assert_track(player, layout, files, title, kind=BANDS):
     assert player.title() == title
     pause(player)
     assert_drawn(player, layout, files, kind, 10)
@@ -202,13 +203,30 @@ def test_a_long_track(linked, layout, other):
 
 def test_without_3_bands_there_the_colours_are_used(linked, layout, other):
     linked.load(LINK, TITLES[2])
-    assert_track(linked, layout, other[1], TITLES[2], 5)
+    assert_track(linked, layout, other[1], TITLES[2], SPLIT)
 
 
-def test_with_neither_the_original_waveform_shows(linked, layout):
+def test_with_neither_it_is_blue(linked, layout, other):
     linked.load(LINK, TITLES[3])
-    linked.wait(lambda: min(foreign(layout, linked.screen())) > 5000, "the firmware's own waveforms", 8)
-    assert linked.alive()
+    assert_track(linked, layout, other[1], TITLES[3], BLUE)
+    choose(linked, layout, 1)
+    assert_track(linked, layout, other[1], TITLES[3], BLUE)
+    choose(linked, layout, 0)
+
+
+@pytest.mark.parametrize("value, kind", [(1, RGB), (2, BLUE)], ids=["rgb", "blue"])
+def test_other_looks_of_a_track_on_the_other_player(linked, layout, stick, other, value, kind):
+    """loaded in this look, then in the others without loading it again, and one of our own"""
+    linked.load(USB)
+    choose(linked, layout, value)
+    linked.load(LINK)
+    assert_track(linked, layout, other[1], TITLES[0], kind)
+    for v, k in ((0, BANDS), (3 - value, BLUE if kind == RGB else RGB), (value, kind)):
+        choose(linked, layout, v)
+        assert_track(linked, layout, other[1], TITLES[0], k)
+    linked.load(USB)
+    assert_track(linked, layout, stick, TITLES[0], kind)
+    choose(linked, layout, 0)
 
 
 def test_no_other_waveform_flashes_up_first(linked, layout):

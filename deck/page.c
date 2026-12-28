@@ -7,7 +7,8 @@
  * if they are not what is there.
  *
  * Those of ours are kept with them. The firmware packs its own into 8 bytes, of
- * which it never uses the last and writes it back as it was. (PACKED holds the
+ * which it never uses the last and writes it back as it was. There: 0x40, and
+ * two bits for each of ours. (PACKED holds the
  * bytes twice, for STORE to see what is new.) */
 #define TIMEMODE  0x0E341338u       /* 1: the time left, 0: the time played */
 #define SETTIME   0x09547F90u       /* (that) */
@@ -20,7 +21,7 @@
 #define TURN      0x13BC8304u       /* 0 or 1: the one STORE fills next; the other is the latest */
 #define WRITE     0x09390FE8u       /* (4 half words): the 8 bytes to the flash. Does not wait */
 
-enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT };  /* as in design.py */
+enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE };  /* as in design.py */
 static const struct { u32 at, set; } SET[] = {
     [S_LOCK] = {0x0C7A48C0u, 0x0943E64Cu},      /* EJECT/LOAD LOCK */
     [S_HOTLOAD] = {0x0C7A48CCu, 0x0943E6E6u},   /* 0 off, 1 on, 2 as set in rekordbox */
@@ -34,17 +35,19 @@ static u32 chosen;                  /* one bit per lit button */
 
 static const page_t *sheet(void) { return (const page_t *)(BLOB + B->page); }
 
-static u32 own_key(void)            /* 0x40 | value: anything else was not written by us */
+static u32 own(u32 shift)           /* 0..2 each. A byte without the 0x40 was not written by us */
 {
     u32 v = R8(PACKED + 7u);
-    return v >> 6 == 1u && (v & 3u) <= KEY_WHEEL ? v & 3u : KEY_AUTO;
+    v = v >> 6 == 1u ? v >> shift & 3u : 0;
+    return v < 3u ? v : 0;
 }
 
 static u32 setting(u32 s)
 {
     if (s == S_TIME) return R32(TIMEMODE) == 1;
     if (s == S_ACUE) return R8(ACUEON) == 1;
-    if (s == S_KEY) return own_key();
+    if (s == S_KEY) return own(OWN_KEY);
+    if (s == S_WAVE) return own(OWN_WAVE);
     return R32(SET[s].at);
 }
 
@@ -56,9 +59,10 @@ static void set(u32 s, u32 v)
         ((void (*)(u32, u32))NOTE)(1, v);
     } else if (s == S_ACUE) {
         ((void (*)(u32))SETACUE)(v);
-    } else if (s == S_KEY) {
+    } else if (s == S_KEY || s == S_WAVE) {
+        u32 all = s == S_KEY ? own(OWN_WAVE) << OWN_WAVE | v << OWN_KEY : v << OWN_WAVE | own(OWN_KEY) << OWN_KEY;
         const u16 *p = (const u16 *)(PACKED + (R32(TURN) ? 0 : NEXTPACK));
-        R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(0x40u | v);
+        R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(0x40u | all);
         ((void (*)(u32, u32, u32, u32))WRITE)(R16(p), R16(p + 1), R16(p + 2), R16(p + 3));
     } else {
         ((void (*)(u32))SET[s].set)(v);
