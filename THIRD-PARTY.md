@@ -1,5 +1,13 @@
 # Third-party notices
 
+This repository is under the MIT License ([LICENSE](LICENSE)), except for these parts, which keep their own:
+
+| Part | Licence |
+|---|---|
+| [exfat/](exfat/) | GNU GPL, version 2 only |
+| [tools/insncount.c](tools/insncount.c), [tools/emulator-covers.patch](tools/emulator-covers.patch) | GNU GPL, version 2 or later |
+| [deck/fonts/Figtree-VF.ttf](deck/fonts/Figtree-VF.ttf) | SIL Open Font License 1.1 |
+
 ## XDJ Mod Studio
 
 The way `deck/ui.c` and `deck/entry.S` take over the screen follows <https://github.com/inter55/xdj-mod-studio> (commit 7c026eccdd539c3b39e74a4271e4a35afbe4d25e).

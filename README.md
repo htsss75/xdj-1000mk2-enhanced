@@ -1,105 +1,161 @@
-# XDJ-1000MK2 enhanced
+<div align="center">
 
-A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-1500X, built feature by feature on top of the official 1.45 firmware.
+# XDJ-1000MK2 Enhanced
 
-![The new playing screen, in the emulator](docs/screen.png)
+**The look of a CDJ-1500X, on the XDJ-1000MK2 you already own.**
 
-*In the emulator. The waveforms are those of a real track; the title is the test track's.*
+Three-colour waveforms across the whole screen, cover art, key and a cleaner layout.<br>
+Same player, same buttons, same rekordbox sticks.
+
+![The new deck screen while a track plays](docs/playing.gif)
+
+![Status: experimental](https://img.shields.io/badge/status-experimental-orange)
+![Player: XDJ-1000MK2](https://img.shields.io/badge/player-XDJ--1000MK2-blue)
+![Firmware: 1.45](https://img.shields.io/badge/firmware-1.45-blue)
+
+</div>
 
 > [!WARNING]
-> Early work, emulator only. Nothing here has run on a real player, and there is no update file to install.
+> **This is an experimental version.** So far it has only run in an emulator, a computer program that imitates the player. It has never been tried on a real XDJ-1000MK2, and **there is nothing to install yet**. Please don't plan a gig around it!
 
-## State
+## Before and after
 
-| Works | Not yet |
-|---|---|
-| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | 3-band waveforms for tracks played over LINK: they show the firmware's own blue one |
-| All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
-| Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
-| A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
-| The playhead turns red when the player is stopped and needle search works, as on the original | |
-| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played | The source in the corner always says USB, also for a track played over LINK |
-| Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | A page to choose this and other settings; for now it is a variable, `ui_key` |
-| "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
-| QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
-| Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
-| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
-| exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](exfat/)) | |
-| Other screens (BROWSE, INFO, PERFORM) keep their original look | |
+| Original screen | Enhanced |
+|:---:|:---:|
+| ![Original screen, playing](docs/before-playing.png) | ![New screen, playing](docs/after-playing.png) |
+| *Playing* | *Playing* |
+| ![Original screen, in a loop](docs/before-loop.png) | ![New screen, in a loop](docs/after-loop.png) |
+| *In a 4-beat loop* | *In a 4-beat loop* |
 
-The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
+Same track, same moment, same cues on both sides.
 
-## How it works
+## Why you might like it
 
-The firmware draws its screens with command lists for the SH7724's 2D engine. A few pointers in the firmware are changed to go through our code ([deck/entry.S](deck/entry.S)). On the playing screen, [deck/ui.c](deck/ui.c) then:
+- **See the sound, not just the volume.** Bass is blue, mids are orange, highs are white. You see the kick, the bassline and the breakdown coming.
+- **A waveform as wide as the screen.** The boxes around it are gone, so you see more of what is coming.
+- **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
+- **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
+- **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
+- **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are still on the PERFORM page.
 
-1. holds back the lists that draw the original buttons and labels;
-2. paints our picture once, then only the values that changed;
-3. asks the firmware's own loader for one more analysis file, `ANLZ0000.2EX`, where rekordbox keeps the 3-band waveform.
+## What works today
 
-[deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest. [deck/over.c](deck/over.c) paints the overview, and after that only the columns that changed: two or three times a second those under the playhead, and those of a cue when it is set or deleted.
+✅ works in the emulator · 🚧 being worked on · ⬜ not done yet
 
-Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
+### Deck screen
 
-[deck/cover.c](deck/cover.c) takes the cover from the pictures the firmware has decoded for its lists and INFO, or asks the firmware for it, and makes it small once per track. [deck/key.c](deck/key.c) writes the key.
+| Feature | Status |
+|---|:---:|
+| CDJ-1500X-style deck screen | ✅ |
+| 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ |
+| 3-band overview of the whole track | ✅ |
+| Hot cues, memory points and loops on the waveform | ✅ |
+| Cover art next to the title | ✅ |
+| Key next to the BPM | ✅ |
+| Bars left before the next memory point, for you and the master player | ✅ |
+| Beat position, for you and the master player | ✅ |
+| Remaining time with milliseconds | ✅ |
+| 3-band waveform for a track played over LINK | 🚧 |
+| Keys as `Am` or `8A` (Camelot), your choice | 🚧 |
+| Warning when the track is about to end | ⬜ |
+| The other player's waveform above yours | ⬜ |
+| How far apart the two beats are, in milliseconds | ⬜ |
+| Choice of phase meters | ⬜ |
+| Key sync: match the other player's key in one tap | ⬜ |
+| Key shift, in semitones | ⬜ |
+| Real tempo while SYNC is on, with the slider's position | ⬜ |
+| Names of your memory cues | ⬜ |
+| Hide the title of the track you play | ⬜ |
+| Redesigned page about the linked players | ⬜ |
 
-[deck/touch.c](deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
+### Hot cues and loops
 
-[deck/design.py](deck/design.py) draws the layout and packs it, with its fonts, into one file for the deck.
+| Feature | Status |
+|---|:---:|
+| Loop length always on screen | ✅ |
+| Halve or double a loop on the touch screen | ✅ |
+| All eight hot cues, beat jumps and loops on one page | ⬜ |
+| Large or compact pads | ⬜ |
+| Pads on the deck screen, without opening PERFORM | ⬜ |
+| Hot cues in their rekordbox colours on the pads | ⬜ |
+| Gate cue: a hot cue plays only while you hold it | ⬜ |
+| Beat jumps and loops of up to 32 beats | ⬜ |
+| Loops set with the rotary selector | ⬜ |
+| Instant release in VINYL mode | ⬜ |
 
-exFAT is a separate part, [exfat/](exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
+### Browsing
 
-### Cost
+| Feature | Status |
+|---|:---:|
+| New look for the track lists | ⬜ |
+| BPM, key and length in every list | ⬜ |
+| Choice of columns | ⬜ |
+| Full-screen lists | ⬜ |
+| Covers in the album list | ⬜ |
+| More details about a track while you browse | ⬜ |
+| Full page of information about the track | ⬜ |
+| Tracks that match the key you are playing, highlighted | ⬜ |
+| Full-screen track filter, with rekordbox My Tags | ⬜ |
+| Find tracks that match the master player's BPM and key | ⬜ |
+| Reverse the order of a list | ⬜ |
+| Library opens by itself when a stick is plugged in | ⬜ |
 
-The player dates from 2016, so every feature is measured. Per picture, on the same tracks, in the emulator:
+### Settings, sticks and files
 
-| | Instructions |
-|---|---|
-| Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.0 million, about 45,000 of them in our code |
+| Feature | Status |
+|---|:---:|
+| Touch buttons that light up under your finger | ✅ |
+| exFAT sticks, with hot cues and memory points saved to them | ✅ |
+| Quick settings page | ⬜ |
+| Light theme | ⬜ |
+| Coloured title bar and headers | ⬜ |
+| Shortcuts: tap the time, the tempo or the key to change them | ⬜ |
+| New screens in several languages | ⬜ |
+| Your own start-up picture | ⬜ |
+| WAV files the player normally refuses | ⬜ |
+| Clear reasons when a track won't load, or when an emergency loop starts | ⬜ |
+| **Tested on a real player** | ⬜ |
+| **An update you can install** | ⬜ |
 
-Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
+BROWSE, INFO, PERFORM and the other pages still look and work as they do on the original.
 
-## Try it
+## Questions
 
-There is no one-step setup yet. You need:
+**Can I install it?**<br>
+Not yet. It has to be tried on a real player first, carefully. To hear about it, click **Watch → Custom → Releases** at the top of this page.
 
-- the official 1.45 update from Pioneer DJ. **It is not included here, and must not be added to this repository**;
-- [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) in `work/cdj-nxs2-qemu`, set up for the XDJ-1000MK2, with a Python environment in `.venv` (numpy, pillow, capstone) and a saved point named `loaded` with a track playing. For covers, apply [tools/emulator-covers.patch](tools/emulator-covers.patch) to it before it is built: it gives the XDJ the JPEG decoder the emulator already has for the CDJ-2000NXS2;
-- GCC for `sh-elf`, with its libgcc, in `work/sh-tools`;
-- macOS, for Helvetica Neue. On another system, change `HN` and `FACE` in `deck/design.py`.
+**Do I have to export my music again?**<br>
+If rekordbox has already written the 3-band waveform to your stick, it is used as it is. For other tracks, the colours are worked out from the normal colour waveform.
 
-```sh
-PY=work/cdj-nxs2-qemu/.venv/bin/python
-deck/build.sh                        # code   -> work/run/ui.bin
-exfat/build.sh                       # exFAT  -> work/run/exfat.bin (leave it out to go without)
-$PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
-$PY tools/tryui.py                   # load them into the emulator, picture in work/images/ui.png
-$PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
-```
+**Does it change the sound?**<br>
+No. Only the screen changes, and which USB sticks the player can read.
 
-## Tests
+**Will it slow down my player?**<br>
+It shouldn't. In the emulator, the new deck screen takes about half the work of the original one. The player dates from 2016, so every new feature is measured.
 
-The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](tests/layout.py)). Others fail when a picture becomes too expensive, or when loading tracks loses memory or leaves files open. For exFAT they make sticks (image files), play from them, save cues, and compare the result with what the firmware writes to a FAT stick, byte for byte; `fsck_exfat` has to find nothing wrong. Those need macOS.
+**Does it work on other players?**<br>
+No, only on the XDJ-1000MK2 with firmware 1.45.
 
-```sh
-$PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 6 --dist worksteal     # about three minutes, six emulators at once
-```
+**Can I help?**<br>
+Yes! Tell me what you miss on your XDJ-1000MK2, or what you would change on these screens, in the [issues](../../issues). You don't need to know anything about code.
 
-They need the setup above and are skipped without it, because the firmware cannot be included.
+## Where it comes from
 
-`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`.
+This project was born from [an issue I opened](https://github.com/spotdgtl/xdj-1000mk2-plus/issues/13) on [XDJ-1000MK2 Plus](https://github.com/spotdgtl/xdj-1000mk2-plus), asking for a theme closer to the CDJ-1500X. It wasn't the right fit there, so I started building it here. Plus is a great project, with many more features, and you can install it today: go and have a look.
 
-`tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
+Thank you to:
 
-## Credits
+- [XDJ-1000MK2 Plus](https://github.com/spotdgtl/xdj-1000mk2-plus), for the inspiration and for saving cues to exFAT sticks;
+- [XDJ Mod Studio](https://github.com/inter55/xdj-mod-studio), for the method behind the new screen and its CDJ-1500X look on the XDJ-700;
+- [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) by Audi Étoffe, for reading exFAT sticks;
+- [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu), the emulator that makes all of this possible.
 
-- [XDJ Mod Studio](https://github.com/inter55/xdj-mod-studio): the display list method and the 1500X look on the XDJ-700.
-- [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus): the project that inspired this one, and its exFAT layer.
-- [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) by Audi Étoffe: where that layer comes from.
-- [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu): the emulator.
+## For developers
 
-Licences of the parts used are in [THIRD-PARTY.md](THIRD-PARTY.md). The folder [exfat/](exfat/) is GPL-2.0-only.
+How it works, how to build it and how it is tested: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
-Not affiliated with or endorsed by AlphaTheta or Pioneer DJ. Their product names are used only to say what this is for.
+[MIT License](LICENSE), except for a few parts that keep their own, such as the exFAT support (GPL-2.0): see [THIRD-PARTY.md](THIRD-PARTY.md).
+
+---
+
+<sub>An independent project, not affiliated with or endorsed by AlphaTheta or Pioneer DJ. Their product names are used only to say what this is for. No Pioneer firmware is included here. The track in the pictures is a test track with the waveform of a real one.</sub>
