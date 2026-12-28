@@ -12,6 +12,10 @@ import sys
 import time
 
 import deck
+import fw
+
+sys.path.append(os.path.join(deck.ROOT, "keyshift"))
+import patch  # noqa: E402
 
 CODE, BLOB = 0x0A000000, 0x0A010000
 FLUSH_PTR, FLUSH = 0x093CC010, 0x096103CC       # pointer word, the firmware's own function
@@ -24,11 +28,14 @@ PANEL_PTR, PANEL = 0x0949CD88, 0x09248BE4
 HEADER_PTR, HEADER = 0x0954CF84, 0x095140C4
 LINK_PTR, LINK = 0x092BD1B8, 0x092CAA82
 BEAT_PTR, BEAT = 0x09584604, 0x0948E630
+TEMPO_PTR, TEMPO = 0x09316B08, 0x0931B392
 
 # the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
 EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
 EXFAT_HOOKS = ((0x09280D60, 0x09281694), (0x09281708, 0x093A52D2), (0x09281714, 0x093A503C), (0x0928171C, 0x093A5008),
                (0x09281C70, 0x092825EC))
+# the key shift (keyshift/): where what puts it into the sound processor's program may be for a moment
+DSPLOAD, DSPLOAD_END = 0x0A080000, 0x0A090000
 UNPARTITIONED = 0x0809B9E0, b"BSD  4.4", b"EXFAT   "       # a name the firmware accepts in sector 0 of a stick without partitions
 
 
@@ -36,16 +43,18 @@ def install(out=deck.RUN, d=deck):
     """put ui.bin, ui.blob and, if it was built, exfat.bin from the folder `out` into the running deck d; the address of its counters"""
     if os.path.exists(os.path.join(out, "exfat.bin")):
         install_exfat(out, d)
+    if os.path.exists(os.path.join(out, "keyshift.bin")):
+        install_keyshift(out, d)
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat = struct.unpack_from("<13I", code)
+    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo = struct.unpack_from("<14I", code)
     assert magic == 0x31304B44
     g = d.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
                            (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER),
-                           (LINK_PTR, LINK), (BEAT_PTR, BEAT)):
+                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
@@ -59,6 +68,7 @@ def install(out=deck.RUN, d=deck):
         g.write(HEADER_PTR, struct.pack("<I", header))
         g.write(LINK_PTR, struct.pack("<I", link))
         g.write(BEAT_PTR, struct.pack("<I", beat))
+        g.write(TEMPO_PTR, struct.pack("<I", tempo))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:
@@ -84,6 +94,42 @@ def install_exfat(out=deck.RUN, d=deck):
             g.write(ptr, struct.pack("<I", v))
     finally:
         g.close()
+
+
+def install_keyshift(out=deck.RUN, d=deck):
+    """put keyshift.bin from the folder `out` into the sound processor's program. dspload.bin does it, from inside"""
+    loader = open(os.path.join(out, "dspload.bin"), "rb").read()
+    program = patch.program_of(fw.D)
+    todo = b""
+    for at, new in patch.writes(program, open(os.path.join(out, "keyshift.bin"), "rb").read()):
+        new += bytes(-len(new) % 4)
+        i = at - patch.LOAD
+        todo += struct.pack("<2I", at, len(new) // 4) + program[i:i + len(new)] + new
+    state = DSPLOAD + len(loader)
+    everything = loader + bytes(4) + todo + bytes(4)
+    assert len(everything) <= DSPLOAD_END - DSPLOAD
+    g = d.Gdb()
+    try:
+        assert not any(g.read(DSPLOAD, len(everything))), "memory in use"
+        assert struct.unpack("<I", g.read(TEMPO_PTR, 4))[0] == TEMPO
+        g.write(DSPLOAD, everything)
+        g.write(TEMPO_PTR, struct.pack("<I", DSPLOAD))
+    finally:
+        g.close()
+    for _ in range(100):
+        time.sleep(.05)
+        g = d.Gdb()
+        try:
+            how, = struct.unpack("<I", g.read(state, 4))
+            if how:
+                g.write(TEMPO_PTR, struct.pack("<I", TEMPO))
+        finally:
+            g.close()
+        if how:
+            break
+    assert how == 1, "the sound processor's program is not the one that was expected" if how else "the tempo is never sent"
+    time.sleep(.05)
+    d.write(DSPLOAD, bytes(len(everything)))
 
 
 def original(x, y, ms=250):

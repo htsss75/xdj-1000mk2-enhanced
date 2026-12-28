@@ -31,22 +31,22 @@ KEYS = [(f"{h}A", minor + "m") for h, minor, _ in CAMELOT] + [(f"{h}B", major) f
 
 @pytest.fixture(scope="module")
 def written(tmp_path_factory):
-    """written(text, how): deck/key.c, compiled for this computer"""
+    """written(text, how, by=0): deck/key.c, compiled for this computer"""
     if not shutil.which("cc"):
         pytest.skip("no C compiler here")
     out = str(tmp_path_factory.mktemp("key") / "key.so")
     src = os.path.join(os.environ.get("DECK_SRC", os.path.join(ROOT, "deck")), "key.c")
-    code = "typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;\n" \
-           f'#include "{src}"\nlong run(const u16 *t, char *o, u32 how) {{ return key_text(t, o, how) - o; }}\n'
+    code = "typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;\n#define R32(a) 0u\n" \
+           f'#include "{src}"\nlong run(const u16 *t, char *o, u32 how, int by) {{ (void)shifted; return key_text(t, o, how, by) - o; }}\n'
     subprocess.run(["cc", "-x", "c", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-o", out, "-"], input=code, text=True, check=True)
     lib = ctypes.CDLL(out)
 
-    def go(text, how):
+    def go(text, how, by=0):
         t, o = (ctypes.c_uint16 * 40)(*text.encode("utf-16-le")[::2]), ctypes.create_string_buffer(b"\xEE" * 40)
         raw = text.encode("utf-16-le")
         for i in range(len(raw) // 2):
             t[i] = raw[2 * i] | raw[2 * i + 1] << 8
-        n = lib.run(t, o, how)
+        n = lib.run(t, o, how, by)
         assert o.raw[n:] == b"\xEE" * (len(o.raw) - n - 1) + b"\0", "wrote past its end"
         return o.raw[:n].decode()
     return go
@@ -70,6 +70,19 @@ def test_other_ways_to_write_a_key(written, text, note, wheel):
 def test_what_is_no_key_stays(written, text):
     for how in (AUTO, NOTE, WHEEL):
         assert written(text, how) == text[:11]
+
+
+@pytest.mark.parametrize("by", [-12, -5, -1, 1, 2, 11, 12])
+def test_a_key_that_is_moved(written, by):
+    """with how far it is from its own"""
+    notes = "C Db D Eb E F F# G Ab A Bb B".split()
+    wheel = {n: w for w, n in KEYS}
+    for own in notes:
+        for minor in ("", "m"):
+            new = notes[(notes.index(own) + by) % 12] + minor
+            assert written(own + minor, AUTO, by) == written(own + minor, NOTE, by) == f"{new} {by:+}"
+            assert written(wheel[own + minor], AUTO, by) == written(own + minor, WHEEL, by) == f"{wheel[new]} {by:+}"
+    assert written("", AUTO, by) == f"{by:+}" and written("Dub", AUTO, by) == f"Dub {by:+}"
 
 
 # ------------------------------------------------------------------ on the deck

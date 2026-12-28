@@ -117,7 +117,7 @@ static void card_values(u32 slot, const cards_t *c)
         case 2: if (t) o = letters(t->artist, 64, o); break;
         case 3: if (bpm != NONE) o = num(o, bpm / 10u); else { *o++ = '-'; *o++ = '-'; *o++ = '-'; } break;
         case 4: if (bpm != NONE) { *o++ = '.'; *o++ = (char)('0' + bpm % 10u); } break;
-        case 5: if (t && t->key[0]) o = key_text(t->key, o, own(OWN_KEY)); break;
+        case 5: if (t && t->key[0]) o = key_text(t->key, o, own(OWN_KEY), 0); break;
         }
         *o = 0;
         field(&f, s);
@@ -147,9 +147,7 @@ static void card_lamps(u32 slot, const cards_t *c)
         if (change & ~on & 1u << i) rows(BLOB + sheet(2)->pic, l[i].x, l[i].y + (int)down, l[i].x + l[i].w, l[i].y + l[i].h + (int)down, 0);
     for (u32 i = 0; i < c->nl; i++) {
         if (!(change & on & 1u << i)) continue;
-        const u16 *p = (const u16 *)(BLOB + l[i].lit);
-        for (u32 y = 0; y < l[i].h; y++)
-            for (u32 x = 0; x < l[i].w; x++) L[(l[i].y + down + y) * 800u + l[i].x + x] = *p++;
+        stamp_lamp(&l[i], down);
     }
 }
 

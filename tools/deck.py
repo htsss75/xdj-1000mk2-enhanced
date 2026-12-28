@@ -65,7 +65,7 @@ class Gdb:
 
     def __init__(self):
         self.s = socket.socket(socket.AF_UNIX)
-        self.s.settimeout(10)
+        self.s.settimeout(60)
         self.s.connect(GDB)
 
     def cmd(self, body):

@@ -14,7 +14,7 @@
 #define PANEL     0x09248BE4u       /* the first thing the panel report's decoder calls */
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
 
-enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6 };
+enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7 };
 
 #define LONG  700u                  /* ms, for a button that opens a page of ours when it is held */
 #define AGAIN 120u                  /* so long the original's button is pressed when it was not held */
@@ -49,6 +49,7 @@ void ui_touch(int *x, int *y)
             if (h->kind == CHOICE) page_ask = 0x10000u | (u32)h->byte << 8 | h->mask;   /* done at once, by the drawing task */
             else if (h->kind == PAGE) page_want = h->mask;
             else if (h->kind == EYE) hidden = !hidden;
+            else if (h->kind == SHIFT) shift.ask = h->mask;
             else held = h;
             break;
         }

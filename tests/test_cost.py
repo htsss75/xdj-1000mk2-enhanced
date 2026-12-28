@@ -5,10 +5,11 @@ import time
 
 import cost
 from conftest import POSMS
-from layout import INFO, SHORTCUT
+from layout import INFO, KEY, KEY_UP, SHORTCUT
 from pair import Pair
 from test_link import TITLES, USB, Linked
 from test_page import PAGE
+from test_screen import lamp
 from test_wave import choose, play
 
 PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,100,000, with the firmware's own 5,300,000 to 6,000,000
@@ -57,6 +58,11 @@ def test_another_player_costs_little(built, layout):
             a = one.u32(POSMS), two.u32(POSMS)
             measured(6, LINKED, one.d.RUN)
             assert one.u32(POSMS) > a[0] and two.u32(POSMS) > a[1]      # both still play
+        for spot in (KEY, KEY_UP):              # another key, and the row of buttons for it
+            one.touch(*spot, 150)
+            time.sleep(.8)
+        measured(6, LINKED, one.d.RUN)
+        assert lamp(one.screen(), layout, "keys")
         one.touch(*INFO, ms=1100)               # LINK INFO in place of the waveform
         one.wait(lambda: one.u32(one.u32(PAGE)) == 2, "the page", 3)
         time.sleep(2)                           # until the cover is there

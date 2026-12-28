@@ -24,6 +24,7 @@ _ui_head:
         .long   _ui_page                /* 1 while the page of settings is up */
         .long   _ui_link                /* plain C, in place of what asks other players about a track */
         .long   _ui_beat                /* plain C, in place of what takes another player's beat */
+        .long   _ui_tempo               /* plain C, in place of what sends the tempo to the sound processor */
 
         .macro  hook name, func, stock, done
         .global \name

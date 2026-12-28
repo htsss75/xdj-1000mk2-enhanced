@@ -5,6 +5,7 @@ This repository is under the MIT License ([LICENSE](LICENSE)), except for these 
 | Part | Licence |
 |---|---|
 | [exfat/](exfat/) | GNU GPL, version 2 only |
+| [keyshift/](keyshift/) | GNU GPL, version 2 or later |
 | [tools/insncount.c](tools/insncount.c), [tools/emulator-covers.patch](tools/emulator-covers.patch) | GNU GPL, version 2 or later |
 | [deck/fonts/Figtree-VF.ttf](deck/fonts/Figtree-VF.ttf) | SIL Open Font License 1.1 |
 
@@ -37,6 +38,10 @@ The way `deck/ui.c` and `deck/entry.S` take over the screen follows <https://git
 ## exFAT layer
 
 The folder [exfat/](exfat/) is under the GNU GPL, version 2 only, unlike the rest of this repository. Its sources are by Audi Étoffe (<https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher>) and spotdgtl (<https://github.com/spotdgtl/xdj-1000mk2-plus>, commit 4d1fc46), used unchanged. See [exfat/README.md](exfat/README.md) and [exfat/LICENSE](exfat/LICENSE). Whoever passes on a firmware with this layer in it has to pass on its source too, under that licence.
+
+## Key shift
+
+The folder [keyshift/](keyshift/) is under the GNU GPL, version 2 or later, unlike the rest of this repository. It is made after the mod `key_shift` of [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) (commit ce2169e), which is under that licence. See [keyshift/README.md](keyshift/README.md) and [keyshift/LICENSE](keyshift/LICENSE). Whoever passes on a firmware with it has to pass on its source too, under that licence.
 
 ## QEMU
 

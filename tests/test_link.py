@@ -11,10 +11,11 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, INFO, LINK, ORANGE, RGB, SPLIT, near
+from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, RGB, SPLIT, near
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
 from test_header import COVER, PLAYBPM, has_cover
+from test_keyshift import key_sync
 from test_page import PAGE
 from test_screen import lamp, shows
 from test_wave import WAVEPOS, analysis, assert_drawn, assert_no_flash, choose, entries, pause, play
@@ -537,6 +538,44 @@ def test_tracks_over_link_give_their_memory_back(linked):
         free.append(settled())
     print(free)
     assert all(abs(a - b) < 40000 for a, b in zip(free[4:8], free[8:])), free       # the first time what the player keeps fills up
+
+
+def test_key_sync(linked, layout):
+    """the smallest shift that makes our key go with the other player's: the same signature, or a fifth away with the same mode"""
+    one, two = linked, linked.other
+
+    def row(sync, n, key):
+        def right():
+            s, colour = one.screen(), ORANGE if n else None
+            return key_sync(s, layout, sync) and shows(s, layout, "shift", f"{n:+}" if n else "0", colour=colour) \
+                and shows(s, layout, "key", f"{key} {n:+}" if n else key, colour=colour)
+        one.wait(right, f"KEY SYNC {sync}, {key} {n:+}", 5)
+    two.load_there(TITLES[0])                                   # 8A: Am
+    one.load(LINK, TITLES[2])                                   # 12B: E
+    pause(one)
+    one.touch(*KEY, 120)
+    row("off", 0, "12B")
+    one.touch(*KEY_SYNC, 120)
+    row("on", -4, "8B")                                         # C, not Am: a major key stays one
+    one.touch(*KEY_SYNC, 120)
+    row("off", 0, "12B")
+    one.touch(*KEY_SYNC, 120)
+    row("on", -4, "8B")
+    one.touch(*KEY_DOWN, 120)                                   # by hand from here
+    row("off", -5, "1B")
+    one.touch(*KEY_SYNC, 120)
+    row("on", -4, "8B")
+    two.load_there(TITLES[1])                                   # F#m: they do not go together any more
+    row("off", -4, "8B")
+    one.touch(*KEY_SYNC, 120)
+    row("on", 5, "11B")                                         # E to A
+    one.load(LINK, TITLES[0])
+    pause(one)
+    row("off", 0, "8A")
+    one.touch(*KEY_SYNC, 120)
+    row("on", 2, "10A")                                         # Am to Bm, the neighbour of F#m, not down three
+    one.touch(*KEY, 120)
+    one.wait(lambda: not lamp(one.screen(), layout, "keys"), "the row closed", 3)
 
 
 def test_the_other_player_loses_its_stick(linked, other):

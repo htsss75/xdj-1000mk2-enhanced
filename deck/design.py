@@ -21,12 +21,13 @@ File, little endian (read by ui.c):
            box x0 y0 x1 y1 (x even); u16 colour, colour behind it
   font   : u32 glyphs (from the file's start), then the 96 glyph heads
            {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
-  lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start),
-           w*h colours. The unlit look is part of the picture.
+  lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start): {u16 pixels, u16 colour}, row after row,
+           w*h pixels. The unlit look is part of the picture.
   button : s16 touch area x0 y0 x1 y1, box x0 y0 x1 y1, x, y; u16 wide; u8 kind, byte,
            mask, pad[3]. Kind 1: the firmware's own button is at x, y ("byte": the page of ours that opens when it is held); 2: a key, this
            bit of the panel's report; 3: the box stands for x .. x + wide at y; 4: sets
-           setting "byte" to the value "mask"; 5: "mask" 1 opens the page of settings, 2 that about the other players, 0 closes it; 6: hides the title, or shows it
+           setting "byte" to the value "mask"; 5: "mask" 1 opens the page of settings, 2 that about the other players, 0 closes it; 6: hides the title, or shows it;
+           7: another key ("mask": see shift.c)
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
            of 1/150 s per column, Q8, for the 5 zoom levels), QUANTIZE when on; overview rows per
@@ -43,6 +44,7 @@ File, little endian (read by ui.c):
   cards  : s16 the first one's y, height, its cover's x, y; u16 from one to the next, fields (the last: what is
            said when there is none), lamps, pad; u32 fields, lamps (from the file's start), both for the first
 """
+import itertools
 import math
 import os
 import struct
@@ -68,7 +70,7 @@ RED, AMBER = (240, 56, 48), (190, 88, 14)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22,
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23,
            "its number": 40, "its title": 41, "its artist": 42, "its bpm": 43, "its bpm10": 44, "its key": 45, "nobody": 46}     # on a card
 WORDS = "title", "its title", "its artist"      # letters that reach further down than numbers
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
@@ -91,7 +93,8 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
          "plays": 40, "stands": 41, "is master": 42, "is synced": 43,                       # on a card
-         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)}}
+         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11}
 
 
@@ -155,15 +158,16 @@ class Screen:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
 
-    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, hold=0, grow=4, area=None):
+    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, shift=0, hold=0, grow=4, area=None):
         """box (last pixels inside) answers like the firmware's button at spot, or like a key; or it sets
-        choice = (setting, value), or opens a page of ours (page = 1, 2) or closes it (0), or hides the title (eye). hold: with spot, the page that opens
+        choice = (setting, value), or opens a page of ours (page = 1, 2) or closes it (0), or hides the title (eye), or changes the key (shift:
+        what, see shift.c). hold: with spot, the page that opens
         when it is held. area: where a finger counts,
         if not grow pixels around the box"""
         x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
         area = area or (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
-        kind = 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 5
-        key = key or choice or (hold, page or 0)
+        kind = 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
+        key = key or choice or (hold, page or shift)
         x, y, wide = strip or (*(spot or (0, 0)), 0)
         self.hits.append((*area, x0, y0, x1, y1, x, y, wide, kind, *key))
 
@@ -339,6 +343,20 @@ def build():
             s.text(x + w / 2, 327, name, "medium", 9, SKY if on else DIM, 1, 0.5)
     s.live("apart", 400, 327, (340, 314, 460, 332), "regular", 11, WHITE, 1, 0.3)   # our beat after the other player's
     s.lamp("grid", (723, 316, 793, 330), lambda: turns(False), lambda: turns(True))
+    # another key: only there after a finger on the key. The buttons are flat, a finger may land well above them
+    def steps():
+        for x, plus in ((73, False), (155, True)):
+            s.box(x, 313, x + 35, 334, BUTTON, None, 3)
+            s.box(x + 12, 323, x + 23, 324, WHITE)
+            if plus:
+                s.box(x + 17, 318, x + 18, 329, WHITE)
+    s.lamp("keys", (73, 313, 190, 334), lambda: None, steps)
+    s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
+    for name, look in (("none", dict(fill=(34, 34, 34), col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
+        s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
+    s.touch((240, 34, 309, 50), shift=1, area=(226, 28, 330, 56))
+    for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 110), (5, 110, 153, 110, 154), (3, 155, 190, 154, 200)):
+        s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
     # ---- info row
     s.box(0, 337, 799, 479, PANEL)
     s.box(6, 344, 53, 391, PANEL, EDGE)
@@ -607,7 +625,7 @@ def pack_lamps(lamps, at):
     at_pics = at + 16 * len(lamps)
     la, pics, seen = b"", b"", {}
     for which, x, y, im in lamps:
-        b = b"".join(struct.pack("<H", c565(im.getpixel((i, j)))) for j in range(im.height) for i in range(im.width))
+        b = b"".join(struct.pack("<HH", len(list(g)), c) for c, g in itertools.groupby(c565(im.getpixel((i, j))) for j in range(im.height) for i in range(im.width)))
         if b not in seen:                       # the beats look alike
             seen[b] = at_pics + len(pics)
             pics += b + bytes(-len(b) % 4)

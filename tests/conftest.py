@@ -3,9 +3,9 @@
 They need the setup described in the README (the firmware is Pioneer's and is
 not in this repository); without it they are skipped.
 
-  python -m pytest tests -n 5 --dist worksteal     one emulator per worker
+  python -m pytest tests -n 4 --dist worksteal     one emulator per worker
 
-DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC=FOLDER of exfat/ (to see a test fail on purpose).
+DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC of exfat/, KEYSHIFT_SRC of keyshift/ (to see a test fail on purpose).
 """
 import os
 import shutil
@@ -37,7 +37,8 @@ os.environ["DECK_PORT"] = str(free_port())
 
 NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build": "work/qemu-build/qemu-system-sh4",
           "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
-          "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc"}
+          "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc",
+          "the tic6x compiler": "work/tic6x-tools/bin/tic6x-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
 MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0E3413DC, 0x0E3413E0, 0x0D5B0E98, 0x0DA77E0E, 0x0DA7B920
 
@@ -68,8 +69,9 @@ def built(tmp_path_factory):
     subprocess.run(["sh", os.path.join(src, "build.sh"), out], check=True, capture_output=True, text=True)
     subprocess.run([sys.executable, os.path.join(src, "design.py"), os.path.join(out, "ui.blob")],
                    check=True, capture_output=True, text=True)
-    subprocess.run(["sh", os.path.join(os.environ.get("EXFAT_SRC", os.path.join(ROOT, "exfat")), "build.sh"), out],
-                   env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True, text=True)
+    for part in ("exfat", "keyshift"):
+        subprocess.run(["sh", os.path.join(os.environ.get(f"{part.upper()}_SRC", os.path.join(ROOT, part)), "build.sh"), out],
+                       env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True, text=True)
     return out
 
 
@@ -83,14 +85,14 @@ class Deck:
     """a running emulated player"""
     patience = .2                           # standing still for so many seconds, it does not play
 
-    def __init__(self, built=None, before=None, args=""):
+    def __init__(self, built=None, before=None, args="", env=None):
         import deck
         self.d, self.counters = deck, None
         deck.stop()
         time.sleep(.5)
-        deck.start("loaded", args=args)
+        deck.start("loaded", env, args)
         try:
-            self.wait(lambda: self.u32(MODEW) == 1, "the playing screen", 15)
+            self.wait(lambda: self.u32(MODEW) == 1, "the playing screen", 60)      # long only while the sound processor catches up, see test_the_sound
             time.sleep(.5)
             if before:
                 before(self)
@@ -265,8 +267,8 @@ def start(built, monkeypatch):
     except (OSError, ValueError):
         shared = False
 
-    def go(before=None, ours=True, args=""):
-        made.append(Deck(built if ours else None, before, args))
+    def go(before=None, ours=True, args="", env=None):
+        made.append(Deck(built if ours else None, before, args, env))
         return made[-1]
     with monkeypatch.context() as m:
         run = tempfile.mkdtemp(prefix="own-", dir=os.environ["DECK_RUN"])

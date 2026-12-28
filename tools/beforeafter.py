@@ -3,7 +3,7 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards, shift
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
@@ -13,6 +13,7 @@ looks of our waveform, next to the only one there. title: hidden. end: the last 
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
 track in step, at two places; the three ways ours shows the other player. cards: LINK INFO, with that player playing.
+shift: another key for our track, by hand and with KEY SYNC, while that player plays.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -51,10 +52,11 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
          "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",),
-         "other": ("autre-lecteur", "autre-lecteur-type-1", "autre-lecteur-type-2"), "cards": ("page-link-info",)}
-LINKED = "link", "sync", "other", "cards"
+         "other": ("autre-lecteur", "autre-lecteur-type-1", "autre-lecteur-type-2"), "cards": ("page-link-info",),
+         "shift": ("tonalite-decalee", "tonalite-key-sync")}
+LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
-SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"], "autre-lecteur")}
+SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur")}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -404,6 +406,20 @@ def linked(build, out, folder, covers, parts):
         one.touch(*((27, 26) if build else (433, 37)))
         time.sleep(1.5)
 
+    def shift():
+        together(0)
+        time.sleep(3)
+        for spot in ((278, 42), (172, 323), (172, 323), (172, 323)):    # the key; + three times
+            one.touch(*spot, 150)
+            time.sleep(.7)
+        one.shot(os.path.join(out, "tonalite-decalee.png"))
+        one.touch(38, 323, 150)
+        time.sleep(1)
+        one.shot(os.path.join(out, "tonalite-key-sync.png"))
+        for spot in ((132, 323), (278, 42)):
+            one.touch(*spot, 150)
+            time.sleep(.7)
+
     def sync():
         together(0)
         slider(one, .38)
@@ -436,6 +452,8 @@ def linked(build, out, folder, covers, parts):
             other()
         if "cards" in parts:
             cards()
+        if "shift" in parts and build:
+            shift()
         if "sync" in parts:
             sync()
     finally:
@@ -454,7 +472,7 @@ def main(name, parts, folder, again=False):
     if not base:
         os.makedirs(deck.RUN, exist_ok=True)
         for script in (["sh", "deck/build.sh", deck.RUN], [sys.executable, "deck/design.py", os.path.join(deck.RUN, "ui.blob")],
-                       ["sh", "exfat/build.sh", deck.RUN]):
+                       ["sh", "exfat/build.sh", deck.RUN], ["sh", "keyshift/build.sh", deck.RUN]):
             subprocess.run(script, cwd=ROOT, env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as t:
         covers, exfat = os.path.join(t, "covers.img"), os.path.join(t, "exfat.img")
@@ -503,4 +521,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

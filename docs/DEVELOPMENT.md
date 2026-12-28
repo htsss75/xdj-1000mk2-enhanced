@@ -17,6 +17,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The eye next to the title hides it, and the cover, until it is touched again or the player is switched off | |
 | The last 30 seconds: the bar under the overview flashes while the track plays, as on the original, and the time is red | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
+| Another key at the same tempo: a finger on the key opens a row of buttons, one semitone down or up, back to none (the number), and KEY SYNC, which takes the smallest shift that makes the key go with the other player's: the same signature (`Am` with `C`), or a fifth away with the same mode (`Am` with `Em`, `Dm`). The key is then orange, with the shift (`Bm +2`). The next track starts with its own | The other player's own shift, or its key when its tempo has moved it: a player does not say so to others |
 | SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation, the waveform's colours and the phase meter. All but the last three are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
 | Another linked player above our waveform (the tempo master, or the one shown last): its waveform in the chosen look, or its beats and ours as lines, or the original's boxes. With both playing at tempos within 2 % of each other, how much later or earlier our beat comes, in ms | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
@@ -59,6 +60,8 @@ For a track on another player the firmware does not ask for the cover by its nam
 
 [deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has only three settings of its own: the key's notation, the waveform's colours and the phase meter. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept; UTILITY writes it back as it was.
 
+[deck/shift.c](../deck/shift.c) is the main processor's part of the key shift: the buttons, KEY SYNC, and the number of semitones, which goes to the sound processor with the tempo. The rest is code for the sound processor, [keyshift/](../keyshift/).
+
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
@@ -72,6 +75,8 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
 | This one | 2.8 to 3.1 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open, 47,000 to 50,000 with another player above) |
 
+A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
+
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 
 ## Try it
@@ -81,12 +86,14 @@ There is no one-step setup yet. You need:
 - the official 1.45 update from Pioneer DJ. **It is not included here, and must not be added to this repository**;
 - [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) in `work/cdj-nxs2-qemu`, set up for the XDJ-1000MK2, with a Python environment in `.venv` (numpy, pillow, capstone) and a saved point named `loaded` with a track playing. For covers, apply [tools/emulator-covers.patch](../tools/emulator-covers.patch) to it before it is built: it gives the XDJ the JPEG decoder the emulator already has for the CDJ-2000NXS2;
 - GCC for `sh-elf`, with its libgcc, in `work/sh-tools`;
+- GCC 14 and binutils for `tic6x-elf`, the sound processor, in `work/tic6x-tools` (`--target=tic6x-elf --enable-languages=c --without-headers --disable-shared --disable-threads`);
 - macOS, for Helvetica Neue. On another system, change `HN` and `FACE` in `deck/design.py`.
 
 ```sh
 PY=work/cdj-nxs2-qemu/.venv/bin/python
 deck/build.sh                        # code   -> work/run/ui.bin
 exfat/build.sh                       # exFAT  -> work/run/exfat.bin (leave it out to go without)
+keyshift/build.sh                    # key shift -> work/run/keyshift.bin (the same)
 $PY deck/design.py work/run/ui.blob  # layout -> work/run/ui.blob
 $PY tools/tryui.py                   # load them into the emulator, picture in work/images/ui.png
 $PY tools/cost.py ours               # instructions per picture, per function ("stock" for the original)
@@ -98,9 +105,11 @@ The tests run the real firmware in the emulator with our code in it, press its k
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 5 --dist worksteal     # about four minutes, five emulators at once
+$PY -m pytest tests -n 4 --dist worksteal     # some ten minutes. Each emulator needs two processor cores, a linked pair four
 $PY -m pytest tests --lf                      # what failed, again and alone: on a busy computer the emulator can miss a press
 ```
+
+`tests/test_keyshift.py` runs the sound processor's code on the emulator's core and compares it with the same thing done in Python. Then it records what comes out of the player and measures key and tempo. For that the emulator keeps its two processors in step, which is slower than the real thing but has no gaps.
 
 `tests/test_link.py` uses two linked players ([tools/pair.py](../tools/pair.py)), the other one with the original firmware. Their saved point is made the first time, which takes a minute.
 
@@ -114,4 +123,4 @@ They need the setup above and are skipped without it, because the firmware canno
 
 - Pioneer's firmware, whole or in parts, does not belong in this repository or in a release.
 - The layout file contains letters of the font it was drawn with. Do not distribute one made with Helvetica Neue.
-- [exfat/](../exfat/) is GPL-2.0-only: whoever passes on a firmware with it has to pass on the source too. See [THIRD-PARTY.md](../THIRD-PARTY.md).
+- [exfat/](../exfat/) is GPL-2.0-only and [keyshift/](../keyshift/) GPL-2.0-or-later: whoever passes on a firmware with them has to pass on the source too. See [THIRD-PARTY.md](../THIRD-PARTY.md).

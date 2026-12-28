@@ -11,6 +11,7 @@
  *    our boxes.
  *  - its messages ("SYNC ON") are kept too, over our overview;
  *  - a finger on one of our buttons is passed on to the original one;
+ *  - the key can be another one than the track's, see shift.c;
  *  - a page of settings can take the place of all that is above the info row.
  * On every other screen nothing is touched, and coming back repaints.
  *
@@ -193,6 +194,7 @@ typedef struct { u32 len, clock, follows; int tempo; } now_t;        /* clock: t
 #define ORANGE 0xF425u               /* design.py's */
 static u16 tone(int src, u16 col)
 {
+    if (src == 18 || src == 23) return shifted() ? ORANGE : col;
     if (src == 2 || src == 3) return ending ? SOON : col;
     if (src == 22) return partner.ms < 6 && partner.ms > -6 ? GREEN : col;
     if (src == 21) return R32(FOLLOWS) ? ORANGE : col;
@@ -227,9 +229,10 @@ static u32 key(int src, const now_t *n)
     case 16: v = tone(src, 0); break;
     case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
     case 18:
-        v = own(OWN_KEY);
+        v = own(OWN_KEY) | (u32)(shifted() + 16) << 2;
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
         break;
+    case 23: v = shift.open ? (u32)(shifted() + 16) : 0; break;
     case 20: v = R32(BEATVALUE) << 1 | (R8(QUANTON) == 1); break;
     case 22: v = partner.known > 8u ? 1u << 16 | (partner.ms & 0xFFFF) : 0; break;
     case 21: v = n->follows ? 1u << 18 | (R32(SLIDER) & 0xFFFFu) << 2 | (R8(RANGE) & 3u) : 0; break;
@@ -294,7 +297,8 @@ static void value(int src, const now_t *n, char *o)
         *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
         if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
         break;
-    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own(OWN_KEY)); break;
+    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own(OWN_KEY), shifted()); break;
+    case 23: if (shift.open) o = semitones(o, shifted()); break;
     case 20: {
         static const char part[4][4] = {"1", "1/2", "1/4", "1/8"};
         for (const char *r = part[R32(BEATVALUE) & 3u]; *r; ) *o++ = *r++;
@@ -353,6 +357,19 @@ static void field(const field_t *d, char *s)
     }
 }
 
+/* its picture is packed: {so many pixels, colour}, row after row */
+static void stamp_lamp(const lamp_t *l, u32 down)
+{
+    const u16 *p = (const u16 *)(BLOB + l->lit);
+    u32 n = 0, c = 0;
+    for (u32 y = l->y + down; y < l->y + down + l->h; y++)
+        for (u32 x = l->x; x < (u32)l->x + l->w; x++) {
+            if (!n) { n = *p++; c = *p++; }
+            n--;
+            L[y * 800u + x] = (u16)c;
+        }
+}
+
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
@@ -367,6 +384,7 @@ static u32 lit(u32 which)
     if (which == 29u) return link_player() != 0;
     if (which == 30u) return R32(REMAINS) != 1;
     if (which == 31u) return hidden;
+    if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
@@ -399,9 +417,7 @@ static void lamps(void)
     for (u32 i = 0; i < n; i++, l++) {
         if (!(change[i >> 5] & on[i >> 5] & 1u << (i & 31u))) continue;
         refresh(l->x, l->y, l->x + l->w, l->y + l->h);
-        const u16 *p = (const u16 *)(BLOB + l->lit);
-        for (int y = 0; y < l->h; y++)
-            for (int x = 0; x < l->w; x++) L[(l->y + y) * 800 + l->x + x] = *p++;
+        stamp_lamp(l, 0);
     }
 }
 
@@ -410,6 +426,7 @@ static void lamps(void)
 #include "cover.c"
 #include "touch.c"
 #include "cards.c"
+#include "shift.c"
 #include "page.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
@@ -448,6 +465,7 @@ static void paint(void)
     n.follows = R32(FOLLOWS);
     ending = near_end(n.len, pos);
     mate_frame(moves, n.tempo);
+    shift_frame();
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
