@@ -57,7 +57,7 @@ RED, AMBER = (240, 56, 48), (190, 88, 14)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19}
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
@@ -77,7 +77,7 @@ WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
-         "grid": 27, "with key": 28}
+         "grid": 27, "with key": 28, "over link": 29}
 
 
 def font(face, size):
@@ -187,13 +187,16 @@ def build():
     s.box(0, 0, 799, 52, PANEL)
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
-    s.live("player", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)
+    s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
     s.box(22, 11, 32, 25, None, WHITE, 1)                       # a stick
     s.box(23, 12, 31, 24, USB)
     s.box(20, 20, 34, 37, WHITE, None, 2)
     s.box(24, 14, 25, 16, WHITE)
     s.box(29, 14, 30, 16, WHITE)
-    s.text(27, 48, "USB", "regular", 10, WHITE, 1, 0.3)
+    def where(name):
+        s.box(10, 39, 43, 50, USB)
+        s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
+    s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
     s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
     note(s, 77, 34, (160, 160, 160))
     note(s, 107, 26)

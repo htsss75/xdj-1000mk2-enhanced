@@ -10,6 +10,7 @@ from test_wave import CUE, MARKS, MEMORY, WAVEPOS, moves, pause, play
 
 HOTLOAD, PLAYER, BEAT, ISMASTER, MASTER, MASTERBEAT = 0x0E341394, 0x0E3413C0, 0x0E341400, 0x0E341404, 0x0E341408, 0x0E34140C
 COUNT, OTHER, MASTERCOUNT, NEEDLED = 0x0E341424, 0x0E341428, 0x0E34142C, 0x0E341430
+TEMPO, RANGENO, RANGE, SPEED, FOLLOWS = 0x0E3413C8, 0x0E3413A8, 0x0D5AEA84, 0x0D5AEA80, 0x0D5AEA88
 SOON, GREEN, WHITE = 0xE9C6, 0x07E0, 0xFFFF
 ALONE = {ISMASTER: 0, MASTER: 0, MASTERBEAT: 0, BEAT: 0, COUNT: -1, MASTERCOUNT: -1, NEEDLED: 0}
 
@@ -43,6 +44,22 @@ def test_player_number(player, layout):
     assert player.u32(PLAYER) == 1 and shows(player.screen(), layout, "player", "1")
     for number, text in ((3, "3"), (0, "-")):
         assert player.hold({PLAYER: number}, lambda s: shows(s, layout, "player", text))
+
+
+def test_the_tempo_is_what_the_original_shows(player, layout):
+    """not the speed the player runs at, which can be anything while it is not following"""
+    own = player.bytes(SPEED, 4), player.bytes(FOLLOWS, 4)
+    try:
+        for value, range_, follows, speed, text in ((0, 1, 0, -10000, "0.00"), (-447, 1, 0, 0, "-4.47"), (1234, 2, 0, -10000, "+12.34"),
+                                                    (-125, 3, 0, 0, "-12.5"), (1340, 1, 1, 469, "+4.69")):
+            assert player.hold({TEMPO: value, RANGENO: range_ + 1, RANGE: range_, FOLLOWS: follows, SPEED: speed},
+                               lambda s: shows(s, layout, "tempo", text)), text
+    finally:
+        g = player.d.Gdb()
+        for at, old in zip((SPEED, FOLLOWS), own):
+            g.write(at, old)
+        g.write(RANGE, b"\1\0\0\0")
+        g.close()
 
 
 def test_beats_follow_the_music(player, layout):

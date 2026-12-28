@@ -1,0 +1,93 @@
+/* link.c -- the 3-band waveform of a track that is on another player (part of ui.c).
+ *
+ * For a track played over LINK the firmware asks the player that has it for a
+ * plain blue waveform and nothing else, six questions in all. Those players
+ * answer for any section of any analysis file, though: an XDJ-1000MK2 with
+ * Pioneer's own firmware does too. So after the sixth question we ask for the
+ * bands, with the firmware's own functions, in its own task for this.
+ *
+ * What comes is handed to the drawing task as one word, swapped with
+ * interrupts off: the one who takes it out has to free it. */
+#define REQUEST 0x092CAA82u         /* (server, message): one question about the track to play, to whoever has it */
+#define REACH   0x092BBEF8u         /* (server, source) -> that player, to be freed; 0 = not there */
+#define SECTION 0x0929626Cu         /* (player, track, tag, extension, &size, &data, &): < 0 failed; data = {length, section}, to be freed */
+#define FREE    0x09382A9Au
+#define LAST    6u                  /* the beat grid's question */
+
+typedef struct { u32 source, id, at[5], data[5]; } far_t;   /* in the order of wave_use(); at = the section in the data */
+static struct {
+    u32 source, id;                 /* the track asked for last. Source: player (0 = this one), device, kind in one word */
+    volatile u32 busy;              /* the bands of that track have been asked for, or will be */
+    volatile u32 fresh;             /* -> far_t the drawing task has not seen yet */
+    far_t *now;                     /* the drawing task's */
+} link;
+
+static u32 swap(volatile u32 *p, u32 v)
+{
+    u32 sr, old;
+    __asm__ volatile("stc sr,%0\n\tmov %0,r0\n\tor #0xF0,r0\n\tldc r0,sr\n\tnop\n\tnop\n\t"
+                     "mov.l @%2,%1\n\tmov.l %3,@%2\n\tldc %0,sr\n\tnop\n\tnop"
+                     : "=&r"(sr), "=&r"(old) : "r"(p), "r"(v) : "r0", "t", "memory");
+    return old;
+}
+static void drop(u32 p) { if (p) ((void (*)(u32))FREE)(p); }
+static void link_free(far_t *f)
+{
+    if (!f) return;
+    for (int i = 0; i < 5; i++) drop(f->data[i]);
+    drop((u32)f);
+}
+
+/* one section, 0 if there is none; fails: the player does not answer such questions */
+static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ext, int *fails)
+{
+    typedef int ask_t(u32, u32, const char *, const char *, u32 *, u32 *, u32 *);
+    u32 size = 0, data = 0, x = 0;
+    if (((ask_t *)SECTION)(player, f->id, tag, ext, &size, &data, &x) < 0) { *fails = 1; size = 0; }
+    f->data[i] = data;
+    if (!in_ram(data) || size < 16u + 4u) return 0;
+    u32 at = data + 4u;
+    if (R32(at) != TAG(tag[0], tag[1], tag[2], tag[3]) || be32(at + 8u) > size - 4u) return 0;
+    return f->at[i] = at;
+}
+
+/* in the task that talks to other players, in place of REQUEST; for tracks on this player's stick too */
+int ui_link(u32 server, u32 message)
+{
+    u32 type = R32(message + 36u), source = R32(message + 44u), id = R32(message + 48u);
+    link.busy = ui_on == 1 && source & 255u;
+    link.source = source; link.id = id;
+    int r = ((int (*)(u32, u32))REQUEST)(server, message), fails = 0;
+    if (type != LAST || !link.busy) return r;
+    u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
+    if (!player) { link.busy = 0; return r; }
+    far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f);
+    if (f) {
+        for (u32 i = 0; i < sizeof *f / 4u; i++) ((u32 *)f)[i] = 0;
+        f->source = source; f->id = id;
+        if (link_ask(player, f, 0, "PWV7", "2EX", &fails)) {
+            link_ask(player, f, 1, "PWV6", "2EX", &fails);
+            link_ask(player, f, 2, "PWVC", "2EX", &fails);
+        } else if (!fails) {
+            link_ask(player, f, 3, "PWV5", "EXT", &fails);
+            link_ask(player, f, 4, "PWV4", "EXT", &fails);
+        }
+        link_free((far_t *)swap(&link.fresh, (u32)f));
+    }
+    link.busy = 0;
+    drop(player);
+    return r;
+}
+
+static u32 link_player(void) { return link.source & 255u; }
+
+/* in the drawing task, once per picture: 1 = something new has come */
+static int link_take(void)
+{
+    if (!link.fresh) return 0;
+    far_t *f = (far_t *)swap(&link.fresh, 0);
+    if (!f) return 0;
+    link_free(link.now);
+    link.now = f;
+    return 1;
+}

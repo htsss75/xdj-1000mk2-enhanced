@@ -6,12 +6,12 @@ For people who want to read, build or change the code. The [README](../README.md
 
 | Works | Not yet |
 |---|---|
-| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | 3-band waveforms for tracks played over LINK: they show the firmware's own blue one |
+| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform. Also for tracks played over LINK, from an XDJ-1000MK2 with Pioneer's own firmware too | LINK from other models, and from rekordbox on a computer: not tried |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
 | Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
-| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played | The source in the corner always says USB, also for a track played over LINK |
+| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | A page to choose this and other settings; for now it is a variable, `ui_key` |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
 | QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
@@ -20,7 +20,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
-The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
+The tempo readout was checked with values put in the firmware's memory, because the emulator does not simulate the tempo slider. Two linked players in the emulator run the second one at -100 % when it follows the first, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
 ## How it works
 
@@ -33,6 +33,8 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 [deck/wave.c](../deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest. [deck/over.c](../deck/over.c) paints the overview, and after that only the columns that changed: two or three times a second those under the playhead, and those of a cue when it is set or deleted.
 
 Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
+
+[deck/link.c](../deck/link.c) is for tracks on another player. The firmware asks that player for a plain blue waveform only, but it answers for any part of any analysis file, so we ask for the bands as well, once per track: some 80 KB for three minutes of music, there about five pictures (0.1 s) after the blue one would have been.
 
 [deck/cover.c](../deck/cover.c) takes the cover from the pictures the firmware has decoded for its lists and INFO, or asks the firmware for it, and makes it small once per track. [deck/key.c](../deck/key.c) writes the key.
 
@@ -80,11 +82,13 @@ $PY -m pip install pytest pytest-xdist
 $PY -m pytest tests -n 6 --dist worksteal     # about three minutes, six emulators at once
 ```
 
+`tests/test_link.py` uses two linked players ([tools/pair.py](../tools/pair.py)), the other one with the original firmware. Their saved point is made the first time, which takes a minute.
+
 They need the setup above and are skipped without it, because the firmware cannot be included.
 
 `tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`.
 
-`tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
+`tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `pair.py` (two linked ones), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 
 ## Before you publish anything made with this
 

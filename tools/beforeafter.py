@@ -2,12 +2,14 @@
 """BEFORE and AFTER pictures: the original firmware 1.45 and ours.
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, exfat
+  beforeafter.py base PART...              these again, or for the first time; the others stay
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, exfat, link
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
 screens (PERFORM, BROWSE, MENU...). exfat: an exFAT stick is put in and a track loaded from it.
+link: a track from the stick of a second, linked player, which has the original firmware on both sides.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -42,7 +44,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau")}
+         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",)}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -56,8 +58,8 @@ def sections(d):
     return out
 
 
-def swap_track(folder, stick):
-    """on the stick in the running deck, the second track gets the waveforms and beats of the real one, cut to the same length.
+def swap_track(folder, stick, to=deck):
+    """on the stick in the running deck "to", the second track gets the waveforms and beats of the real one, cut to the same length.
     The stick's image file stays as it is: the emulator throws away what is written"""
     from pyfatfs.PyFatFS import PyFatFS
     with open(stick, "rb") as f:
@@ -84,7 +86,7 @@ def swap_track(folder, stick):
         assert len(new) == len(old) and image.count(old) == 1           # in one piece on the stick
         at = image.index(old)
         new += image[at + len(old):][:-len(old) % 512]
-        q, part_file = deck.Qmp(), os.path.join(deck.RUN, "part.bin")
+        q, part_file = to.Qmp(), os.path.join(to.RUN, "part.bin")
         with open(part_file, "wb") as f:
             f.write(new)
         try:
@@ -93,7 +95,7 @@ def swap_track(folder, stick):
         finally:
             q.close()
     time.sleep(.2)
-    with open(os.path.join(deck.RUN, "start.log"), errors="replace") as f:
+    with open(os.path.join(to.RUN, "start.log"), errors="replace") as f:
         assert f.read().count("wrote ") == 3, "the stick was not changed"
 
 
@@ -245,14 +247,55 @@ def run(build, out, folder, covers, exfat, parts):
         deck.stop()
 
 
-def main(name, parts, folder):
+def linked(build, out, folder, covers):
+    """player 1, playing the second track on player 2's stick"""
+    from pair import Pair
+    pair = Pair(tempfile.mkdtemp(prefix="pair-", dir="/tmp"))
+    one, two = pair.players
+
+    def turn():
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", one.KEYPORT))
+        time.sleep(1.5)
+
+    def key(spec, wait):
+        one.key(spec + ":150")
+        time.sleep(wait)
+    try:
+        if build:
+            tryui.install(build, one)
+        two.unplug()
+        time.sleep(3)
+        two.plug(covers)
+        if folder:
+            swap_track(folder, covers, two)
+        time.sleep(6)
+        one.touch(*((725, 27) if build else (51, 161)))
+        time.sleep(3)
+        turn()
+        turn()
+        key("0x11:0x01", 3)                     # TRACK, its second line
+        turn()
+        key("0x11:0x01", 9)
+        key(PLAY, 1.5)
+        one.touch(round(68 + 724 * .36 if build else 116 + 504 * .36), 440)
+        time.sleep(3)
+        key(PLAY, 5)
+        assert one.peek(MODEW)[0] == 1 and one.dump(0x0DA77E0E, 28).decode("utf-16-le") == "Midnight Drive"
+        one.shot(os.path.join(out, "par-link.png"))
+    finally:
+        pair.stop()
+        shutil.rmtree(os.path.dirname(one.RUN), ignore_errors=True)
+
+
+def main(name, parts, folder, again=False):
     base, note = name == "base", os.path.join(BASE, "track.txt")
     out = BASE if base else os.path.join(ROOT, "work", "images", name)
-    if not base:
+    if not base or again:
         if not os.path.exists(note):
             sys.exit("no pictures of the original yet: beforeafter.py base")
         with open(note) as f:
             folder = f.read()
+    if not base:
         os.makedirs(deck.RUN, exist_ok=True)
         for script in (["sh", "deck/build.sh", deck.RUN], [sys.executable, "deck/design.py", os.path.join(deck.RUN, "ui.blob")],
                        ["sh", "exfat/build.sh", deck.RUN]):
@@ -263,9 +306,17 @@ def main(name, parts, folder):
         if "exfat" in parts:
             exfatstick.make(exfat)
         new = os.path.join(t, "new")
-        run(None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers, exfat, parts)
-        shutil.rmtree(out, ignore_errors=True)              # only now: a run that fails takes nothing away
-        shutil.copytree(new, out)
+        os.makedirs(new)
+        what = None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers
+        if parts != ["link"]:
+            run(*what, exfat, [p for p in parts if p != "link"])
+        if "link" in parts:
+            linked(*what)
+        if not again:
+            shutil.rmtree(out, ignore_errors=True)          # only now: a run that fails takes nothing away
+        shutil.copytree(new, out, dirs_exist_ok=again)
+    if again:
+        return
     if base:
         with open(note, "w") as f:              # last: the set is complete
             f.write(folder)
@@ -296,4 +347,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], list(STEPS) if a[0] == "base" else a[1:] or ["playing"], track)
+    main(a[0], a[1:] or (list(STEPS) if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

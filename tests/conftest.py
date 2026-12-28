@@ -201,16 +201,11 @@ class Deck:
                     time.sleep(.1)
             pytest.fail(f"no {name}: {self.title()!r}")
 
-        def chosen():
-            """the line of the list that is lit"""
-            s = self.screen()
-            return [i for i in range(5) if s[116 + 32 * i, 480] >> 11 > 25]
-
         press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
         for _ in range(12):                                 # to ALBUM, the second one. While the list fills, turns are lost
-            if chosen() == [1] and (time.sleep(.5) or chosen() == [1]):
+            if self.chosen() == [1] and (time.sleep(.5) or self.chosen() == [1]):
                 break
-            if chosen() == [0]:
+            if self.chosen() == [0]:
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", self.d.KEYPORT))
             time.sleep(1)
         press("0x11:0x01", lambda: self.title() == "\u3010ALBUM\u3011", "albums")
@@ -218,6 +213,11 @@ class Deck:
         press("0x11:0x01", lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.u32(TRACK) and 100 < self.u32(POSMS) < 8000, "it to play", 12)       # the old one is further on
         assert self.title() == "Glass Harbour"
+
+    def chosen(self):
+        """the line of the list that is lit"""
+        s = self.screen()
+        return [i for i in range(5) if s[116 + 32 * i, 480] >> 11 > 25]
 
     def next_track(self, key="0x12:0x02"):
         # TRACK - goes to the start of the track; only a second press within 2 s goes to the one before
@@ -267,13 +267,18 @@ def start(built, monkeypatch):
         deck.Qmp()("cont")
 
 
-@pytest.fixture(scope="session")
-def stick():
-    """the analysis files on the test stick: {folder: {extension: bytes}}"""
+def analyses(image):
+    """the analysis files on a stick: {folder: {extension: bytes}}"""
     from pyfatfs.PyFatFS import PyFatFS
-    fs, out = PyFatFS(STICK, offset=63 * 512, read_only=True), {}
+    fs, out = PyFatFS(image, offset=63 * 512, read_only=True), {}
     for p in fs.walk.files("/"):
         folder, name = p.rsplit("/", 1)
         if name.upper().startswith("ANLZ0000."):
             out.setdefault(folder, {})[name[-3:].upper()] = fs.readbytes(p)
+    fs.close()
     return out
+
+
+@pytest.fixture(scope="session")
+def stick():
+    return analyses(STICK)

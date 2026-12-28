@@ -38,7 +38,8 @@ typedef unsigned int u32;
 #define KEYTEXT  0x0DA78F1Au        /* the same, on the right in it */
 #define BPM100   0x0D5B0E98u        /* the track's own BPM, x100; 0 none */
 #define RANGE    0x0D5AEA84u        /* tempo range: 0 +-6, 1 +-10, 2 +-16, 3 WIDE */
-#define TEMPO    0x0D5AEA80u        /* s16, the tempo in use, 0.01 % (fader alone: 0x0D5AE920) */
+#define TEMPO    0x0D5AEA80u        /* s16, the speed it runs at, 0.01 %: the tempo while FOLLOWS, else it can be -100 % in a playing player */
+#define FOLLOWS  0x0D5AEA88u        /* 1: SYNC is on and another player gives the tempo */
 #define QUANTON  0x0C7A485Cu        /* the next four: 1 = on */
 #define SLIPON   0x0D5AE8DCu
 #define SYNCON   0x0D5AE918u        /* this one: 0 = off, 1, 6 or 7 = on */
@@ -51,6 +52,8 @@ typedef unsigned int u32;
 #define HOTLOAD  0x0E341394u        /* HOT CUE AUTO LOAD: 0 off, 1 as set in rekordbox, 2 on */
 #define PLAYERNO 0x0E3413C0u
 #define TRACKNO  0x0E3413C4u        /* 1.., 0xBBBBBBBB with no stick */
+#define RANGENO  0x0E3413A8u        /* RANGE + 1 */
+#define FADER    0x0E3413C8u        /* s32, the tempo it is set to: 0.01 %, 0.1 % in the WIDE range. While FOLLOWS a BPM, x10 */
 #define PLAYBPM  0x0E3413CCu        /* as played, x10; 0xFFFFFFFF none */
 #define POSMS    0x0E3413DCu        /* play position, ms */
 #define LENMS    0x0E3413E0u        /* track length, ms */
@@ -100,6 +103,7 @@ static u32 over_shown;              /* the track whose overview is on the pictur
 static u32 settled;                 /* until this picture the header's texts may still change */
 #define SETTLE 60u
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
+static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
 
@@ -185,6 +189,7 @@ static u32 key(int src, const now_t *n)
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
     case 8: v = R8(RANGE) & 3u; break;
     case 9: v = R32(PLAYERNO); break;
+    case 19: v = link_player() << 16 | (R32(PLAYERNO) & 0xFFFFu); break;
     case 10: v = ok << 16 | (R32(TRACKNO) & 0xFFFFu); break;
     case 11: case 12: v = ok << 16 | (R32(PLAYBPM) & 0xFFFFu); break;
     case 13: v = R32(LOOPSIZE) << 8 | R8(LOOPON); break;
@@ -236,8 +241,10 @@ static void value(int src, const now_t *n, char *o)
         for (const char *r = size[i < 22u ? i : 0]; *r; ) *o++ = *r++;
         break;
     }
-    case 9:
-        no = R32(PLAYERNO);
+    case 9: case 19:                    /* 19: the player whose stick the track is on; rekordbox has numbers from 17 on, not shown */
+        no = src == 19 ? link_player() : 0;
+        if (no > 9u) break;
+        if (!no) no = R32(PLAYERNO);
         *o++ = no - 1u < 9u ? (char)('0' + no) : '-';
         break;
     case 14: case 15: {                 /* bars.beats, a full bar being beat 4 of the one before */
@@ -307,6 +314,7 @@ static u32 lit(u32 which)
     if (which == 20u) return R32(BEAT) == 1;                            /* 20..23 ours; from the second on, */
     if (which < 24u) return R32(BEAT) == which - 19u && R32(ISMASTER) != 1;
     if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master */
+    if (which == 29u) return link_player() != 0;
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
 
@@ -334,6 +342,16 @@ static void lamps(void)
 #include "cover.c"
 #include "touch.c"
 
+/* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
+static int tempo(void)
+{
+    static u32 was;
+    u32 follows = R32(FOLLOWS), either = follows | was;
+    was = follows;
+    if (either) return (s16)R16(TEMPO);
+    return (int)R32(FADER) * (R32(RANGENO) == 4u ? 10 : 1);
+}
+
 static void paint(void)
 {
     char s[96];
@@ -342,7 +360,7 @@ static void paint(void)
     n.len = R32(LENMS);
     if (n.len > 100u * 60000u) n.len = 0;
     n.left = n.len > pos ? n.len - pos : 0;
-    n.tempo = (s16)R16(TEMPO);
+    n.tempo = tempo();
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
@@ -433,7 +451,7 @@ static void list(u32 req)
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
-            if (!overview(&w[i])) { live(&w[i]); continue; }
+            if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
                 u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
                 if (c == NEEDLE) over.needle = 1u + ((w[i + 4] >> 16) - 113u) * (u32)WIDTH / 504u;
@@ -442,7 +460,7 @@ static void list(u32 req)
                     if (c != playhead) wave_head(c);
                 }
             }
-            if (over_ours()) for (u32 k = 0; k < len; k++) w[i + k] = NOP;
+            if (over_ours() || wave_soon(1)) for (u32 k = 0; k < len; k++) w[i + k] = NOP;
             else live(&w[i]);
         }
     }

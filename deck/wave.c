@@ -8,7 +8,8 @@
  * The overview is in over.c.
  *
  * Data, best first: PWV7 / PWV6 (3 bands, .2EX), PWV5 / PWV4 (colour, .EXT)
- * split into bands. All of it stays where the firmware's loader put it. An
+ * split into bands. All of it stays where the firmware's loader put it; that of
+ * a track on another player is fetched, see link.c. An
  * entry of PWV7, PWV6 and PWVC is low, mid, high: found with the sound of real
  * tracks. The published notes say mid, high, low, and are wrong. */
 #define ANLZ     0x0B2268A4u        /* -> analysis cache: +0x420 count, +0x424 tracks, latest used last */
@@ -33,8 +34,9 @@ static struct {
     const u8 *big, *small;          /* entries */
     u32 nbig, nsmall, smallkind;
     u32 gain[3];                    /* rows per value of low, mid, high, Q8 */
-    u32 section, id, len;           /* what was looked at last */
+    u32 section, id, len, from;     /* what was looked at last */
     u32 serial;                     /* goes up with every track */
+    u32 since;                      /* the picture it came up in */
     u16 *ring;
     int valid, lo, hi;              /* columns in the ring: [lo, hi), 0 = the start of the track */
     u32 step;
@@ -79,51 +81,80 @@ static const u8 *entries(u32 a, u32 size, u32 *n)
     return (const u8 *)a + head;
 }
 
-/* Once per picture: is it still the same track, and is its data still there?
- * The loader keeps up to four tracks. The one on screen is the one with as many
- * entries as the copy the firmware draws from (1/150 s: two tracks hardly ever
- * agree); the latest used, should two be the same. */
-static void wave_track(void)
+#include "link.c"
+
+/* the bands of the track on screen: n entries, from these sections (0 = there is none) */
+static void wave_use(u32 n, u32 pwv7, u32 pwv6, u32 pwvc, u32 pwv5, u32 pwv4)
 {
-    u32 len = R32(TRACK), base = R32(ANLZ), own = R32(COLOURS), n = 0, p = 0, id = 0;
-    if (len && in_ram(own)) { n = R32(own); p = R32(own + 16u); }
-    if (in_ram(p) && n > 64u && n < 0x400000u) id = own ^ n << 8 ^ R32((p + n) & ~3u);
-    if (id == wave.id && len == wave.len) {
-        if (wave.kind ? R32(wave.section) == (wave.kind == 7u ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5')) : !id) return;
-    } else wave.serial++;
-    wave.id = id; wave.len = len;
-    wave.kind = 0;
-    wave.valid = 0;
-    if (!id || !wave.ring || !in_ram(base)) return;
-    u32 tracks = R32(base + 0x420u), t = 0, off = 150u, a, b, m;
-    for (u32 i = 0; i < tracks && i < 4u; i++) {
-        u32 c = R32(base + 0x424u + 4u * i);
-        if (!in_ram(c) || !(a = section(c + 0xF40u, TAG('P', 'W', 'V', '5'))) || !entries(a, 2, &m)) continue;
-        m = m > n ? m - n : n - m;
-        if (m <= off) { off = m; t = c; }
-    }
-    if (!t) return;
-    a = section(t + 0xF40u, TAG('P', 'W', 'V', '5'));
-    wave.big = entries(a, 2, &wave.nbig);
-    wave.kind = 5; wave.section = a;
-    b = section(t + 0xF40u, TAG('P', 'W', 'V', '4'));
-    wave.smallkind = 4;
-    wave.small = b ? entries(b, 6, &wave.nsmall) : 0;
-    if ((a = other(t, TAG('P', 'W', 'V', '7')))) {
-        const u8 *q = entries(a, 3, &m);
-        if (q && m + 150u > n) { wave.kind = 7; wave.section = a; wave.big = q; wave.nbig = m; }
+    u32 m;
+    const u8 *q = pwv7 ? entries(pwv7, 3, &m) : 0;
+    if (q && m + 150u > n) {
+        wave.kind = 7; wave.section = pwv7; wave.big = q; wave.nbig = m;
         /* rekordbox's gain for each band of this track, percent, 80 to 500 */
-        q = (a = other(t, TAG('P', 'W', 'V', 'C'))) ? entries(a, 2, &m) : 0;
+        q = pwvc ? entries(pwvc, 2, &m) : 0;
         for (u32 k = 0; k < 3u; k++) {
             const u8 *g = q && m >= 3u ? q + 2u * k : 0;
             u32 v = g ? (u32)g[0] << 8 | g[1] : 100u;
             wave.gain[k] = look()->rows * (v < 1000u ? v : 1000u) / 100u;
         }
+    } else if (pwv5 && (q = entries(pwv5, 2, &m))) {
+        wave.kind = 5; wave.section = pwv5; wave.big = q; wave.nbig = m;
     }
-    if ((b = other(t, TAG('P', 'W', 'V', '6')))) {
-        wave.smallkind = 6;
-        wave.small = entries(b, 3, &wave.nsmall);
+    wave.smallkind = pwv6 ? 6 : 4;
+    wave.small = pwv6 ? entries(pwv6, 3, &wave.nsmall) : pwv4 ? entries(pwv4, 6, &wave.nsmall) : 0;
+}
+
+/* Once per picture: is it still the same track, and is its data still there?
+ * The loader keeps up to four tracks. The one on screen is the one with as many
+ * entries as the copy the firmware draws from (1/150 s: two tracks hardly ever
+ * agree); the latest used, should two be the same. A track of another player is
+ * never looked for there: it may be as long as one of ours. */
+static void wave_track(void)
+{
+    u32 len = R32(TRACK), base = R32(ANLZ), own = R32(COLOURS), n = 0, p = 0, id = 0;
+    int news = link_take();
+    u32 from = link_player() ? link.source ^ link.id << 8 : 0;      /* known a moment after the track has come up */
+    if (len && in_ram(own)) { n = R32(own); p = R32(own + 16u); }
+    if (in_ram(p) && n > 64u && n < 0x400000u) id = own ^ n << 8 ^ R32((p + n) & ~3u);
+    if (id == wave.id && len == wave.len && from == wave.from && !news) {
+        if (wave.kind ? R32(wave.section) == (wave.kind == 7u ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5')) : !id) return;
+    } else {
+        wave.serial++;
+        wave.since = ui_count[0];
     }
+    wave.id = id; wave.len = len; wave.from = from;
+    wave.kind = 0;
+    wave.valid = 0;
+    if (!id || !wave.ring) return;
+    u32 t = 0, off = 150u, a, m;
+    if (from) {
+        const far_t *f = link.now;
+        if (!f || f->id != link.id || f->source != link.source) return;
+        if (!(a = f->at[0] ? f->at[0] : f->at[3]) || !entries(a, f->at[0] ? 3 : 2, &m)) return;
+        if ((m > n ? m - n : n - m) <= off) wave_use(n, f->at[0], f->at[1], f->at[2], f->at[3], f->at[4]);
+        return;
+    }
+    link_free(link.now);
+    link.now = 0;
+    if (!in_ram(base)) return;
+    for (u32 i = 0, tracks = R32(base + 0x420u); i < tracks && i < 4u; i++) {
+        u32 c = R32(base + 0x424u + 4u * i);
+        if (!in_ram(c) || !(a = section(c + 0xF40u, TAG('P', 'W', 'V', '5'))) || !entries(a, 2, &m)) continue;
+        m = m > n ? m - n : n - m;
+        if (m <= off) { off = m; t = c; }
+    }
+    if (t) wave_use(n, other(t, TAG('P', 'W', 'V', '7')), other(t, TAG('P', 'W', 'V', '6')), other(t, TAG('P', 'W', 'V', 'C')),
+                    section(t + 0xF40u, TAG('P', 'W', 'V', '5')), section(t + 0xF40u, TAG('P', 'W', 'V', '4')));
+}
+
+/* The firmware's own waveforms are not to flash up: the old one when a track goes,
+ * the new ones before the bands are there. Over LINK those take some pictures
+ * more, and the firmware has its overview long before the rest. No longer than
+ * 2 s: after that they show, for some tracks have nothing else */
+static int wave_soon(int overview)
+{
+    u32 t = ui_count[0] - wave.since;
+    return !wave.kind && (t < 4u || (t < 120u && (wave.id ? link.busy : (u32)overview)));
 }
 
 /* ------------------------------------------------------ the big waveform -- */

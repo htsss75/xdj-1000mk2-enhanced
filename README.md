@@ -26,6 +26,8 @@ Same player, same buttons, same rekordbox sticks.
 | *Playing* | *Playing* |
 | ![Original screen, in a loop](docs/before-loop.png) | ![New screen, in a loop](docs/after-loop.png) |
 | *In a 4-beat loop* | *In a 4-beat loop* |
+| ![Original screen, track from another player](docs/before-link.png) | ![New screen, track from another player](docs/after-link.png) |
+| *A track from another player, over LINK* | *A track from another player, over LINK* |
 
 Same track, same moment, same cues on both sides.
 
@@ -55,7 +57,8 @@ Same track, same moment, same cues on both sides.
 | Bars left before the next memory point, for you and the master player | ✅ |
 | Beat position, for you and the master player | ✅ |
 | Remaining time with milliseconds | ✅ |
-| 3-band waveform for a track played over LINK | 🚧 |
+| Whose USB stick the track is on, when players are linked | ✅ |
+| 3-band waveform for a track played over LINK | ✅ |
 | Keys as `Am` or `8A` (Camelot), your choice | 🚧 |
 | Warning when the track is about to end | ⬜ |
 | The other player's waveform above yours | ⬜ |
@@ -126,6 +129,9 @@ Not yet. It has to be tried on a real player first, carefully. To hear about it,
 
 **Do I have to export my music again?**<br>
 If rekordbox has already written the 3-band waveform to your stick, it is used as it is. For other tracks, the colours are worked out from the normal colour waveform.
+
+**Do my other players need it too?**<br>
+No. A player with this screen shows the 3-band waveform of a track on another linked XDJ-1000MK2, even if that one runs the original firmware. Links with other models have not been tried.
 
 **Does it change the sound?**<br>
 No. Only the screen changes, and which USB sticks the player can read.

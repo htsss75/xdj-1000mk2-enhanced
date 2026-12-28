@@ -1,4 +1,5 @@
 """The 3-band waveform: drawn from the track's own file, and only as much as needed. And the overview."""
+import shutil
 import socket
 import struct
 import time
@@ -67,6 +68,26 @@ def assert_drawn(player, layout, stick, kind=7, timeout=5, needle=None):
         if time.time() - t > timeout:
             pytest.fail(str(bad))
         time.sleep(.2)
+
+
+def foreign(layout, screen):
+    """how many pixels of the two waveforms have a colour that ours never have. A cue's edges can: some hundred"""
+    v = struct.unpack_from("<14H", layout.b, layout.look)           # bands and their mixtures, beat, bar, loop, overview
+    half = [(c >> 11) // 2 << 11 | (c >> 5 & 63) // 2 << 5 | (c & 31) // 2 for c in v[11:]]
+    x0, y0, x1, y1 = layout.wave
+    mine = [*v, *half, 0, WHITE, RED]
+    return [int((~np.isin(box, mine)).sum()) for box in (screen[y0 + 20:y1 - 20, x0:x1], screen[BOTTOM[1] + 20:BOTTOM[1] + 60, BOTTOM[0]:BOTTOM[2]])]
+
+
+def assert_no_flash(player, layout, seconds):
+    """to the next track, and never the firmware's own waveforms, which are blue"""
+    old, n, t = player.title(), 0, time.time()
+    player.d.key("0x12:0x02:150")
+    while time.time() - t < seconds:
+        there = foreign(layout, player.screen())
+        n += 1
+        assert max(there) < 1000, f"{there} pixels of another colour, {time.time() - t:.2f} s after the key"
+    assert player.title() != old and n > 10 * seconds
 
 
 def flags(player, i=None):
@@ -247,6 +268,31 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
     track.touch(400, 440, 300)                              # stopped: it jumps, and the line has done its work
     track.wait(lambda: not line(), "no green line", 4)
     assert_drawn(track, layout, stick)
+
+
+def test_no_other_waveform_flashes_up_first(track, layout):
+    assert_no_flash(track, layout, 2.5)
+
+
+def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, tmp_path):
+    from pyfatfs.PyFatFS import PyFatFS
+    image = str(tmp_path / "bare.img")
+    shutil.copyfile(STICK, image)
+    fs = PyFatFS(image, offset=63 * 512)
+    fs.removetree("/PIONEER")
+    fs.close()
+    player = start()
+    player.d.unplug()
+    time.sleep(2)
+    player.d.plug(image)
+    time.sleep(3)
+    for key in ["0x13:0x04"] + 5 * ["0x11:0x01"]:           # FOLDER, and its first line four times: down to the track
+        player.key(key)
+        time.sleep(2)
+    player.touch(165, 37)                                   # BROWSE: back
+    player.wait(lambda: player.u32(MODEW) == 1 and player.title() == "Midnight Drive", "the track", 6)
+    player.wait(lambda: (player.screen()[BOTTOM[1]:BOTTOM[3], 80:780] == WHITE).sum() > 2000, "the original's overview: a bar", 8)
+    assert player.u32(TRACK) == 0 and player.alive()
 
 
 def test_track_without_the_file_uses_its_colours(start, layout, stick):

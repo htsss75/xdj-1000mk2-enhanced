@@ -22,6 +22,7 @@ WAVE_PTR, WAVE = 0x09535FEC, 0x095345DA
 TOUCH_PTR, TOUCH = 0x0949D2E4, 0x0950D29C
 PANEL_PTR, PANEL = 0x0949CD88, 0x09248BE4
 HEADER_PTR, HEADER = 0x0954CF84, 0x095140C4
+LINK_PTR, LINK = 0x092BD1B8, 0x092CAA82
 
 # the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
 EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
@@ -30,19 +31,20 @@ EXFAT_HOOKS = ((0x09280D60, 0x09281694), (0x09281708, 0x093A52D2), (0x09281714, 
 UNPARTITIONED = 0x0809B9E0, b"BSD  4.4", b"EXFAT   "       # a name the firmware accepts in sector 0 of a stick without partitions
 
 
-def install(out=deck.RUN):
-    """put ui.bin, ui.blob and, if it was built, exfat.bin from the folder `out` into the running deck; the address of its counters"""
+def install(out=deck.RUN, d=deck):
+    """put ui.bin, ui.blob and, if it was built, exfat.bin from the folder `out` into the running deck d; the address of its counters"""
     if os.path.exists(os.path.join(out, "exfat.bin")):
-        install_exfat(out)
+        install_exfat(out, d)
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel, header = struct.unpack_from("<10I", code)
+    magic, entry, text, on, count, load, wave, touch, panel, header, _, link = struct.unpack_from("<12I", code)
     assert magic == 0x31304B44
-    g = deck.Gdb()
+    g = d.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
-                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER)):
+                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER),
+                           (LINK_PTR, LINK)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
@@ -54,6 +56,7 @@ def install(out=deck.RUN):
         g.write(TOUCH_PTR, struct.pack("<I", touch))
         g.write(PANEL_PTR, struct.pack("<I", panel))
         g.write(HEADER_PTR, struct.pack("<I", header))
+        g.write(LINK_PTR, struct.pack("<I", link))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:
@@ -61,12 +64,12 @@ def install(out=deck.RUN):
     return count
 
 
-def install_exfat(out=deck.RUN):
+def install_exfat(out=deck.RUN, d=deck):
     """put exfat.bin from the folder `out` into the running deck. It works from the next stick on"""
     code = open(os.path.join(out, "exfat.bin"), "rb").read()
     magic, *new = struct.unpack_from("<6I", code)
     assert magic == 0x31304645 and len(code) <= EXFAT_END - EXFAT
-    g = deck.Gdb()
+    g = d.Gdb()
     try:
         at, stock, name = UNPARTITIONED
         assert g.read(at, len(stock)) == stock
