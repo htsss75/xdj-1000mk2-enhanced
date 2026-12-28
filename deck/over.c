@@ -35,6 +35,7 @@ static struct {
     u32 said, message;              /* a message was in the lists of this picture; the bands are out of its way */
     u32 sum;                        /* of the firmware's table, if that is drawn */
     u32 looks;                      /* wave.looks when it was painted */
+    u32 bar;                        /* "ending" when the bar was painted */
     u32 needle, drawn;              /* where a finger on the overview would jump to: its column + 1, 0 = none */
 } over;
 
@@ -42,6 +43,8 @@ static int over_ours(void) { return wave.kind && wave.small && wave.nsmall && wa
 static void over_look(void) { over.next = 0; over.n[!over.shown] = 0; over.hurry = 1; }
 
 static u16 strip[ROWS][CHUNK];
+
+static u32 bar(void) { return over.bar == 1u ? SOON : over.bar ? look()->beat : 0xFFFFu; }        /* of what is still to be played */
 
 static void put(u32 shape, int from, int x, int y, u32 col, int a, int b)
 {
@@ -90,7 +93,7 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
         u32 v = in[y < a ? 0 : y < b ? 1 : 2];
         *o = (u16)(half ? v >> 1 & half : v);
     }
-    for (int y = BAR; y < BAR + 3; y++) q[y * CHUNK] = half ? k->beat : 0xFFFFu;
+    for (int y = BAR; y < BAR + 3; y++) q[y * CHUNK] = (u16)(half ? k->beat : bar());
     if (!c || (u32)c * wave.len / w / 9000u != (u32)(c - 1) * wave.len / w / 9000u)
         for (int y = FOOT; y < FOOT + 6; y++) q[y * CHUNK] = 0xFFFFu;
 }
@@ -129,6 +132,18 @@ static void over_range(int a, int b)
     int lo = (X0 - 8) & ~1, hi = (X0 + WIDTH + 9) & ~1;
     a = a < lo ? lo : a & ~1; b = b > hi ? hi : (b + 1) & ~1;
     for (; a < b; a += CHUNK) over_cols(a, a + CHUNK < b ? a + CHUNK : b);
+}
+
+static void bar_paint(void)
+{
+    u32 c = bar();
+    for (int y = Y0 + BAR; y < Y0 + BAR + 3; y++) {
+        int x = X0 + over.head + 3, e = X0 + WIDTH;
+        if (x < e && x & 1) L[y * 800 + x++] = (u16)c;
+        for (; x + 1 < e; x += 2) *(volatile u32 *)(L + y * 800 + x) = c | c << 16;
+        if (x < e) L[y * 800 + x] = (u16)c;
+    }
+    if (over.drawn) over_range(X0 + (int)over.drawn - 2, X0 + (int)over.drawn + 2);
 }
 
 static u32 among(const mark_t *m, const mark_t *list, u32 n)
@@ -184,10 +199,12 @@ static void over_paint(void)
         over_shown = wave.serial; over.looks = wave.looks;
         if (over.serial != wave.serial) { over.serial = wave.serial; over.n[over.shown] = 0; over_look(); }
         over.head = head; over.colour = playhead; over.drawn = over.needle; over.message = said;
+        over.bar = ending;
         over_range(0, 800);
         return;
     }
     if (said != over.message) { over.message = said; over_range(MSG_X, MSG_X + MSG_W); }
+    if (over.bar != ending) { over.bar = ending; bar_paint(); }
     if (head != old || over.colour != playhead) {
         over.head = head; over.colour = playhead;
         over_range(X0 + (head < old ? head : old) - 1, X0 + (head < old ? old : head) + 3);

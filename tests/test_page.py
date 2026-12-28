@@ -4,7 +4,7 @@ import time
 
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import SETTINGS, SHORTCUT, TAG_LIST, near
+from layout import SETTINGS, SHORTCUT, SOON, TAG_LIST, near
 from test_screen import NAV, clock, lamp, shows
 
 PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
@@ -110,7 +110,7 @@ def test_time_played(player, layout):
             def right():
                 a, s, b = player.u32(POSMS), player.screen(), player.u32(POSMS)
                 times = {clock(max(0, player.u32(LENMS) - p) if left else p) for p in range(max(a - 200, 0), b + 200, 50)}
-                return any(shows(s, layout, "remain", t) for t in times) and lamp(s, layout, "time played") != left
+                return any(shows(s, layout, "remain", t, colour=c) for t in times for c in (None, SOON)) and lamp(s, layout, "time played") != left
             player.wait(right, f"the time, left={left}", 4)
             if is_up(player):
                 player.touch(*CLOSE)

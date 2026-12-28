@@ -13,6 +13,8 @@ For people who want to read, build or change the code. The [README](../README.md
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, player and track number, time left or played (the TIME MODE key), tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
+| The eye next to the title hides it, and the cover, until it is touched again or the player is switched off | |
+| The last 30 seconds: the bar under the overview flashes while the track plays, as on the original, and the time is red | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
 | SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation and the waveform's colours. All but the last two are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |

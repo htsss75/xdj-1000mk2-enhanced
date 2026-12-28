@@ -8,8 +8,8 @@
  *
  * Those of ours are kept with them. The firmware packs its own into 8 bytes, of
  * which it never uses the last and writes it back as it was. There: 0x40, and
- * two bits for each of ours. (PACKED holds the
- * bytes twice, for STORE to see what is new.) */
+ * two bits for each of ours. (PACKED holds the bytes twice, for STORE to see
+ * what is new.) */
 #define TIMEMODE  0x0E341338u       /* 1: the time left, 0: the time played */
 #define SETTIME   0x09547F90u       /* (that) */
 #define SETACUE   0x094972F0u       /* (1 = on): and noted */
@@ -84,7 +84,7 @@ static void page_turn(void)
     cover.drawn = !cover.there;
     refresh(0, 0, 800, sheet()->rows);
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < 32u; i++, l++) if (l->y < sheet()->rows) shown &= ~(1u << i);
+    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < sheet()->rows) shown[i >> 5] &= ~(1u << (i & 31u));
 }
 
 static void page_paint(void)

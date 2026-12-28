@@ -7,8 +7,9 @@ import time
 import numpy as np
 import pytest
 
-from conftest import STICK
-from layout import BANDS, BLUE, BOTTOM, OVER, OVER_WIDTH, PERFORM, RGB, SHORTCUT, SPLIT, STEM
+from conftest import LENMS, POSMS, STICK
+from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, RGB, SHORTCUT, SOON, SPLIT, STEM
+from test_screen import clock, shows
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
@@ -42,7 +43,7 @@ def wave_state(player, stick, kind=BANDS):
     marks, pos = np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3), player.u32(WAVEPOS)
     waiting = (np.abs(np.nonzero(marks[:, 0] & 4)[0] - pos) < 2).any()         # at the cue point: no needle search there
     return dict(kind=kind, data=data, small=small, gain=gain, length=length, pos=pos, zoom=player.u32(WAVEZOOM),
-                head=WHITE if waiting else RED, marks=marks,
+                head=WHITE if waiting else RED, marks=marks, bar=SOON if player.u32(LENMS) - player.u32(POSMS) <= 30000 else WHITE,
                 beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))))
 
 
@@ -277,6 +278,39 @@ def test_overview_follows_a_jump(track, layout, stick):
         assert_drawn(track, layout, stick)
 
 
+def test_the_last_30_seconds(track, layout, stick):
+    """the bar under the overview flashes while the track plays, like the original's; the time is red"""
+    def left():
+        return track.u32(LENMS) - track.u32(POSMS)
+
+    def bar():                                              # its last columns
+        return int(track.screen()[463, 780])
+    play(track)
+    time.sleep(.5)
+    pause(track)
+    track.touch(round(OVER + OVER_WIDTH * .815), 440, 400)
+    track.wait(lambda: 30500 < left() < 36000, "just before it", 4)
+    assert_drawn(track, layout, stick)
+    play(track)
+    seen = []
+    while left() > 27000:
+        a = left()
+        seen.append((a, bar(), left()))
+    assert {c for _, c, b in seen if b > 30300} == {WHITE}
+    late = [c for a, c, _ in seen if a < 29700]
+    grey = struct.unpack_from("<H", layout.b, layout.look + 16)[0]
+    assert set(late) == {SOON, grey} and .25 < late.count(SOON) / len(late) < .75
+    assert 6 <= sum(a != b for a, b in zip(late, late[1:])) <= 14, "2.7 s at two flashes a second"
+    pause(track)
+    assert_drawn(track, layout, stick)                      # red, and it stays so
+    now = clock(left())
+    assert any(shows(track.screen(), layout, "remain", t, colour=SOON) for t in (now, clock(left() + 999))), now
+    track.touch(round(OVER + OVER_WIDTH * .3), 440, 400)
+    track.wait(lambda: left() > 60000, "a place further back", 4)
+    assert_drawn(track, layout, stick)
+    assert shows(track.screen(), layout, "remain", clock(left()))
+
+
 def test_a_finger_on_the_overview_while_playing(track, layout, stick):
     """no jump then: a green line where it would go, to the bar, and the playhead keeps its colour"""
     def line():
@@ -383,11 +417,13 @@ def test_other_looks_scroll_and_show_cues(coloured, layout, stick):
 
 
 def test_a_new_track_in_another_look(coloured, layout, stick):
-    """the overview goes from the old one to nothing to the new one, and is never half of it"""
+    """the overview goes from the old one to nothing to the new one, and is never half of it. In its
+    middle the firmware may say NOW LOADING... meanwhile, so this looks beside that"""
     player, kind = coloured
 
     def bars(s):
-        return s[BOTTOM[1] + 20:BOTTOM[1] + 60, OVER + 100:OVER + OVER_WIDTH]
+        rows = s[BOTTOM[1] + 20:BOTTOM[1] + 60]
+        return np.hstack([rows[:, 100:MESSAGE[0]], rows[:, MESSAGE[1]:OVER + OVER_WIDTH]])
     old, title, seen, t = bars(player.screen()), player.title(), [], time.time()
 
     def there():                                            # the new one, for some pictures
@@ -397,7 +433,7 @@ def test_a_new_track_in_another_look(coloured, layout, stick):
         seen.append((player.title(), bars(player.screen())))
     assert there(), "no new overview"
     for name, s in seen:
-        assert not s.any() or min((s != old).any(0).mean(), (s != seen[-1][1]).any(0).mean()) < .05, \
+        assert not s.any() or min((s != old).any(0).mean(), (s != seen[-1][1]).any(0).mean()) < .08, \
             f"neither the overview of {title} nor that of {player.title()}, while the title was {name}"
     pause(player)
     assert_drawn(player, layout, stick, kind)

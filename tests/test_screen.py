@@ -4,7 +4,7 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, LENMS, MODEW, POSMS
-from layout import BROWSE, INFO, PERFORM
+from layout import BROWSE, EYE, INFO, PERFORM, SOON
 from make_test_tracks import TRACKS
 
 # our button, the original one that closes the screen again, the screen
@@ -58,7 +58,7 @@ def test_remaining_time_follows(player, layout):
     s = player.screen()
     b = player.u32(POSMS)
     left = {clock(max(0, player.u32(LENMS) - p)) for p in range(a - 200, b + 200, 50)}
-    assert any(shows(s, layout, "remain", t) for t in left), left
+    assert any(shows(s, layout, "remain", t, colour=c) for t in left for c in (None, SOON)), left
 
 
 @pytest.mark.parametrize("name,key", [("quantize", "0x13:0x01"), ("mt", "0x14:0x04")])
@@ -122,3 +122,24 @@ def test_other_screens_come_and_go(player, layout, name):
     player.touch(*back)
     player.wait(lambda: player.u32(MODEW) == 1 and player.count("full paints") == paints + 1, "the player again")
     player.wait(lambda: not (player.screen() != layout.background)[layout.still()].any(), "a clean repaint", 4)
+
+
+def test_the_eye_hides_the_title(player, layout):
+    """and the cover; the next track's too, until it is touched again"""
+    def cover():
+        return player.screen()[6:47, 62:102]
+    def state(is_hidden):
+        s = player.screen()
+        return lamp(s, layout, "title hidden") == is_hidden and shows(s, layout, "title", "" if is_hidden else player.title())
+    assert state(False)
+    player.touch(*EYE, 150)
+    player.wait(lambda: state(True), "no title", 3)
+    assert np.array_equal(cover(), layout.background[6:47, 62:102])
+    player.next_track()
+    assert state(True) and np.array_equal(cover(), layout.background[6:47, 62:102])
+    player.key("0x13:0x04")                                 # BROWSE, and back: all of it is painted again
+    player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
+    player.touch(*NAV["browse"][1])
+    player.wait(lambda: player.u32(MODEW) == 1 and state(True), "the playing screen, still without a title", 5)
+    player.touch(*EYE, 150)
+    player.wait(lambda: state(False), "the title", 3)

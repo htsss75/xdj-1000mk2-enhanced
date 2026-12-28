@@ -86,7 +86,7 @@ static void cover_paint(void)
     }
     if (cover.drawn) return;
     cover.drawn = 1;
-    if (!cover.there) { picture(COVER_X, COVER_Y, COVER_X + COVER_W, COVER_Y + COVER_H); return; }
+    if (!cover.there || hidden) { picture(COVER_X, COVER_Y, COVER_X + COVER_W, COVER_Y + COVER_H); return; }
     const u16 *p = cover.small;
     for (int y = COVER_Y; y < COVER_Y + COVER_H; y++) {
         volatile u32 *o = (volatile u32 *)(L + y * 800 + COVER_X);

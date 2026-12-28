@@ -9,12 +9,15 @@ import numpy as np
 
 BOTTOM = (60, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
 OVER, OVER_WIDTH = 68, 724                      # the track in it: first column, columns
+MESSAGE = 166, 694                              # and the firmware's messages, such as EMERGENCY LOOP
+SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
+EYE = 378, 42
 STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
-         "grid": 27, "with key": 28, "over link": 29, "time played": 30}
+         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20}
@@ -196,7 +199,7 @@ class Layout:
                 r, g, l = col >> 11, col >> 5 & 63, col & 31
                 col = r // 2 << 11 | g // 2 << 5 | l // 2
             out[60 - len(col):60, x] = col[::-1]
-            out[62:65, x] = beat if x < head else 0xFFFF
+            out[62:65, x] = beat if x < head else w.get("bar", 0xFFFF)
         minute = [min(x for x in range(width) if x * length // width >= m) for m in range(0, (width - 1) * length // width + 1, 9000)]
         out[67:73, minute] = 0xFFFF
         box = BOTTOM

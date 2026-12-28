@@ -3,13 +3,13 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, screens, settings, exfat, link
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
 screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
-looks of our waveform, next to the only one there. exfat: an exFAT stick is put in and a track loaded from it.
+looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
@@ -47,8 +47,9 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
+         "title": ("titre-cache",), "end": ("fin-du-morceau",),
          "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",)}
-SAME = dict.fromkeys(STEPS["colours"], "pause")          # the original's picture for a step it does not have
+SAME = dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause")          # the original's picture for a step it does not have
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -201,6 +202,11 @@ def run(build, out, folder, covers, exfat, parts):
                 choose(("wave", value))
                 shot(step)
             choose(("wave", 0))
+        if build and "title" in parts:
+            deck.touch(378, 42)
+            time.sleep(1)
+            shot("titre-cache")
+            deck.touch(378, 42)
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0E:255:50:rot", ("127.0.0.1", deck.KEYPORT))
         time.sleep(1)
         shot("zoom")
@@ -213,6 +219,20 @@ def run(build, out, folder, covers, exfat, parts):
         shot("boucle")
         d = marks() & ~np.uint32(0x18)
         print("marks:", [(int(i), hex(d[i])) for i in np.nonzero(d)[0]])
+
+    def end():
+        key("0x10:0x04", 1)                     # out of the loop
+        play(False)
+        n = deck.peek(WAVE_LEN)[0]
+        spot = (round(68 + 724 * .82), 440) if build else (round(116 + 504 * .82), 440)
+        until(lambda: deck.touch(*spot), lambda: abs(deck.peek(WAVEPOS)[0] / n - .82) < .03, "needle search")
+        play(True)
+        while n - deck.peek(WAVEPOS)[0] > 28 * 150:
+            time.sleep(.2)
+        for _ in range(60):                     # the bar flashes: when it is lit
+            shot("fin-du-morceau")
+            if max(Image.open(os.path.join(out, "fin-du-morceau.png")).convert("RGB").getpixel((600, 463 if build else 431))) > 200:
+                break
 
     def closed():
         return deck.peek(MODEW)[0] == 1 and not deck.peek(POPUP)[0] & 8
@@ -286,6 +306,8 @@ def run(build, out, folder, covers, exfat, parts):
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
+        if "end" in parts:
+            end()
         if "screens" in parts:
             key("0x10:0x04", 1.5)               # out of the loop
             screens()
@@ -397,4 +419,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or ([p for p in STEPS if p != "colours"] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

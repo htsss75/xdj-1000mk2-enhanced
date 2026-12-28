@@ -10,7 +10,7 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import BPM100, LENMS, MODEW, ROOT
-from layout import LAMPS
+from layout import EYE, LAMPS
 from make_test_tracks import TRACKS
 from PIL import Image
 from test_screen import NAV, clock, lamp, shows
@@ -145,6 +145,19 @@ def test_covers_change_with_the_track(covers, layout):
             covers.wait(lambda: has_cover(covers.screen(), title), f"the cover of {title}", 5)
     other = {ALBUM[0]: ALBUM[1], ALBUM[1]: ALBUM[0]}[covers.title()]
     assert not has_cover(covers.screen(), other)            # or the comparison says nothing
+
+
+def test_the_eye_hides_the_cover_too(covers, layout):
+    for title in ALBUM:                                     # of the next track as well
+        to(covers, title)
+        covers.wait(lambda: has_cover(covers.screen(), title), "the cover", 5)
+        covers.touch(*EYE, 150)
+        covers.wait(lambda: no_cover(covers.screen(), layout) and shows(covers.screen(), layout, "title", ""), "nothing", 3)
+        to(covers, next(t for t in ALBUM if t != title))
+        time.sleep(1.5)
+        assert no_cover(covers.screen(), layout)
+        covers.touch(*EYE, 150)
+        covers.wait(lambda: has_cover(covers.screen(), covers.title()), "the cover again", 5)
 
 
 def test_cover_is_asked_for_when_the_firmware_has_not_got_it(covers):

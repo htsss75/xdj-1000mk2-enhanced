@@ -102,13 +102,18 @@ u32 ui_on = 1;
 /* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
  * 7 waveform columns drawn, 8 whole waveforms drawn, 9 stock waveforms saved */
 u32 ui_count[10];
-static u32 painted, last[MAXF], shown;     /* shown: one bit per lit lamp */
+static u32 painted, last[MAXF], shown[2];  /* shown: one bit per lit lamp */
+#define SHOWN(i) (shown[(i) >> 5] >> ((i) & 31u) & 1u)
+#define MAXL 64u
 static u32 over_shown;              /* the track whose overview is on the picture */
 static u32 settled;                 /* until this picture the header's texts may still change */
 #define SETTLE 60u
+#define TITLE_X 122                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 u32 ui_page;                        /* 1: the page of settings is up, see page.c */
 static u32 page_want, page_ask;     /* what a finger asked for: that it is up or not; a setting, 0x10000 | which << 8 | value */
+static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
+static u32 ending;                  /* 1: 30 s or less are left; 2: the same, and the bar under the overview is dark for the moment */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
@@ -183,6 +188,7 @@ typedef struct { u32 len, clock; int tempo; } now_t;        /* clock: the time t
 #define GREEN 0x07E0u
 static u16 tone(int src, u16 col)
 {
+    if (src == 2 || src == 3) return ending ? SOON : col;
     if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
     if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
     if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
@@ -196,10 +202,10 @@ static u32 key(int src, const now_t *n)
     u32 v = 0, ok = n->len != 0;
     switch (src) {
     case 1:
-        for (u32 i = 0, c; i < 90u && (c = R16(TITLE + 2u * i)); i++) v = v * 33u ^ c;
+        for (u32 i = 0, c; !hidden && i < 90u && (c = R16(TITLE + 2u * i)); i++) v = v * 33u ^ c;
         break;
-    case 2: v = ok ? n->clock / 1000u : 0x7FFFFFu; break;
-    case 3: v = ok ? n->clock : 0x7FFFFFu; break;
+    case 2: v = ok ? n->clock / 1000u << 1 | (ending != 0) : 0x7FFFFFu; break;
+    case 3: v = ok ? n->clock << 1 | (ending != 0) : 0x7FFFFFu; break;
     case 4: v = n->len; break;
     case 5: case 6: v = ok << 16 | (R32(BPM100) & 0xFFFFu); break;
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
@@ -228,7 +234,7 @@ static void value(int src, const now_t *n, char *o)
     if (src < 11) bpm = (bpm + 5u) / 10u;
     int beats = ok && bpm < 6000u && (bpm || src >= 11);
     switch (src) {
-    case 1: o = title(o); break;
+    case 1: if (!hidden) o = title(o); break;
     case 2: if (ok) o = minsec(o, n->clock); else { *o++ = '-'; *o++ = '-'; *o++ = ':'; *o++ = '-'; *o++ = '-'; } break;
     case 3: if (ok) { *o++ = '.'; *o++ = (char)('0' + n->clock / 100u % 10u); o = two(o, n->clock % 100u); } break;
     case 4: if (ok) o = minsec(o, n->len); break;
@@ -338,6 +344,7 @@ static u32 lit(u32 which)
     if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master */
     if (which == 29u) return link_player() != 0;
     if (which == 30u) return R32(REMAINS) != 1;
+    if (which == 31u) return hidden;
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
 
@@ -354,19 +361,18 @@ static int covered(int y) { return ui_page && y < ((const page_t *)(BLOB + B->pa
 static void lamps(void)
 {
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    u32 n = B->nlamps < 32u ? B->nlamps : 32u, on = 0;
-    for (u32 i = 0; i < n; i++) if (!covered(l[i].y)) on |= lit(l[i].which) << i;
-    u32 change = on ^ shown;
-    if (!change) return;
-    shown = on;
+    u32 n = B->nlamps < MAXL ? B->nlamps : MAXL, on[2] = {0, 0}, change[2];
+    for (u32 i = 0; i < n; i++) if (!covered(l[i].y)) on[i >> 5] |= lit(l[i].which) << (i & 31u);
+    for (int k = 0; k < 2; k++) { change[k] = on[k] ^ shown[k]; shown[k] = on[k]; }
+    if (!(change[0] | change[1])) return;
     for (u32 i = 0; i < n; i++, l++)    /* those that go out first: another may light up in the same place */
-        if (change & ~on & 1u << i) {
+        if (change[i >> 5] & ~on[i >> 5] & 1u << (i & 31u)) {
             picture(l->x, l->y, l->x + l->w, l->y + l->h);
             refresh(l->x, l->y, l->x + l->w, l->y + l->h);
         }
     l -= n;
     for (u32 i = 0; i < n; i++, l++) {
-        if (!(change & on & 1u << i)) continue;
+        if (!(change[i >> 5] & on[i >> 5] & 1u << (i & 31u))) continue;
         refresh(l->x, l->y, l->x + l->w, l->y + l->h);
         const u16 *p = (const u16 *)(BLOB + l->lit);
         for (int y = 0; y < l->h; y++)
@@ -390,6 +396,17 @@ static int tempo(void)
     return (int)R32(FADER) * (R32(RANGENO) == 4u ? 10 : 1);
 }
 
+/* the original's warning: from 30 s before the end the bar under the overview flashes, while the track plays */
+#define WARNING 30000u
+static u32 near_end(u32 len, u32 pos)
+{
+    static u32 was, moved;
+    if (pos != was) { was = pos; moved = ui_count[0]; }
+    u32 left = len > pos ? len - pos : 0;
+    if (!len || left > WARNING) return 0;
+    return ui_count[0] - moved < 12u && left >> 8 & 1u ? 2 : 1;
+}
+
 static void paint(void)
 {
     char s[96];
@@ -399,10 +416,11 @@ static void paint(void)
     if (n.len > 100u * 60000u) n.len = 0;
     n.clock = R32(REMAINS) != 1 ? pos : n.len > pos ? n.len - pos : 0;
     n.tempo = tempo();
+    ending = near_end(n.len, pos);
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
-        shown = 0;
+        shown[0] = shown[1] = 0;
         over_shown = 0;
         stem = 0xFFFF;
         glowing = 0;
@@ -413,6 +431,7 @@ static void paint(void)
     }
     unglow();
     page_turn();
+    if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
     const field_t *d = (const field_t *)(BLOB + B->fields);

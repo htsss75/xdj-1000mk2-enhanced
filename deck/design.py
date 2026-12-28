@@ -25,7 +25,7 @@ File, little endian (read by ui.c):
   button : s16 touch area x0 y0 x1 y1, box x0 y0 x1 y1, x, y; u16 wide; u8 kind, byte,
            mask, pad[3]. Kind 1: the firmware's own button is at x, y; 2: a key, this
            bit of the panel's report; 3: the box stands for x .. x + wide at y; 4: sets
-           setting "byte" to the value "mask"; 5: "mask" 1 opens the page of settings, 0 closes it
+           setting "byte" to the value "mask"; 5: "mask" 1 opens the page of settings, 0 closes it; 6: hides the title, or shows it
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
            of 1/150 s per column, Q8, for the 5 zoom levels), QUANTIZE when on; overview rows per
@@ -85,7 +85,7 @@ WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
-         "grid": 27, "with key": 28, "over link": 29, "time played": 30}
+         "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10}
 
 
@@ -149,13 +149,13 @@ class Screen:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
 
-    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, grow=4, area=None):
+    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, grow=4, area=None):
         """box (last pixels inside) answers like the firmware's button at spot, or like a key; or it sets
-        choice = (setting, value), or opens (page=1) or closes (0) the page of settings. area: where a finger counts,
+        choice = (setting, value), or opens (page=1) or closes (0) the page of settings, or hides the title (eye). area: where a finger counts,
         if not grow pixels around the box"""
         x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
         area = area or (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
-        kind = 1 if spot else 2 if key else 3 if strip else 4 if choice else 5
+        kind = 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 5
         key = key or choice or (0, page or 0)
         x, y, wide = strip or (*(spot or (0, 0)), 0)
         self.hits.append((*area, x0, y0, x1, y1, x, y, wide, kind, *key))
@@ -223,6 +223,26 @@ def note(s, x, y, col=WHITE):
     s.img.paste(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
 
 
+def eye(s, x, y, open_):
+    """18 x 13, its middle at x, y: the title is seen, or it is not"""
+    k, w, h = 8, 20, 14
+    m = Image.new("L", (w * k, h * k), 0)
+    d = ImageDraw.Draw(m)
+    r, up = 11.5, 6.8                                           # the lids: two circles that meet in the corners
+    lens = Image.new("L", m.size, 0)
+    a, b = Image.new("L", m.size, 0), Image.new("L", m.size, 0)
+    ImageDraw.Draw(a).ellipse([v * k for v in (w / 2 - r, h / 2 + up - 1.5 - r, w / 2 + r, h / 2 + up - 1.5 + r)], fill=255)
+    ImageDraw.Draw(b).ellipse([v * k for v in (w / 2 - r, h / 2 - up + 1.5 - r, w / 2 + r, h / 2 - up + 1.5 + r)], fill=255)
+    lens.paste(a, (0, 0), b)
+    m.paste(255, (0, 0), lens)
+    d.ellipse([v * k for v in (w / 2 - 4, h / 2 - 4, w / 2 + 4, h / 2 + 4)], fill=0)
+    d.ellipse([v * k for v in (w / 2 - 2.2, h / 2 - 2.2, w / 2 + 2.2, h / 2 + 2.2)], fill=255)
+    if not open_:
+        d.line([v * k for v in (3.6, h - .4, w - 2.4, 0.4)], fill=0, width=round(3.4 * k))
+        d.line([v * k for v in (3, h - 1, w - 3, 1)], fill=255, width=round(1.5 * k))
+    s.img.paste(WHITE if open_ else ORANGE, (x - w // 2, y - h // 2), m.resize((w, h), Image.LANCZOS))
+
+
 def build():
     s = Screen()
     # ---- top bar
@@ -249,6 +269,8 @@ def build():
     s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
+    s.lamp("title hidden", (368, 35, 387, 48), lambda: eye(s, 378, 42, True), lambda: eye(s, 378, 42, False))
+    s.touch((368, 35, 387, 48), eye=True, area=(330, 24, 392, 53))
     s.touch((0, 0, 53, 52), (51, 262), grow=0)                  # USB
     x = 394
     for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)), (["MENU"], 48, (567, 37)),

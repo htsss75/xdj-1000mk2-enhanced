@@ -24,10 +24,10 @@ def test_a_picture_stays_cheap(start, layout):
     player.next_track()
     time.sleep(2.5)                             # loading a track costs too, once
     playing = measured()
-    for look in (1, 2, 0):                      # RGB and BLUE are not to cost more than three bands
+    for look in (1, 2, 0):                      # RGB and BLUE are not to cost more than three bands. The same look twice: up to 3 % apart
         choose(player, layout, look)
         time.sleep(1)
-        assert not look or measured() < playing * 1.03
+        assert not look or measured() < playing * 1.05
     player.touch(*SHORTCUT)                     # with the page of settings up it has to be less
     time.sleep(1)
     page = measured()

@@ -13,7 +13,7 @@
 #define PANEL     0x09248BE4u       /* the first thing the panel report's decoder calls */
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
 
-enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5 };
+enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6 };
 
 static const hit_t *volatile held;  /* the button under the finger */
 static u32 pen;                     /* 0 no finger, 1 not for us, 2 ours */
@@ -33,6 +33,7 @@ void ui_touch(int *x, int *y)
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
             if (h->kind == CHOICE) page_ask = 0x10000u | (u32)h->byte << 8 | h->mask;   /* done at once, by the drawing task */
             else if (h->kind == PAGE) page_want = h->mask;
+            else if (h->kind == EYE) hidden = !hidden;
             else held = h;
             break;
         }
@@ -67,10 +68,10 @@ static void unglow(void)            /* before the values and lamps are looked at
     refresh(g->box[0], g->box[1], g->box[2], g->box[3]);
 #define MEETS(a0, b0, a1, b1) ((a0) < g->box[2] && (a1) > g->box[0] && (b0) < g->box[3] && (b1) > g->box[1])
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < 32; i++, l++) {
-        if (!(shown >> i & 1u) || !MEETS(l->x, l->y, l->x + l->w, l->y + l->h)) continue;
+    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) {
+        if (!SHOWN(i) || !MEETS(l->x, l->y, l->x + l->w, l->y + l->h)) continue;
         picture(l->x, l->y, l->x + l->w, l->y + l->h);      /* all of it: it may be larger than the button */
-        shown &= ~(1u << i);
+        shown[i >> 5] &= ~(1u << (i & 31u));
     }
 #undef MEETS
 }
