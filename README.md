@@ -20,7 +20,7 @@ Same player, same buttons, same rekordbox sticks.
 
 > [!TIP]
 > **Support the project** ☕<br>
-> XDJ-1000MK2 Enhanced is free, and I build it in my spare time. If you like where it is going, you can [buy me a coffee on Ko-fi](https://ko-fi.com/htsss). Thank you!
+> XDJ-1000MK2 Enhanced is free and open source. If you like where it is going, you can [buy me a coffee on Ko-fi](https://ko-fi.com/htsss). Thank you!
 
 ## Before and after
 
