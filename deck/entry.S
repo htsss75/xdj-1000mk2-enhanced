@@ -26,6 +26,7 @@ _ui_head:
         .long   _ui_beat                /* plain C, in place of what takes another player's beat */
         .long   _ui_tempo               /* plain C, in place of what sends the tempo to the sound processor */
         .long   _ui_pad                 /* plain C, in place of what the original's MEMORY button does */
+        .long   _ui_keys                /* plain C, in place of the last call of the key decoder */
 
         .macro  hook name, func, stock, done
         .global \name

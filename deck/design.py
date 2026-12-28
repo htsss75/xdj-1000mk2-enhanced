@@ -98,8 +98,8 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
          "plays": 40, "stands": 41, "is master": 42, "is synced": 43,                       # on a card
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
 
 
 def font(face, size):
@@ -240,6 +240,11 @@ def note(s, x, y, col=WHITE):
     s.img.paste(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
 
 
+def tick(s, x, y, col=WHITE):
+    """in the note's place"""
+    s.poly([(x + dx, y - 15 + dy) for dx, dy in ((0, 9), (2, 7), (4.6, 9.9), (10.4, 3), (12.2, 4.8), (4.7, 13.7))], col)
+
+
 def eye(s, x, y, open_):
     """18 x 13, its middle at x, y: the title is seen, or it is not"""
     k, w, h = 8, 20, 14
@@ -278,7 +283,7 @@ def build():
     s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
     s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
     note(s, 77, 34, (160, 160, 160))
-    note(s, 107, 26)
+    s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
     s.live("title", 124, 26, (122, 4, 388, 32), "title", 20)
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE)
@@ -415,8 +420,10 @@ def build():
     s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
     s.live("beatvalue", 37, 413, (22, 401, 52, 417), "regular", 13, EDGE, 1)         # ORANGERED when it is on
     s.touch((3, 399, 54, 418), key=(0x13, 0x01), area=(0, 393, 62, 437))
-    s.text(29, 430, "BEAT LOOP", "regular", 8, GREY, 1, 0.2)
-    s.live("loop", 29, 449, (4, 432, 54, 453), "regular", 18, ORANGE, 1)            # grey when no loop is running
+    # while it is chosen with TAG TRACK and the rotary selector it has a frame, like a pad
+    s.lamp("choosing", (3, 421, 54, 453), lambda: s.text(29, 430, "BEAT LOOP", "regular", 8, GREY, 1, 0.2),
+           lambda: (s.box(3, 421, 54, 453, PANEL, ORANGE, 4, 2), s.text(29, 431, "BEAT LOOP", "regular", 7.5, WHITE, 1, 0.1)))
+    s.live("loop", 29, 449, (8, 433, 50, 451), "regular", 18, ORANGE, 1)            # grey when no loop is running
     s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
            lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
     s.touch((3, 456, 54, 475), (51, 427), area=(0, 437, 62, H))
@@ -508,6 +515,7 @@ def build_page():
                                                  ("3BAND", 0, [WHITE, (247, 157, 29), (30, 110, 180)])), PANEL, high=38)
     p.switch(472, 141, "Phase Meter", "phase", (("WAVE", 0), ("TYPE 1", 1), ("TYPE 2", 2)), PANEL, high=38)
     p.switch(472, 205, "Key", "key", (("AUTO", 0), ("Am", 1), ("8A", 2)), PANEL, high=38)
+    p.switch(664, 205, "Vinyl Release", "vinyl", (("KNOB", 0), ("INSTANT", 1)), PANEL, high=38)
     p.text(473, 270, "LCD Brightness", "regular", 11, SOFT)
     for x, k in ((478, 0), (762, 1)):                           # a small sun and a large one
         r = 2 + k

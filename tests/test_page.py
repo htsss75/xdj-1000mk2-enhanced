@@ -13,20 +13,22 @@ WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolo
          "slipflash": 0x0C7A48A4, "light": 0x0C7A4854}
 CHOICES = {"time": (0, 1), "autocue": (1, 0), "key": (1, 2, 0), "lock": (1, 0), "hotload": (0, 1, 2), "hotcolour": (1, 0),
            "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3),
-           "wave": (1, 2, 0), "phase": (1, 2, 0)}       # the last: as the player comes
+           "wave": (1, 2, 0), "phase": (1, 2, 0), "vinyl": (1, 0)}       # the last: as the player comes
 # in the 8 packed bytes: byte, mask, and what is there for each value
 KEPT = {"lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
         "hotcolour": (6, 0x80, (0, 0x80)), "slipflash": (2, 0x04, (0, 4)), "light": (0, 0xE0, (None, 0x20, 0x40, 0x60, 0x80, 0xA0)),
-        "key": (7, 0xC3, (0x40, 0x41, 0x42)), "wave": (7, 0xCC, (0x40, 0x44, 0x48)), "phase": (7, 0xF0, (0x40, 0x50, 0x60))}
-OWN = {"key": 0, "wave": 2, "phase": 4}                     # ours, two bits each: nothing was there before
+        "key": (7, 0xC3, (0x40, 0x41, 0x42)), "wave": (7, 0xCC, (0x40, 0x44, 0x48)), "phase": (7, 0xF0, (0x40, 0x50, 0x60)), "vinyl": (7, 0xC0, (0x40, 0x80))}
+OWN = {"key": 0, "wave": 2, "phase": 4}                     # ours, two bits each: nothing was there before. The top two say it is ours, and the VINYL release
 
 
 def value(player, name):
     if name == "autocue":
         return player.bytes(0x0D5B0E51, 1)[0]
+    v = player.bytes(PACKED + 7, 1)[0]
+    if name == "vinyl":
+        return int(v >> 6 == 2)
     if name in OWN:
-        v = player.bytes(PACKED + 7, 1)[0]
-        return v >> OWN[name] & 3 if v & 64 else 0
+        return v >> OWN[name] & 3 if v >> 6 in (1, 2) else 0
     return player.u32(WORDS[name])
 
 

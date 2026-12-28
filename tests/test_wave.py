@@ -75,10 +75,10 @@ def assert_drawn(player, layout, stick, kind=BANDS, timeout=5, needle=None):
 
 def choose(player, layout, value, setting="wave"):
     """on the page of settings. Waveform: 3BAND 0, RGB 1, BLUE 2"""
-    bit = {"wave": 2, "phase": 4}[setting]
+    bit, few = {"wave": (2, 3), "phase": (4, 3), "vinyl": (7, 1)}[setting]
     def up():
         return player.u32(player.u32(0x0A000028))
-    for spot, done in ((SHORTCUT, up), (layout.spot(setting, value), lambda: player.bytes(PACKED + 7, 1)[0] >> bit & 3 == value), (CLOSE, lambda: not up())):
+    for spot, done in ((SHORTCUT, up), (layout.spot(setting, value), lambda: player.bytes(PACKED + 7, 1)[0] >> bit & few == value), (CLOSE, lambda: not up())):
         player.touch(*spot, 150)
         player.wait(done, f"the page, for {setting} {value}", 4)
         time.sleep(.3)

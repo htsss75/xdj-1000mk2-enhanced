@@ -37,6 +37,7 @@ typedef unsigned int u32;
 #define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
 #define TITLE    0x0DA77E0Eu        /* UTF-16: what the header of the firmware's screen says */
+#define TITLEICON 0x0DA77DF8u       /* what stands in front of it: 4 a note, 0x5E a tick, for a track in the tag list */
 #define KEYTEXT  0x0DA78F1Au        /* the same, on the right in it */
 #define BPM100   0x0D5B0E98u        /* the track's own BPM, x100; 0 none */
 #define RANGE    0x0D5AEA84u        /* tempo range: 0 +-6, 1 +-10, 2 +-16, 3 WIDE */
@@ -120,6 +121,7 @@ static u32 page_want, page_ask;     /* what a finger asked for: the page to be u
 static u32 pads, pads_last = PADS, jumps_last = PADS + 1u;          /* the pads are up (3..5), or will be when the page over them closes; which was the last; and with jumps */
 static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
 static u32 ending;                  /* 1: 30 s or less are left; 2: the same, and the bar under the overview is dark for the moment */
+static u32 choosing(void);          /* a loop's length is being chosen with the rotary selector, see panel.c */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
@@ -202,7 +204,7 @@ static u16 tone(int src, u16 col)
     if (src == 2 || src == 3) return ending ? SOON : col;
     if (src == 22) return partner.ms < 6 && partner.ms > -6 ? GREEN : col;
     if (src == 21) return R32(FOLLOWS) ? ORANGE : col;
-    if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
+    if (src == 13) return R8(LOOPON) == 1 ? col : choosing() ? 0xFFFFu : look()->beat;         /* no loop running: its length in grey */
     if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
     if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
     if (src == 15 || src == 17) return R32(MCOUNT) <= 16u ? SOON : R32(MASTER) >= 5u ? 0xFFFFu : col;
@@ -227,7 +229,7 @@ static u32 key(int src, const now_t *n)
     case 19: v = link_player() << 16 | (R32(PLAYERNO) & 0xFFFFu); break;
     case 10: v = ok << 16 | (R32(TRACKNO) & 0xFFFFu); break;
     case 11: case 12: v = ok << 16 | (R32(PLAYBPM) & 0xFFFFu); break;
-    case 13: v = R32(LOOPSIZE) << 8 | R8(LOOPON); break;
+    case 13: v = choosing(); v = v ? v << 8 | 2u | R8(LOOPON) : R32(LOOPSIZE) << 8 | R8(LOOPON); break;
     case 14: v = R32(COUNT) << 1 | (R32(NEEDLED) == 1); break;
     case 15: v = R32(MCOUNT) << 1 | (R32(MASTER) >= 5u); break;
     case 16: v = tone(src, 0); break;
@@ -279,7 +281,8 @@ static void value(int src, const now_t *n, char *o)
     case 13: {                          /* its number for a length in beats; never seen: 2, 3, 9 and 11 */
         static const char size[22][5] = {"--", "--", "--", "--", "1/64", "1/32", "1/16", "1/8", "1/4", "--", "1/2", "--",
                                          "1", "2", "4", "8", "16", "32", "64", "128", "256", "512"};
-        u32 i = R32(LOOPSIZE);
+        u32 i = choosing();
+        if (!i) i = R32(LOOPSIZE);
         for (const char *r = size[i < 22u ? i : 0]; *r; ) *o++ = *r++;
         break;
     }
@@ -389,6 +392,8 @@ static u32 lit(u32 which)
     if (which == 30u) return R32(REMAINS) != 1;
     if (which == 31u) return hidden;
     if (which == 44u) return pads != 0;                                 /* PERFORM */
+    if (which == 45u) return choosing() != 0;
+    if (which == 46u) return R16(TITLEICON) == 0x5Eu;                   /* in the tag list */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
@@ -437,6 +442,7 @@ static void lamps(void)
 #include "shift.c"
 #include "pads.c"
 #include "page.c"
+#include "panel.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
 static int tempo(void)

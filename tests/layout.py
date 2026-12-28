@@ -20,7 +20,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, "shows 1": 32, "shows 2": 33, "shows 3": 34, "shows 4": 35,
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46}
 PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
 SMALL_STEM = [*range(59, 107), 110, 111, 112, 185, 186, 187], slice(399, 401)      # that line with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
@@ -29,7 +29,7 @@ SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, 
 CARD = {"number": 40, "title": 41, "artist": 42, "bpm": 43, "bpm10": 44, "key": 45, "nobody": 46}       # the values of a card
 CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
 CARD_COVER = 54, 58                                                                                       # its cover, w and h
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
 BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
 # the firmware's own shades: the waveform's, and those of the back and the front of its overview
 BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)

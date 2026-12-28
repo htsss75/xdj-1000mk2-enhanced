@@ -92,13 +92,6 @@ void ui_touch(int *x, int *y)
     }
 }
 
-u32 ui_panel(void)
-{
-    const hit_t *h = held;
-    if (h && h->kind == KEY) R8(REPORT + h->byte) |= h->mask;
-    return ((u32 (*)(void))PANEL)();
-}
-
 /* the look of a pressed button: lighter, for as long as the finger is on it */
 static const hit_t *glowing;
 

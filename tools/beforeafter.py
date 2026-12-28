@@ -3,11 +3,11 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), pads, colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
-on the overview while playing, and a loop with AUTO CUE on. pads: then PERFORM, with
+on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
@@ -49,6 +49,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
+         "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
@@ -60,7 +61,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
 LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
 SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur"),
-        **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
+        "boucle-choisie": "lecture", "boucle-au-selecteur": "boucle", **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -245,6 +246,23 @@ def run(build, out, folder, covers, exfat, parts):
             if max(Image.open(os.path.join(out, "fin-du-morceau.png")).convert("RGB").getpixel((600, 463 if build else 431))) > 200:
                 break
 
+    def selector():
+        """ours only: TAG TRACK held, a loop of 8 chosen with the rotary selector, then started"""
+        def send(spec):
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(spec, ("127.0.0.1", deck.KEYPORT))
+            time.sleep(.5)
+        play(True)
+        key("0x10:0x04", 1)
+        send(b"0x13:8:0:hold")
+        send(b"0x0e:247:0:rot")                 # to the shortest, and five up
+        send(b"0x0e:5:0:rot")
+        shot("boucle-choisie")
+        send(b"0x11:1:200:or")
+        time.sleep(1)
+        shot("boucle-au-selecteur")
+        send(b"0x13:8:0:rel")
+        key("0x10:0x04", 1)
+
     def pads():
         """ours only: the original's PERFORM is among the screens"""
         def pad(row, i, wait=1.0):
@@ -347,6 +365,8 @@ def run(build, out, folder, covers, exfat, parts):
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
+        if build and "selector" in parts:
+            selector()
         if build and "pads" in parts:
             pads()
         if "end" in parts:
@@ -581,4 +601,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift", "pads")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift", "selector", "pads")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

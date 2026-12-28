@@ -58,6 +58,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Mix in key.** Touch the key to move your track by semitones, without touching its tempo. Or tap KEY SYNC, and it takes the smallest step that fits the track on the other player.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
 - **Pads made for fingers.** Tap PERFORM for all eight hot cues in their rekordbox colours, with loops or beat jumps below. The waveform, the time and the tempo stay where they are, and the pads are bigger than the original buttons.
+- **Loops without looking for a pad.** Hold TAG TRACK and turn the rotary selector: the length changes, even while the loop runs. A push starts it, another one ends it.
 - **Your settings, one tap away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are on the PERFORM page, one tap away.
 
@@ -106,8 +107,8 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Hot cues in their rekordbox colours on the pads | ✅ | ⏳ |
 | Loops from 1/4 to 32 beats | ✅ | ⏳ |
 | Beat jumps from 1 to 32 beats, a running loop included | ✅ | ⏳ |
-| Loops set with the rotary selector | ⬜ | ⬜ |
-| Instant release in VINYL mode | ⬜ | ⬜ |
+| Loops with the rotary selector: hold TAG TRACK, turn to choose the length, push to start or stop | ✅ | ⏳ |
+| Instant release in VINYL mode, if you want it: full speed as soon as you let go of the jog or press PLAY | ✅ | ⏳ |
 
 ### Browsing
 
@@ -132,7 +133,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 |---|:---:|:---:|
 | Touch buttons that light up under your finger | ✅ | ⏳ |
 | exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
-| SHORTCUT, a quick settings page like on the CDJ-1500X | ✅ | ⏳ |
+| SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
 | Light theme | ⬜ | ⬜ |
 | Coloured title bar and headers | ⬜ | ⬜ |
 | Shortcuts: tap the time, the tempo or the key to change them | ⬜ | ⬜ |
