@@ -45,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HN = "/System/Library/Fonts/HelveticaNeue.ttc"
 FIG = os.path.join(HERE, "fonts", "Figtree-VF.ttf")
 FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1)}
+CAPITAL = 0.714                                 # Helvetica's capitals, of the size
 W, H = 800, 480
 
 BLACK, PANEL, BUTTON = (0, 0, 0), (24, 24, 24), (50, 50, 50)
@@ -52,9 +53,11 @@ WHITE, GREY, DIM = (255, 255, 255), (150, 150, 150), (96, 96, 96)
 EDGE, LINE = (120, 120, 120), (70, 70, 70)
 USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151, 216)
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
+RED, AMBER = (240, 56, 48), (190, 88, 14)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
-           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13}
+           "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17}
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
@@ -71,7 +74,9 @@ OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
 OVER_COLOUR = [w * v for w, v in zip(OVER, (0.36, 0.42, 0.47))]
 WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 
-LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6}
+LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
+         **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
+         **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)}}
 
 
 def font(face, size):
@@ -113,22 +118,23 @@ class Screen:
         self.img.paste(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
 
     def text(self, x, y, s, face, size, col=WHITE, align=0, track=0.0):
-        """y = baseline; track = extra space between letters, px"""
-        f = font(face, size)
-        d = ImageDraw.Draw(self.img)
-        w = f.getlength(s) + track * (len(s) - 1)
+        """y = baseline; track = extra space between letters, px. Drawn 8x and scaled down: at these sizes letters drawn
+        directly are bent to the pixels, each in its own way, and so are the gaps. Capitals are a whole number of rows high"""
+        k, y = 8, round(y)
+        f = font(face, round(size * CAPITAL) / CAPITAL * k)
+        w = f.getlength(s) / k + track * (len(s) - 1)
         x -= w * align / 2
-        if not track:
-            d.text((x, y), s, font=f, fill=col, anchor="ls")
-            return
-        for c in s:
-            d.text((x, y), c, font=f, fill=col, anchor="ls")
-            x += f.getlength(c) + track
+        left, up = int(x) - 2, int(size) + 2
+        m = Image.new("L", ((int(w) + 6) * k, (up + int(size / 2) + 2) * k), 0)
+        d = ImageDraw.Draw(m)
+        for i, c in enumerate(s):
+            d.text((round((x - left + track * i) * k + f.getlength(s[:i + 1]) - f.getlength(c)), up * k), c, font=f, fill=255, anchor="ls")
+        self.img.paste(col, (left, y - up), m.resize((m.width // k, m.height // k), Image.BOX))
 
     def button(self, x0, y0, x1, y1, lines, size=10, fill=BUTTON, edge=None, col=WHITE, track=0.6, rad=3, lead=12):
         self.box(x0, y0, x1, y1, fill, edge, rad, 2 if edge else 1)
-        cap = size * 0.714
-        y = (y0 + y1 + 1) / 2 + cap / 2 - lead * (len(lines) - 1) / 2
+        cap = round(size * CAPITAL)
+        y = (y0 + y1 + 1 + cap) / 2 - lead * (len(lines) - 1) / 2
         for ln in lines:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
@@ -215,11 +221,29 @@ def build():
     s.touch((6, 70, 42, 104), (675, 264), grow=2)
     s.touch((46, 70, 82, 104), (748, 264), grow=2)
     s.lamp("looping", (6, 56, 82, 104), lambda: call(False), lambda: call(True))
-    s.box(94, 66, 105, 77, ORANGE)
-    s.text(116, 76, "--.-", "regular", 15, ORANGE)
-    s.text(149, 76, "Bars", "regular", 9, ORANGE, 0, 0.4)
-    s.text(116, 98, "--.-", "regular", 15, SKY)
-    s.text(149, 98, "Bars", "regular", 9, SKY, 0, 0.4)
+    def leader(who):                                            # which player, or what, is the tempo master
+        s.box(92, 63, 106, 77, ORANGE, None, 1)
+        if who == "mixer":                                      # three faders
+            for x, y in ((95, 71), (99, 66), (103, 69)):
+                s.box(x, 65, x, 75, BLACK)
+                s.box(x - 1, y, x + 1, y + 1, BLACK)
+        else:
+            s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
+    for who in (1, 2, 3, 4, "mixer", "rekordbox"):
+        s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
+    for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
+        s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
+        s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
+    for i in range(4):                                          # the beats of the bar, on both sides of the playhead: the master's, ours
+        x = 200 + 101 * i
+        for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
+            s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
+        edge = RED if not i else ORANGE
+        s.lamp(f"master beat {i + 1}", (x, 63, x + 96, 77), lambda: None, lambda: s.box(x, 63, x + 96, 77, (24, 24, 24), edge, 2, 2))
+        s.lamp(f"beat {i + 1}", (x, 85, x + 96, 99), lambda: None,
+               lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
+        if i:
+            s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
     s.box(399, 59, 400, 106, WHITE)
     # ---- waveform
     s.box(399, 110, 400, 311, WHITE)
@@ -233,8 +257,12 @@ def build():
     s.live("player", 30, 383, (10, 363, 50, 388), "regular", 24, WHITE, 1)
     s.text(95, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5)
     s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
-    # 123..174 is kept free for GATE CUE, and the line above AUTO CUE for SMART CUE: their places on the 1500X
-    s.lamp("autocue", (180, 367, 238, 379), lambda: None, lambda: s.text(209.5, 377, "AUTO CUE", "regular", 9.5, WHITE, 1, 0.3))
+    def sign(y, text, col):
+        s.box(145, y, 217, y + 16, PANEL, col, 2)
+        s.text(181.5, y + 12, text, "regular", 9.8, col, 1, 0.3)
+    s.lamp("autohot", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", WHITE))
+    s.lamp("autohot on", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", RED))
+    s.lamp("autocue", (145, 370, 217, 386), lambda: None, lambda: sign(370, "A.CUE", WHITE))
     s.text(250, 352, "REMAIN", "regular", 9.5, WHITE, 0, 0.4)
     s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
     s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
@@ -256,7 +284,8 @@ def build():
     s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
            lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
     s.touch((739, 353, 790, 382), (748, 353), grow=2)
-    s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3)
+    s.lamp("master", (739, 353, 790, 382), lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3),
+           lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, fill=AMBER, edge=ORANGE, track=0.3))
     # ---- bottom left. The two buttons are small: a finger may land well above and under them
     def quantize(col):
         s.box(3, 399, 54, 418, PANEL, col, 3)
@@ -329,9 +358,11 @@ def shapes():
         return im.resize((13, 13), Image.LANCZOS).tobytes()
 
     for c in "ABCDEFGH":
-        im = Image.new("L", (13, 13), 0)
-        ImageDraw.Draw(im).text((6.5, 10.5), c, font=font("bold", 11.5), fill=255, anchor="ms")
-        out += bytes(0xF0 | (v * 15 + 127) // 255 for v in im.tobytes())
+        f = font("bold", 9 / CAPITAL * k)                       # 9 rows high, 2 free above and under it
+        x0, y0, x1, y1 = f.getbbox(c, anchor="ls")
+        im = Image.new("L", (13 * k, 13 * k), 0)                # what is seen of the letter goes in the middle, not its cell
+        ImageDraw.Draw(im).text(((13 * k - x0 - x1) / 2, (13 * k - y0 - y1) / 2), c, font=f, fill=255, anchor="ls")
+        out += bytes(0xF0 | (v * 15 + 127) // 255 for v in im.resize((13, 13), Image.BOX).tobytes())
     for t in ([(0, 1), (13, 1), (6.5, 11.5)], [(0, 8), (13, 8), (6.5, 0)]):
         out += bytes(((v * 15 + 127) // 255) << 4 for v in triangle(t))
     return out
@@ -361,11 +392,13 @@ def pack(s):
         bits += b
     at_lamps = at_bits + len(bits)
     at_pics = at_lamps + 16 * len(s.lamps)
-    la, pics = b"", b""
+    la, pics, seen = b"", b"", {}
     for which, x, y, im in s.lamps:
-        la += struct.pack("<6HI", which, x, y, *im.size, 0, at_pics + len(pics))
         b = b"".join(struct.pack("<H", c565(im.getpixel((i, j)))) for j in range(im.height) for i in range(im.width))
-        pics += b + bytes(-len(b) % 4)
+        if b not in seen:                       # the beats look alike
+            seen[b] = at_pics + len(pics)
+            pics += b + bytes(-len(b) % 4)
+        la += struct.pack("<6HI", which, x, y, *im.size, 0, seen[b])
     at_look = at_pics + len(pics)
     at_hits = at_look + len(look())
     hits = b"".join(struct.pack("<10hH3B3x", *h) for h in s.hits)

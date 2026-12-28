@@ -28,7 +28,7 @@ typedef unsigned int u32;
  * cache: memory can be behind (the emulator has no cache and would not show it) */
 
 #ifndef BLOB
-#define BLOB 0x0A020000u
+#define BLOB 0x0A010000u
 #endif
 /* firmware 1.45 */
 #define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 4 info, 7 perform */
@@ -48,6 +48,17 @@ typedef unsigned int u32;
 #define ACUEON   0x0D5B0E51u
 #define LOOPON   0x0D5AE89Cu
 #define LOOPSIZE 0x0E341438u        /* of the loop, or of the one the player would set: see value() */
+/* what the firmware's own screen is drawn from, words. Found with two linked players */
+#define HOTLOAD  0x0E341394u        /* HOT CUE AUTO LOAD: 0 off, 1 as set in rekordbox, 2 on */
+#define PLAYERNO 0x0E3413C0u
+#define BEAT     0x0E341400u        /* ours in the bar, 1..4 */
+#define ISMASTER 0x0E341404u        /* 1: this player is the tempo master */
+#define MASTER   0x0E341408u        /* another one is: 1..4 a player, 5 the mixer, 6 rekordbox; 0 none */
+#define MBEAT    0x0E34140Cu        /* its beat in the bar */
+#define COUNT    0x0E341424u        /* beats to the next memory point, or to the needle; -1 none */
+#define MCOUNTOF 0x0E341428u        /* the player the next one is about */
+#define MCOUNT   0x0E34142Cu        /* the same for the master */
+#define NEEDLED  0x0E341430u        /* 1: COUNT is to the place touched on the overview */
 
 #define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
 #define CLOSE    0x093847DEu        /* (file, who) */
@@ -140,6 +151,17 @@ static char *title(char *o)
 
 typedef struct { u32 len, left, bpm; int tempo; } now_t;      /* bpm: as played, x10, 0 = none */
 
+/* the bar counters' colours, as on the original: red for the last four bars */
+#define SOON  0xE9C6u
+#define GREEN 0x07E0u
+static u16 tone(int src, u16 col)
+{
+    if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
+    if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
+    if (src == 15 || src == 17) return R32(MCOUNT) <= 16u ? SOON : R32(MASTER) >= 5u ? 0xFFFFu : col;
+    return col;
+}
+
 /* changes when the text would; never 0. Much cheaper than the text */
 static u32 key(int src, const now_t *n)
 {
@@ -154,9 +176,14 @@ static u32 key(int src, const now_t *n)
     case 5: case 6: v = ok << 16 | R16(BPM100); break;
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
     case 8: v = R8(RANGE) & 3u; break;
+    case 9: v = R32(PLAYERNO); break;
     case 10: v = ok << 8 | R8(TRACKNO); break;
     case 11: case 12: v = ok << 16 | n->bpm; break;
     case 13: v = R32(LOOPSIZE) << 8 | R8(LOOPON); break;
+    case 14: v = R32(COUNT) << 1 | (R32(NEEDLED) == 1); break;
+    case 15: v = R32(MCOUNT) << 1 | (R32(MASTER) >= 5u); break;
+    case 16: v = tone(src, 0); break;
+    case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
     }
     return v << 1 | 1u;
 }
@@ -197,7 +224,23 @@ static void value(int src, const now_t *n, char *o)
         for (const char *r = size[i < 22u ? i : 0]; *r; ) *o++ = *r++;
         break;
     }
-    default: *o++ = '-'; break;         /* player number: not found in this firmware yet */
+    case 9: {
+        u32 no = R32(PLAYERNO);
+        *o++ = no - 1u < 9u ? (char)('0' + no) : '-';
+        break;
+    }
+    case 14: case 15: {                 /* bars.beats, a full bar being beat 4 of the one before */
+        u32 v = R32(src == 14 ? COUNT : MCOUNT);
+        if (v == 0xFFFFFFFFu) { *o++ = '-'; *o++ = '-'; *o++ = '.'; *o++ = '-'; break; }
+        u32 beat = v & 3u;
+        if (v && !beat) { beat = 4; v -= 4u; }
+        o = two(o, v >> 2); *o++ = '.'; *o++ = (char)('0' + beat);
+        break;
+    }
+    case 16: case 17:
+        *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
+        if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
+        break;
     }
     *o = 0;
 }
@@ -220,7 +263,7 @@ static void field(const field_t *d, char *s)
         s[k] = 127; s[k + 1] = 0;
     }
     int x0 = (d->align == 0 ? d->x : d->align == 1 ? d->x - w / 2 : d->x - w) - d->x0;
-    u16 col = d->src == 13 && R8(LOOPON) != 1 ? look()->beat : d->col;     /* no loop running: its length in grey */
+    u16 col = tone(d->src, d->col);
     for (k = 0; k < 16; k++) ink[k] = mix(d->back, col, (u32)k);
     for (int y = d->y0; y < d->y1; y++) {
         int x = x0;
@@ -244,18 +287,29 @@ static void field(const field_t *d, char *s)
 
 static u32 lit(u32 which)
 {
-    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
-    return which - 1u < 6u && R8(at[which - 1u]) == 1;
+    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON, ISMASTER};
+    if (which < 8u) return R8(at[which - 1u]) == 1;
+    if (which < 10u) return R32(HOTLOAD) == which - 7u;                 /* 8 as set in rekordbox, 9 on */
+    if (which < 16u) return R32(MASTER) == which - 9u;                  /* 10..15 who the master is */
+    if (which < 20u) return R32(MBEAT) == which - 15u && R32(MASTER);   /* 16..19 its beat */
+    if (which == 20u) return R32(BEAT) == 1;                            /* 20..23 ours; from the second on, */
+    if (which < 24u) return R32(BEAT) == which - 19u && R32(ISMASTER) != 1;
+    return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;              /* 24..26 another colour as the master */
 }
 
 static void lamps(void)
 {
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < 32; i++, l++) {
-        u32 on = lit(l->which);
-        if (on == (shown >> i & 1u)) continue;
-        shown ^= 1u << i;
-        if (!on) { picture(l->x, l->y, l->x + l->w, l->y + l->h); continue; }
+    u32 n = B->nlamps < 32u ? B->nlamps : 32u, on = 0;
+    for (u32 i = 0; i < n; i++) on |= lit(l[i].which) << i;
+    u32 change = on ^ shown;
+    if (!change) return;
+    shown = on;
+    for (u32 i = 0; i < n; i++, l++)    /* those that go out first: another may light up in the same place */
+        if (change & ~on & 1u << i) picture(l->x, l->y, l->x + l->w, l->y + l->h);
+    l -= n;
+    for (u32 i = 0; i < n; i++, l++) {
+        if (!(change & on & 1u << i)) continue;
         const u16 *p = (const u16 *)(BLOB + l->lit);
         for (int y = 0; y < l->h; y++)
             for (int x = 0; x < l->w; x++) L[(l->y + y) * 800 + l->x + x] = *p++;
@@ -323,7 +377,8 @@ static void live(volatile u32 *q)
     const s16 *b;
 #define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
-        u32 l = (u32)((B->over[0] + B->over[2]) / 2 - 264), t = (u32)(B->over[1] + 8), r = l + 527, e = t + 42;
+        u32 l = (u32)MSG_X, t = (u32)(B->over[1] + 14), r = l + MSG_W - 1, e = t + 42;
+        over.said = 1;
         q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
         return;

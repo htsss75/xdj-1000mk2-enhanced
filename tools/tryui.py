@@ -13,7 +13,7 @@ import time
 
 import deck
 
-CODE, BLOB = 0x0A000000, 0x0A020000
+CODE, BLOB = 0x0A000000, 0x0A010000
 FLUSH_PTR, FLUSH = 0x093CC010, 0x096103CC       # pointer word, the firmware's own function
 TEXT_PTR, TEXT = 0x09363EE8, 0x0935F364
 LOAD_PTR, LOAD_PTR2, LOAD = 0x0944C428, 0x0944BBA8, 0x094537EC      # track load, neighbour read ahead
@@ -35,7 +35,7 @@ def install(out=deck.RUN):
         install_exfat(out)
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
-    assert len(code) <= BLOB - CODE
+    assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
     magic, entry, text, on, count, load, wave, touch, panel = struct.unpack_from("<9I", code)
     assert magic == 0x31304B44
     g = deck.Gdb()

@@ -19,13 +19,21 @@ import time
 import numpy as np
 import pytest
 
-WORKER = os.environ.get("PYTEST_XDIST_WORKER", "gw0")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.dirname(os.path.abspath(__file__))]
 
 # set, not setdefault: the workers inherit the main process's environment
 os.environ["DECK_RUN"] = tempfile.mkdtemp(prefix="deck-", dir="/tmp")       # short: it holds sockets
-os.environ["DECK_PORT"] = str(40200 + int(WORKER[2:]))
+
+
+def free_port():
+    """for the keys: so decks and whole runs can go side by side"""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+os.environ["DECK_PORT"] = str(free_port())
 
 NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build": "work/qemu-build/qemu-system-sh4",
           "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
@@ -138,6 +146,32 @@ class Deck:
         a = np.asarray(self.d.shot(os.path.join(self.d.RUN, "test.png")).convert("RGB"), np.uint16)
         return (a[..., 0] >> 3) << 11 | (a[..., 1] >> 2) << 5 | a[..., 2] >> 3
 
+    def hold(self, values, shows, pictures=40):
+        """does the screen come to show this (shows(screen)), with these words ({address: value}) in the firmware's
+        variables? The firmware writes them again for every picture, so they are put back each time our code is about
+        to run. For what one player alone never shows. The display can be some pictures behind"""
+        at, seen = b"0,%x,2" % self.u32(0x0A000004), None
+        g = self.d.Gdb()
+        try:
+            assert g.cmd(b"Z" + at) == b"OK"
+            while pictures:
+                assert g.cont(5), "our code is not called"
+                now = g.read(self.counters, 4)
+                if now != seen:
+                    if seen and shows(self.screen()):
+                        return True
+                    seen, pictures = now, pictures - 1
+                for a, v in values.items():
+                    g.write(a, (v & 0xFFFFFFFF).to_bytes(4, "little"))
+                g.cmd(b"z" + at)                            # one step past the breakpoint
+                g.s.sendall(b"$s#73")
+                g.packet()
+                g.cmd(b"Z" + at)
+            return False
+        finally:
+            g.cmd(b"z" + at)
+            g.close()
+
     def wait(self, what, name, timeout=8):
         t = time.time()
         while time.time() - t < timeout:
@@ -210,16 +244,27 @@ def player(built):
 
 
 @pytest.fixture
-def start(built):
-    """start(before=...): a deck of its own for a test that breaks things"""
-    made = []
+def start(built, monkeypatch):
+    """start(before=...): a deck of its own for a test that breaks things. The one its file shares, if it runs, waits"""
+    import deck
+    made, shared = [], True
+    try:
+        deck.Qmp()("stop")
+    except (OSError, ValueError):
+        shared = False
 
     def go(before=None, ours=True, args=""):
         made.append(Deck(built if ours else None, before, args))
         return made[-1]
-    yield go
-    for d in made:
-        d.d.stop()
+    with monkeypatch.context() as m:
+        run = tempfile.mkdtemp(prefix="own-", dir=os.environ["DECK_RUN"])
+        for name, value in (("RUN", run), ("QMP", os.path.join(run, "qmp.sock")), ("GDB", os.path.join(run, "gdb.sock")), ("KEYPORT", free_port())):
+            m.setattr(deck, name, value)
+        yield go
+        for d in made:
+            d.d.stop()
+    if shared:
+        deck.Qmp()("cont")
 
 
 @pytest.fixture(scope="session")

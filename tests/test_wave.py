@@ -6,6 +6,7 @@ import time
 import numpy as np
 import pytest
 
+from conftest import STICK
 from layout import BOTTOM, OVER, OVER_WIDTH, STEM
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
@@ -55,7 +56,9 @@ def assert_drawn(player, layout, stick, kind=7, timeout=5, needle=None):
         for name, (x0, y0, x1, y1), want in (("waveform", layout.wave, layout.waveform(state)), ("overview", BOTTOM, layout.overview(state))):
             bad = shown[y0:y1, x0:x1] != want
             if bad.any():
-                out[name] = f"{bad.sum()} pixels differ, columns {np.nonzero(bad.any(0))[0][:20]}, rows {np.nonzero(bad.any(1))[0][:20]}"
+                x = np.nonzero(bad.any(0))[0]
+                out[name] = f"{bad.sum()} pixels differ, columns {x[:20]}, rows {np.nonzero(bad.any(1))[0][:20]}; " \
+                            f"there {shown[y0 + 30, x0 + x[:6]]}, not {want[30, x[:6]]}; at {state['pos']} of {state['length']}, needle {player.u32(0x0E341430)}"
         if (shown[STEM] != state["head"]).any():
             out["line"] = "its ends have another colour"
         return out
@@ -147,9 +150,12 @@ def test_scrolling_draws_new_columns_only(track, layout, stick):
 
 def test_loop_and_cues_show_at_once(track, layout, stick):
     play(track)
-    track.key(LOOP_IN)
-    time.sleep(.8)
-    track.key(LOOP_OUT)
+    for _ in range(12):                                     # for some seconds after a jump the firmware refuses, the original too
+        if not flags(track) & 8:
+            track.key(LOOP_IN)
+            time.sleep(.8)
+            track.key(LOOP_OUT)
+            time.sleep(.4)
     track.wait(lambda: flags(track) & 8, "the loop")
     pause(track)
     assert_drawn(track, layout, stick)
@@ -247,3 +253,21 @@ def test_track_without_the_file_uses_its_colours(start, layout, stick):
     player = start()                            # its track was loaded before our code was there
     pause(player)
     assert_drawn(player, layout, stick, kind=5)
+
+
+def test_a_pulled_stick_leaves_no_remains(start, layout, stick):
+    """the track's data goes with it, and a message comes; with a stick again, all is back"""
+    player = start()
+    player.next_track()
+    player.d.unplug()
+
+    def bottom():
+        return player.screen()[BOTTOM[1]:BOTTOM[3], BOTTOM[0]:BOTTOM[2]]
+    player.wait(lambda: (bottom() == RED).sum() > 500, "the message", 6)
+    time.sleep(1)
+    bands = struct.unpack_from("<3H", layout.b, layout.look + 22)
+    assert not np.isin(bottom(), bands[:2]).any()
+    assert player.alive()
+    player.change_stick(STICK)
+    pause(player)
+    assert_drawn(player, layout, stick)

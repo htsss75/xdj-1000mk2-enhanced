@@ -15,17 +15,18 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 |---|---|
 | 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
-| Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | The countdown to that line ("Bars") |
+| Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
-| Title, length, track number, remaining time, tempo, tempo range, BPM as played | Player number, key, "Bars" counters, cover, GATE CUE and SMART CUE (their place is kept free) |
-| QUANTIZE, SLIP, SYNC and MASTER TEMPO lamps, AUTO CUE, messages such as "SYNC ON" | MASTER lamp |
+| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played | Key, cover |
+| "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
+| QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](exfat/)) | |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
-The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider.
+The tempo readout was checked through SYNC only, because the emulator does not simulate the tempo slider. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
 ## How it works
 
@@ -52,7 +53,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.0 million, 46,000 of them in our code |
+| This one | 2.8 to 3.0 million, about 45,000 of them in our code |
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.
 

@@ -20,6 +20,8 @@
 #define CHUNK 16
 #define NEEDLE 0x07E0u              /* the firmware's colour for it */
 #define MOST 48                     /* marks */
+#define MSG_W 528                   /* a message such as EMERGENCY LOOP lies over the bands here, and hides them */
+#define MSG_X ((B->over[0] + B->over[2] - MSG_W) / 2)
 
 typedef struct { u32 at; u16 colour; s16 x; u8 shape, hang, pad[2]; } mark_t;       /* shape 0..7 hot cue, 8 memory point, 9 cue point */
 
@@ -30,6 +32,7 @@ static struct {
     u32 serial;                     /* the track they belong to */
     int head;                       /* the playhead's column, from X0 */
     u16 colour;
+    u32 said, message;              /* a message was in the lists of this picture; the bands are out of its way */
     u32 needle, drawn;              /* where a finger on the overview would jump to: its column + 1, 0 = none */
 } over;
 
@@ -69,6 +72,7 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
     } while (++i < e);
     a >>= 8; b >>= 8; t >>= 8;
     if (t > HIGH) t = HIGH;
+    if (over.message && (u32)(c + X0 - MSG_X) < MSG_W) t = 0;
     u32 half = c < over.head ? 0x7BEFu : 0;                 /* played: half as bright */
     u16 *o = q + (BASE - 1) * CHUNK;
     for (u32 y = 0; y < t; y++, o -= CHUNK) {
@@ -152,16 +156,22 @@ static void gather(void)
 
 static void over_paint(void)
 {
-    if (!over_ours()) return;
-    u32 pos = R32(WAVEPOS);
+    u32 pos = R32(WAVEPOS), said = over.said;
+    over.said = 0;
+    if (!over_ours()) {                     /* no data, or none any more: the stick was pulled. The firmware shows its own */
+        if (over_shown) picture((X0 - 8) & ~1, Y0, (X0 + WIDTH + 9) & ~1, Y0 + ROWS);
+        over_shown = 0;
+        return;
+    }
     int head = (int)((pos < wave.len ? pos : wave.len - 1u) * (u32)WIDTH / wave.len), old = over.head;
     if (over_shown != wave.serial) {
         over_shown = wave.serial;
         if (over.serial != wave.serial) { over.serial = wave.serial; over.n[over.shown] = 0; over_look(); }
-        over.head = head; over.colour = playhead; over.drawn = over.needle;
+        over.head = head; over.colour = playhead; over.drawn = over.needle; over.message = said;
         over_range(0, 800);
         return;
     }
+    if (said != over.message) { over.message = said; over_range(MSG_X, MSG_X + MSG_W); }
     if (head != old || over.colour != playhead) {
         over.head = head; over.colour = playhead;
         over_range(X0 + (head < old ? head : old) - 1, X0 + (head < old ? old : head) + 3);
