@@ -4,7 +4,7 @@
 
 **The look of a CDJ-1500X, on the XDJ-1000MK2 you already own.**
 
-Three-colour waveforms across the whole screen, cover art, key and a cleaner layout.<br>
+Three-colour waveforms across the whole screen, cover art, key sync and a cleaner layout.<br>
 Same player, same buttons, same rekordbox sticks.
 
 ![The new deck screen while a track plays](docs/playing.gif)
@@ -28,6 +28,8 @@ Same player, same buttons, same rekordbox sticks.
 | *In a 4-beat loop* | *In a 4-beat loop* |
 | ![Original screen, track from another player](docs/before-link.png) | ![New screen, track from another player](docs/after-link.png) |
 | *A track from another player, over LINK* | *A track from another player, over LINK* |
+| ![Original screen, two linked players](docs/before-together.png) | ![New screen, with the other player's waveform](docs/after-together.png) |
+| *Two linked players in SYNC* | *The other player's waveform above yours* |
 | ![Original settings, in the UTILITY menu](docs/before-settings.png) | ![New settings page](docs/after-settings.png) |
 | *Settings, in the UTILITY menu* | *Settings, one tap away* |
 
@@ -36,6 +38,12 @@ Same track, same moment, same cues on both sides.
 ### Three looks for the waveform
 
 ![The same moment of a track in 3BAND, RGB and BLUE](docs/waveform-colours.png)
+
+### KEY SYNC: your track in the key of the other one
+
+![The key of the track, moved two semitones down to go with the other player's track](docs/after-key.png)
+
+This F#m track now plays in Em, to go with the Am track on the other player. The tempo stays the same.
 
 ## Why you might like it
 
