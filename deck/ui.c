@@ -323,14 +323,14 @@ static void live(volatile u32 *q)
     const s16 *b;
 #define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
-        u32 l = 136, t = (u32)(B->over[1] + 8), r = l + 527, e = t + 42;
+        u32 l = (u32)((B->over[0] + B->over[2]) / 2 - 264), t = (u32)(B->over[1] + 8), r = l + 527, e = t + 42;
         q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
         return;
     }
     if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; FIT(504, 143); }       /* the waveform */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
-        static const s16 box[4] = {2, 404, 798, 478};
+        static const s16 box[4] = {62, 404, 798, 478};
         b = box; sx = 108; sy = 385; FIT(528, 60);
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */

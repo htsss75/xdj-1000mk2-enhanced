@@ -7,7 +7,8 @@ import struct
 
 import numpy as np
 
-BOTTOM = (0, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
+BOTTOM = (60, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
+OVER, OVER_WIDTH = 68, 724                      # the track in it: first column, columns
 STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,

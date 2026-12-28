@@ -176,7 +176,7 @@ def run(build, out, folder, exfat, parts):
         time.sleep(1)
         shot("zoom")
         play(True)
-        deck.touch(round(8 + 784 * .8 if build else 116 + 504 * .8), 440, 300)
+        deck.touch(round(68 + 724 * .8 if build else 116 + 504 * .8), 440, 300)
         time.sleep(1)
         shot("doigt")
         key("0x13:0x02", 3, 2200)               # TIME MODE held: AUTO CUE

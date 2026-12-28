@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 
-from layout import BOTTOM, STEM
+from layout import BOTTOM, OVER, OVER_WIDTH, STEM
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
@@ -185,7 +185,7 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
     pause(track)
     assert flags(track, at) & 3 == 1                        # not standing on it: in its own colour
     assert_drawn(track, layout, stick)
-    x = at * 784 // track.u32(TRACK) + 8
+    x = at * OVER_WIDTH // track.u32(TRACK) + OVER
     shown = track.screen()[400:416, x - 6:x + 7]
     assert (shown == 0x07E0).any() and (shown[13:] == RED).any()        # the letter, the tip under it
     track.touch(*CALL_BACK)                                 # only the point the player stands on can be deleted
@@ -201,7 +201,7 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
 def test_playhead_is_red_when_needle_search_works(track, layout):
     def colours():
         s = track.screen()
-        x = track.u32(WAVEPOS) * 784 // track.u32(TRACK) + 8
+        x = track.u32(WAVEPOS) * OVER_WIDTH // track.u32(TRACK) + OVER
         return {int(s[200, 399]), int(s[200, 400]), int(s[70, 399]), int(s[310, 400]), int(s[460, x])}
     play(track)
     track.wait(lambda: colours() == {WHITE}, "a white playhead")
@@ -216,7 +216,7 @@ def test_overview_follows_a_jump(track, layout, stick):
     time.sleep(.5)
     pause(track)
     for part in (.8, .3):
-        track.touch(round(8 + 784 * part), 440, 400)
+        track.touch(round(OVER + OVER_WIDTH * part), 440, 400)
         track.wait(lambda: abs(track.u32(WAVEPOS) / track.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
         assert_drawn(track, layout, stick)
 
@@ -237,7 +237,7 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
         assert len(at) == 2 and abs(at[0] - x) < 8, at
         assert track.screen()[200, 399] == WHITE
     pause(track)
-    assert_drawn(track, layout, stick, needle=at[0] - 8)
+    assert_drawn(track, layout, stick, needle=at[0] - OVER)
     track.touch(400, 440, 300)                              # stopped: it jumps, and the line has done its work
     track.wait(lambda: not line(), "no green line", 4)
     assert_drawn(track, layout, stick)

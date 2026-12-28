@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import STICK
+from layout import OVER, OVER_WIDTH
 from test_wave import CUE, HOT_A, MARKS, MEMORY, TRACK, assert_drawn, flags, pause, perform, play
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="hdiutil makes and checks the exFAT images")
@@ -52,7 +53,7 @@ def test_a_track_plays(start, layout, stick, exfat, table, scattered):
     pause(player)
     assert_drawn(player, layout, stick)                     # its three bands, from the .2EX file on this stick
     for part in (.8, .4):                                   # and the sound from anywhere in the file
-        player.touch(round(8 + 784 * part), 440, 400)
+        player.touch(round(OVER + OVER_WIDTH * part), 440, 400)
         player.wait(lambda: abs(player.u32(WAVEPOS) / player.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
         play(player)
         time.sleep(1.5)

@@ -5,6 +5,7 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
+from layout import OVER, OVER_WIDTH
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
@@ -71,8 +72,8 @@ def test_menu_short_and_long(player, layout):
     player.wait(lambda: mode(player) == 6, "UTILITY", 4)
 
 
-@pytest.mark.parametrize("spot,at,presses", [((718, 368), SYNC, 2), ((239, 368), SLIP, 2), ((589, 368), MT, 2),
-                                             ((137, 368), QUANTIZE, 2), ((541, 368), RANGE, 4)],
+@pytest.mark.parametrize("spot,at,presses", [((709, 368), SYNC, 2), ((29, 466), SLIP, 2), ((573, 368), MT, 2),
+                                             ((29, 409), QUANTIZE, 2), ((517, 368), RANGE, 4)],
                          ids=["sync", "slip", "master tempo", "quantize", "tempo range"])
 def test_switches(player, spot, at, presses):
     seen = [player.bytes(at, 1)[0]]
@@ -113,7 +114,7 @@ def test_memory_call_delete(player):
 def test_needle_search(player):
     pause(player)
     for part in (.5, .9, .1):
-        player.touch(round(8 + 784 * part), 440, 400)
+        player.touch(round(OVER + OVER_WIDTH * part), 440, 400)
         player.wait(lambda: abs(player.u32(POSMS) / player.u32(LENMS) - part) < .015, f"{part:.0%} of the track", 4)
     player.key("0x10:0x01")
 
@@ -145,13 +146,13 @@ def test_a_sliding_finger_stays_with_its_button(player):
 
     def button(down):
         return {"type": "btn", "data": {"down": down, "button": "left"}}
-    finger(239, 368, button(True))                      # down on SLIP
-    finger(137, 368)                                    # over to QUANTIZE
-    finger(137, 368, button(False))
+    finger(29, 466, button(True))                       # down on SLIP
+    finger(29, 409)                                     # over to QUANTIZE
+    finger(29, 409, button(False))
     q.f.close()                                         # the deck listens to one of these at a time
     q.s.close()
     assert player.bytes(SLIP, 1) != slip and player.bytes(QUANTIZE, 1) == quantize
-    player.touch(239, 368)
+    player.touch(29, 466)
 
 
 def test_pressed_button_lights_up(player, layout):
