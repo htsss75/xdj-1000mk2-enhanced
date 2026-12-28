@@ -1,0 +1,16 @@
+diff --git a/hw/cdj/boards/xdj1000/board.c b/hw/cdj/boards/xdj1000/board.c
+index b3368ab..1582de4 100644
+--- a/hw/cdj/boards/xdj1000/board.c
++++ b/hw/cdj/boards/xdj1000/board.c
+@@ -233,7 +233,11 @@ static void sh7724_deck_init(MachineState *machine, const Sh7724Deck *deck)
+     cdj_usb_init(sysmem, deck->usb_base, cdj_intc.irqs[deck->usb_irq], false);
+     cdj_unimp("sh7724.misc-e4", 0xFFE40000, 0x1000);
+     cdj_unimp("sh7724.ceu",    0xFE910000, 0x10000);
++    /* Cover art, as on the NXS2 board: the JPU decodes it, the VEU converts and scales the planes. */
+     cdj_unimp("sh7724.veu",    0xFE920000, 0x10000);
++    cdj_unimp("sh7724.jpu-tables", 0xFE990000, 0x10000);
++    cdj_jpu(sysmem, "sh7724.jpu", 0xFE980000, cdj_count_irq(cdj_intc.irqs[CDJ_JPUI], "JPUI"));
++    cdj_veu(sysmem, "sh7724.veu0", 0xFE920000, cdj_count_irq(cdj_intc.irqs[CDJ_VEU0I], "VEU0I"));
+     cdj_unimp("sh7724.beu",    0xFE930000, 0x10000);
+     xdj1000_lcdc_init(sysmem, cdj_count_irq(cdj_intc.irqs[CDJ_LCDCI], "LCDC LCDCI"));
+     xdj1000_gfx_init(sysmem, cdj_count_irq(cdj_intc.irqs[CDJ_2DG_TRI], "2DG TRI"));

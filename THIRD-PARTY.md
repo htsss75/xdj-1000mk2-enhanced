@@ -34,6 +34,8 @@ The folder [exfat/](exfat/) is under the GNU GPL, version 2 only, unlike the res
 
 `tools/insncount.c` is a plugin for QEMU and builds against its headers. It is under the GNU GPL, version 2 or later, unlike the rest of this repository, and nothing on the player uses it.
 
+`tools/emulator-covers.patch` changes a file of [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) (commit ce2169e), which is under the GNU GPL, version 2 or later. The patch is under the same licence.
+
 ## Figtree
 
 `deck/fonts/Figtree-VF.ttf` is under the SIL Open Font License 1.1: [deck/fonts/Figtree-OFL.txt](deck/fonts/Figtree-OFL.txt).

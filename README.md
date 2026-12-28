@@ -13,14 +13,15 @@ A new playing screen for the Pioneer DJ XDJ-1000MK2, in the style of the CDJ-150
 
 | Works | Not yet |
 |---|---|
-| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | ZOOM / GRID always shows ZOOM |
+| 3-band waveforms, centre and overview, from rekordbox's own `.2EX` file; without it, bands made from the colour waveform | 3-band waveforms for tracks played over LINK: they show the firmware's own blue one |
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
 | Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
-| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played | Key, cover |
+| Title, length, player and track number, remaining time, tempo, tempo range, BPM as played | The source in the corner always says USB, also for a track played over LINK |
+| Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | A page to choose this and other settings; for now it is a variable, `ui_key` |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
-| QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, messages such as "SYNC ON" or "EMERGENCY LOOP" | |
+| QUANTIZE, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
 | Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](exfat/)) | |
@@ -39,6 +40,8 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 [deck/wave.c](deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest. [deck/over.c](deck/over.c) paints the overview, and after that only the columns that changed: two or three times a second those under the playhead, and those of a cue when it is set or deleted.
 
 Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
+
+[deck/cover.c](deck/cover.c) takes the cover from the pictures the firmware has decoded for its lists and INFO, or asks the firmware for it, and makes it small once per track. [deck/key.c](deck/key.c) writes the key.
 
 [deck/touch.c](deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
@@ -62,7 +65,7 @@ Two things pay for this: the original draws its whole waveform again for every p
 There is no one-step setup yet. You need:
 
 - the official 1.45 update from Pioneer DJ. **It is not included here, and must not be added to this repository**;
-- [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) in `work/cdj-nxs2-qemu`, set up for the XDJ-1000MK2, with a Python environment in `.venv` (numpy, pillow, capstone) and a saved point named `loaded` with a track playing;
+- [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) in `work/cdj-nxs2-qemu`, set up for the XDJ-1000MK2, with a Python environment in `.venv` (numpy, pillow, capstone) and a saved point named `loaded` with a track playing. For covers, apply [tools/emulator-covers.patch](tools/emulator-covers.patch) to it before it is built: it gives the XDJ the JPEG decoder the emulator already has for the CDJ-2000NXS2;
 - GCC for `sh-elf`, with its libgcc, in `work/sh-tools`;
 - macOS, for Helvetica Neue. On another system, change `HN` and `FACE` in `deck/design.py`.
 
@@ -81,7 +84,7 @@ The tests run the real firmware in the emulator with our code in it, press its k
 
 ```sh
 $PY -m pip install pytest pytest-xdist
-$PY -m pytest tests -n 6 --dist worksteal     # about two minutes, six emulators at once
+$PY -m pytest tests -n 6 --dist worksteal     # about three minutes, six emulators at once
 ```
 
 They need the setup above and are skipped without it, because the firmware cannot be included.

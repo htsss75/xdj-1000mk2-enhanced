@@ -39,7 +39,7 @@ NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build":
           "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
           "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
-MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0B5DF804, 0x0B5E5088, 0x0B5E5050, 0x0B5F1308, 0x0DA7B920
+MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0E3413DC, 0x0E3413E0, 0x0D5B0E98, 0x0DA77E0E, 0x0DA7B920
 
 
 def pytest_configure():

@@ -21,6 +21,7 @@ LOAD_PTR, LOAD_PTR2, LOAD = 0x0944C428, 0x0944BBA8, 0x094537EC      # track load
 WAVE_PTR, WAVE = 0x09535FEC, 0x095345DA
 TOUCH_PTR, TOUCH = 0x0949D2E4, 0x0950D29C
 PANEL_PTR, PANEL = 0x0949CD88, 0x09248BE4
+HEADER_PTR, HEADER = 0x0954CF84, 0x095140C4
 
 # the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
 EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
@@ -36,12 +37,12 @@ def install(out=deck.RUN):
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel = struct.unpack_from("<9I", code)
+    magic, entry, text, on, count, load, wave, touch, panel, header = struct.unpack_from("<10I", code)
     assert magic == 0x31304B44
     g = deck.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
-                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL)):
+                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
@@ -52,6 +53,7 @@ def install(out=deck.RUN):
         g.write(WAVE_PTR, struct.pack("<I", wave))
         g.write(TOUCH_PTR, struct.pack("<I", touch))
         g.write(PANEL_PTR, struct.pack("<I", panel))
+        g.write(HEADER_PTR, struct.pack("<I", header))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:

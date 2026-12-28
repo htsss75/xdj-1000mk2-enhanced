@@ -20,6 +20,8 @@ _ui_head:
         .long   _ui_wave                /* plain C, in place of the waveform's painter */
         .long   _ui_touch               /* plain C, in place of the touch screen's calibration */
         .long   _ui_panel               /* plain C, in place of the first call of the key decoder */
+        .long   _ui_header              /* plain C, in place of what fills the playing screen's header */
+        .long   _ui_key                 /* a setting: how the key is written */
 
         .macro  hook name, func, stock, done
         .global \name

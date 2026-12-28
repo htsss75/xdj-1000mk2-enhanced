@@ -57,7 +57,7 @@ RED, AMBER = (240, 56, 48), (190, 88, 14)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18}
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
@@ -76,7 +76,8 @@ WAVE_COLOUR = [WAVE_ROWS * v for v in (3.15, 4.4, 2.25)]
 
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          **{f"master is {w}": 10 + i for i, w in enumerate((1, 2, 3, 4, "mixer", "rekordbox"))}, **{f"master beat {i + 1}": 16 + i for i in range(4)},
-         **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)}}
+         **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
+         "grid": 27, "with key": 28}
 
 
 def font(face, size):
@@ -193,14 +194,16 @@ def build():
     s.box(24, 14, 25, 16, WHITE)
     s.box(29, 14, 30, 16, WHITE)
     s.text(27, 48, "USB", "regular", 10, WHITE, 1, 0.3)
-    s.box(62, 8, 100, 46, (58, 58, 58))                         # cover (none read yet)
-    note(s, 76, 35, (160, 160, 160))
+    s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
+    note(s, 77, 34, (160, 160, 160))
     note(s, 107, 26)
     s.live("title", 124, 26, (122, 4, 398, 32), "title", 20)
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE)
     s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
     s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
+    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE))
+    s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
     s.touch((0, 0, 53, 52), (51, 262), grow=0)                  # USB
     x = 404
     for name, w, at in ((["BROWSE"], 57, (165, 37)), (["TAG", "LIST"], 49, (299, 37)), (["INFO"], 49, (433, 37)), (["MENU"], 52, (567, 37)),
@@ -247,9 +250,13 @@ def build():
     s.box(399, 59, 400, 106, WHITE)
     # ---- waveform
     s.box(399, 110, 400, 311, WHITE)
-    s.box(723, 316, 755, 330, BLACK, BLUE)
-    s.text(739.5, 327, "ZOOM", "medium", 9, SKY, 1, 0.5)
-    s.text(764, 327, "GRID", "medium", 9, DIM, 0, 0.5)
+    def turns(grid):                                            # what the rotary selector does when it is turned
+        s.box(723, 316, 793, 330, BLACK)
+        for name, x, w, on in (("ZOOM", 723, 33, not grid), ("GRID", 761, 30, grid)):
+            if on:
+                s.box(x, 316, x + w - 1, 330, BLACK, BLUE)
+            s.text(x + w / 2, 327, name, "medium", 9, SKY if on else DIM, 1, 0.5)
+    s.lamp("grid", (723, 316, 793, 330), lambda: turns(False), lambda: turns(True))
     # ---- info row
     s.box(0, 337, 799, 479, PANEL)
     s.box(6, 344, 53, 391, PANEL, EDGE)

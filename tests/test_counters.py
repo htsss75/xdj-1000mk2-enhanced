@@ -79,7 +79,7 @@ def test_bars_to_the_next_memory_point(player, layout):
         player.wait(lambda: abs(player.u32(COUNT) - before) < 6, f"about {before} beats", 4)      # it jumps to a bar
         time.sleep(.3)
         n = player.u32(COUNT)
-        assert abs(n - (int(point) - player.u32(WAVEPOS)) / beat) <= 1
+        assert abs(n - (int(point) - player.u32(WAVEPOS)) / beat) < 1.05       # both are rounded to 1/150 s
         player.wait(lambda: count(player.screen(), layout, n, SOON if n <= 16 else None), f"{bars(n)} bars", 3)
 
 

@@ -34,23 +34,26 @@ typedef unsigned int u32;
 #define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 4 info, 7 perform */
 #define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
-#define POSMS    0x0B5DF804u        /* play position, ms */
-#define LENMS    0x0B5E5088u        /* track length, ms */
-#define BPM100   0x0B5E5050u        /* track BPM x100, 16 bit */
-#define TITLE    0x0B5F1308u        /* UTF-16 */
-#define TRACKNO  0x0B5DF874u        /* 8 bit read; 01.. as the firmware shows it */
+#define TITLE    0x0DA77E0Eu        /* UTF-16: what the header of the firmware's screen says */
+#define KEYTEXT  0x0DA78F1Au        /* the same, on the right in it */
+#define BPM100   0x0D5B0E98u        /* the track's own BPM, x100; 0 none */
 #define RANGE    0x0D5AEA84u        /* tempo range: 0 +-6, 1 +-10, 2 +-16, 3 WIDE */
 #define TEMPO    0x0D5AEA80u        /* s16, the tempo in use, 0.01 % (fader alone: 0x0D5AE920) */
 #define QUANTON  0x0C7A485Cu        /* the next four: 1 = on */
 #define SLIPON   0x0D5AE8DCu
-#define SYNCON   0x0D5AE918u
+#define SYNCON   0x0D5AE918u        /* this one: 0 = off, 1, 6 or 7 = on */
 #define MTON     0x0D5B0E64u
 #define ACUEON   0x0D5B0E51u
 #define LOOPON   0x0D5AE89Cu
 #define LOOPSIZE 0x0E341438u        /* of the loop, or of the one the player would set: see value() */
-/* what the firmware's own screen is drawn from, words. Found with two linked players */
+/* What the firmware's own screen is drawn from, words. Found with two linked players. (The audio side has a length, a
+ * position and a BPM as well, but does not renew them for a track it still has in memory: they are then another track's) */
 #define HOTLOAD  0x0E341394u        /* HOT CUE AUTO LOAD: 0 off, 1 as set in rekordbox, 2 on */
 #define PLAYERNO 0x0E3413C0u
+#define TRACKNO  0x0E3413C4u        /* 1.., 0xBBBBBBBB with no stick */
+#define PLAYBPM  0x0E3413CCu        /* as played, x10; 0xFFFFFFFF none */
+#define POSMS    0x0E3413DCu        /* play position, ms */
+#define LENMS    0x0E3413E0u        /* track length, ms */
 #define BEAT     0x0E341400u        /* ours in the bar, 1..4 */
 #define ISMASTER 0x0E341404u        /* 1: this player is the tempo master */
 #define MASTER   0x0E341408u        /* another one is: 1..4 a player, 5 the mixer, 6 rekordbox; 0 none */
@@ -59,6 +62,7 @@ typedef unsigned int u32;
 #define MCOUNTOF 0x0E341428u        /* the player the next one is about */
 #define MCOUNT   0x0E34142Cu        /* the same for the master */
 #define NEEDLED  0x0E341430u        /* 1: COUNT is to the place touched on the overview */
+#define GRIDON   0x0E34143Cu        /* 1: the rotary selector moves the beat grid, 0: it zooms */
 
 #define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
 #define CLOSE    0x093847DEu        /* (file, who) */
@@ -90,8 +94,11 @@ u32 ui_on = 1;
 /* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
  * 7 waveform columns drawn, 8 whole waveforms drawn, 9 stock waveforms saved */
 u32 ui_count[10];
+u32 ui_key;                         /* how the key is written: KEY_AUTO, KEY_NOTE, KEY_WHEEL */
 static u32 painted, last[MAXF], shown;     /* shown: one bit per lit lamp */
 static u32 over_shown;              /* the track whose overview is on the picture */
+static u32 settled;                 /* until this picture the header's texts may still change */
+#define SETTLE 60u
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 
 static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
@@ -125,6 +132,7 @@ static u32 font(int i) { return BLOB + B->fonts + (u32)i * (4u + 96u * 8u); }
 static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u32)((c < 32 || c > 127 ? '?' : c) - 32) * 8u); }
 
 /* --------------------------------------------------------------- values -- */
+#include "key.c"
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *minsec(char *o, u32 ms)
@@ -149,7 +157,7 @@ static char *title(char *o)
     return o;
 }
 
-typedef struct { u32 len, left, bpm; int tempo; } now_t;      /* bpm: as played, x10, 0 = none */
+typedef struct { u32 len, left; int tempo; } now_t;
 
 /* the bar counters' colours, as on the original: red for the last four bars */
 #define SOON  0xE9C6u
@@ -173,36 +181,40 @@ static u32 key(int src, const now_t *n)
     case 2: v = ok ? n->left / 1000u : 0x7FFFFFu; break;
     case 3: v = ok ? n->left : 0x7FFFFFu; break;
     case 4: v = n->len; break;
-    case 5: case 6: v = ok << 16 | R16(BPM100); break;
+    case 5: case 6: v = ok << 16 | (R32(BPM100) & 0xFFFFu); break;
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
     case 8: v = R8(RANGE) & 3u; break;
     case 9: v = R32(PLAYERNO); break;
-    case 10: v = ok << 8 | R8(TRACKNO); break;
-    case 11: case 12: v = ok << 16 | n->bpm; break;
+    case 10: v = ok << 16 | (R32(TRACKNO) & 0xFFFFu); break;
+    case 11: case 12: v = ok << 16 | (R32(PLAYBPM) & 0xFFFFu); break;
     case 13: v = R32(LOOPSIZE) << 8 | R8(LOOPON); break;
     case 14: v = R32(COUNT) << 1 | (R32(NEEDLED) == 1); break;
     case 15: v = R32(MCOUNT) << 1 | (R32(MASTER) >= 5u); break;
     case 16: v = tone(src, 0); break;
     case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
+    case 18:
+        v = ui_key;
+        for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
+        break;
     }
     return v << 1 | 1u;
 }
 
 static void value(int src, const now_t *n, char *o)
 {
-    u32 bpm = (R16(BPM100) + 5u) / 10u, ok = n->len != 0;
-    if (src >= 11) bpm = n->bpm;
-    if (bpm > 6000u) bpm = 0;           /* 0xFFFF: not analysed */
+    u32 ok = n->len != 0, bpm = src >= 11 ? R32(PLAYBPM) : R32(BPM100), no = R32(TRACKNO);
+    if (src < 11) bpm = (bpm + 5u) / 10u;
+    int beats = ok && bpm < 6000u && (bpm || src >= 11);
     switch (src) {
     case 1: o = title(o); break;
     case 2: if (ok) o = minsec(o, n->left); else { *o++ = '-'; *o++ = '-'; *o++ = ':'; *o++ = '-'; *o++ = '-'; } break;
     case 3: if (ok) { *o++ = '.'; *o++ = (char)('0' + n->left / 100u % 10u); o = two(o, n->left % 100u); } break;
     case 4: if (ok) o = minsec(o, n->len); break;
     case 5: case 11:
-        if (ok && bpm) o = num(o, bpm / 10u);
+        if (beats) o = num(o, bpm / 10u);
         else if (src == 11) { *o++ = '-'; *o++ = '-'; *o++ = '-'; }
         break;
-    case 6: case 12: if (ok && bpm) { *o++ = '.'; *o++ = (char)('0' + bpm % 10u); } break;
+    case 6: case 12: if (beats) { *o++ = '.'; *o++ = (char)('0' + bpm % 10u); } break;
     case 7: {                           /* two decimals, one in the WIDE range, like the firmware */
         int v = n->tempo;
         if (v) *o++ = v < 0 ? '-' : '+';
@@ -216,7 +228,7 @@ static void value(int src, const now_t *n, char *o)
         while (*r) *o++ = *r++;
         break;
     }
-    case 10: if (ok) o = two(o, R8(TRACKNO)); else { *o++ = '-'; *o++ = '-'; } break;
+    case 10: if (ok && no < 10000u) o = no > 99u ? num(o, no) : two(o, no); else { *o++ = '-'; *o++ = '-'; } break;
     case 13: {                          /* its number for a length in beats; never seen: 2, 3, 9 and 11 */
         static const char size[22][5] = {"--", "--", "--", "--", "1/64", "1/32", "1/16", "1/8", "1/4", "--", "1/2", "--",
                                          "1", "2", "4", "8", "16", "32", "64", "128", "256", "512"};
@@ -224,11 +236,10 @@ static void value(int src, const now_t *n, char *o)
         for (const char *r = size[i < 22u ? i : 0]; *r; ) *o++ = *r++;
         break;
     }
-    case 9: {
-        u32 no = R32(PLAYERNO);
+    case 9:
+        no = R32(PLAYERNO);
         *o++ = no - 1u < 9u ? (char)('0' + no) : '-';
         break;
-    }
     case 14: case 15: {                 /* bars.beats, a full bar being beat 4 of the one before */
         u32 v = R32(src == 14 ? COUNT : MCOUNT);
         if (v == 0xFFFFFFFFu) { *o++ = '-'; *o++ = '-'; *o++ = '.'; *o++ = '-'; break; }
@@ -241,6 +252,7 @@ static void value(int src, const now_t *n, char *o)
         *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
         if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
         break;
+    case 18: o = key_text((const volatile u16 *)KEYTEXT, o, ui_key); break;
     }
     *o = 0;
 }
@@ -288,13 +300,14 @@ static void field(const field_t *d, char *s)
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON, ISMASTER};
-    if (which < 8u) return R8(at[which - 1u]) == 1;
+    if (which < 8u) return which == 3u ? R8(SYNCON) != 0 : R8(at[which - 1u]) == 1;
     if (which < 10u) return R32(HOTLOAD) == which - 7u;                 /* 8 as set in rekordbox, 9 on */
     if (which < 16u) return R32(MASTER) == which - 9u;                  /* 10..15 who the master is */
     if (which < 20u) return R32(MBEAT) == which - 15u && R32(MASTER);   /* 16..19 its beat */
     if (which == 20u) return R32(BEAT) == 1;                            /* 20..23 ours; from the second on, */
     if (which < 24u) return R32(BEAT) == which - 19u && R32(ISMASTER) != 1;
-    return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;              /* 24..26 another colour as the master */
+    if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master */
+    return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
 
 static void lamps(void)
@@ -318,6 +331,7 @@ static void lamps(void)
 
 #include "wave.c"
 #include "over.c"
+#include "cover.c"
 #include "touch.c"
 
 static void paint(void)
@@ -329,8 +343,6 @@ static void paint(void)
     if (n.len > 100u * 60000u) n.len = 0;
     n.left = n.len > pos ? n.len - pos : 0;
     n.tempo = (s16)R16(TEMPO);
-    n.bpm = R16(BPM100);
-    n.bpm = n.bpm > 60000u ? 0 : (n.bpm * (u32)(10000 + n.tempo) + 50000u) / 100000u;
     if (!painted) {
         picture(0, 0, 800, 480);
         for (int i = 0; i < MAXF; i++) last[i] = 0;
@@ -338,14 +350,17 @@ static void paint(void)
         over_shown = 0;
         stem = 0xFFFF;
         glowing = 0;
+        cover.drawn = !cover.there;
+        settled = ui_count[0] + SETTLE;     /* for some pictures the texts are still those of the other screen */
         painted = 1;
         ui_count[1]++;
     }
     unglow();
+    int now = (int)(settled - ui_count[0]) > 0;
     const field_t *d = (const field_t *)(BLOB + B->fields);
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) {
-        /* often enough: the title 4 times a second, the milliseconds 30 times */
-        if (last[i] && (d->src == 1 ? ui_count[0] & 15u : d->src == 3 ? ui_count[0] & 1u : 0)) continue;
+        /* often enough: title and key 4 times a second, the milliseconds 30 times */
+        if (last[i] && (d->src == 1 || d->src == 18 ? !now && ui_count[0] & 15u : d->src == 3 ? ui_count[0] & 1u : 0)) continue;
         u32 h = key(d->src, &n);
         if (h == last[i]) continue;
         last[i] = h;
@@ -355,6 +370,7 @@ static void paint(void)
     }
     lamps();
     glow();
+    cover_paint();
     stem_paint();
     over_paint();
 }

@@ -4,7 +4,7 @@
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), screens, exfat
 
-Each picture is taken at the same step of the same story: next track, two hot cues, a
+Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
 screens (PERFORM, BROWSE, MENU...). exfat: an exFAT stick is put in and a track loaded from it.
@@ -25,13 +25,14 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
+import coverstick
 import deck
 import exfatstick
 import tryui
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WAVE_LEN, MARKS = 0x0DA7B920, 0x0DA7B920 + 0x2EE10
-POSMS, WAVEPOS, MODEW, POPUP = 0x0B5DF804, 0x0E3413D4, 0x13BCB740, 0x0DA77D90
+POSMS, WAVEPOS, MODEW, POPUP = 0x0E3413DC, 0x0E3413D4, 0x13BCB740, 0x0DA77D90
 PLAY, CUE = "0x10:0x01", "0x10:0x02"
 BASE = os.path.join(ROOT, "work", "ref", "base-1.45")
 # where the original screen is touched to open each one, and for how many ms
@@ -55,13 +56,13 @@ def sections(d):
     return out
 
 
-def swap_track(folder):
-    """on the running deck's stick, the second track gets the waveforms and beats of the real one, cut to the same length.
+def swap_track(folder, stick):
+    """on the stick in the running deck, the second track gets the waveforms and beats of the real one, cut to the same length.
     The stick's image file stays as it is: the emulator throws away what is written"""
     from pyfatfs.PyFatFS import PyFatFS
-    with open(exfatstick.STICK, "rb") as f:
+    with open(stick, "rb") as f:
         image = f.read()
-    fs, real = PyFatFS(exfatstick.STICK, offset=63 * 512, read_only=True), {}
+    fs, real = PyFatFS(stick, offset=63 * 512, read_only=True), {}
     for ext in ("DAT", "EXT", "2EX"):
         with open(os.path.join(folder, "ANLZ0000." + ext), "rb") as f:
             d = f.read()
@@ -87,7 +88,7 @@ def swap_track(folder):
         with open(part_file, "wb") as f:
             f.write(new)
         try:
-            drive = next(b["device"] for b in q("query-block") if exfatstick.STICK in json.dumps(b))
+            drive = next(b["device"] for b in q("query-block") if stick in json.dumps(b))
             q.hmp(f'qemu-io {drive} "write -s {part_file} {at} {len(new)}"')
         finally:
             q.close()
@@ -96,8 +97,8 @@ def swap_track(folder):
         assert f.read().count("wrote ") == 3, "the stick was not changed"
 
 
-def run(build, out, folder, exfat, parts):
-    """build: the folder with our code, None for the original firmware"""
+def run(build, out, folder, covers, exfat, parts):
+    """build: the folder with our code, None for the original firmware. covers, exfat: the images of the two sticks"""
     def key(spec, wait=.6, ms=150):
         deck.key(f"{spec}:{ms}")
         time.sleep(wait)
@@ -201,39 +202,45 @@ def run(build, out, folder, exfat, parts):
                 time.sleep(.6)
             until(lambda: deck.touch(*CLOSE.get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
 
-    def other_stick():
+    def other_stick(image, name=None):
+        """put in, and the first track of the first album loaded. name: pictures on the way"""
         deck.unplug()
         time.sleep(3)
-        deck.plug(exfat)
+        deck.plug(image)
+        if image == covers and folder:
+            swap_track(folder, image)
         time.sleep(2.7)
-        shot("exfat-branchee")
+        if name:
+            shot(name + "-branchee")
         time.sleep(3)
         key("0x13:0x04", 4, 300)                # USB
-        shot("exfat-liste")
+        if name:
+            shot(name + "-liste")
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", deck.KEYPORT))
         time.sleep(1.5)
         for _ in range(3):                      # albums, the first one, its first track
             key("0x11:0x01", 3, 300)
         time.sleep(4)
-        shot("exfat-morceau")
+        if name:
+            shot(name + "-morceau")
+
     deck.stop()
     time.sleep(1)
     deck.start("loaded")
     try:
-        if folder:
-            swap_track(folder)
         time.sleep(2.2)
         if build:
             tryui.install(build)
         time.sleep(.5)
-        key("0x12:0x02", 3.5)
         if parts != ["exfat"]:
+            other_stick(covers)
+            key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
         if "screens" in parts:
             key("0x10:0x04", 1.5)               # out of the loop
             screens()
         if "exfat" in parts:
-            other_stick()
+            other_stick(exfat, "exfat")
     finally:
         deck.stop()
 
@@ -251,11 +258,12 @@ def main(name, parts, folder):
                        ["sh", "exfat/build.sh", deck.RUN]):
             subprocess.run(script, cwd=ROOT, env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as t:
-        exfat = os.path.join(t, "exfat.img")
+        covers, exfat = os.path.join(t, "covers.img"), os.path.join(t, "exfat.img")
+        coverstick.make(covers)
         if "exfat" in parts:
             exfatstick.make(exfat)
         new = os.path.join(t, "new")
-        run(None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), exfat, parts)
+        run(None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers, exfat, parts)
         shutil.rmtree(out, ignore_errors=True)              # only now: a run that fails takes nothing away
         shutil.copytree(new, out)
     if base:
