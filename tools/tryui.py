@@ -29,6 +29,9 @@ HEADER_PTR, HEADER = 0x0954CF84, 0x095140C4
 LINK_PTR, LINK = 0x092BD1B8, 0x092CAA82
 BEAT_PTR, BEAT = 0x09584604, 0x0948E630
 TEMPO_PTR, TEMPO = 0x09316B08, 0x0931B392
+PAD_PTR, PAD = 0x080FA760, 0x09550C36           # in the table of the playing screen's buttons: MEMORY's function
+# jumps of 32 beats: they are in the table already, but the numbers after the 16s are refused; and in a loop none over 4 is done
+JUMPS = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x20\xe2")
 
 # the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
 EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
@@ -48,16 +51,19 @@ def install(out=deck.RUN, d=deck):
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo = struct.unpack_from("<14I", code)
+    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo, pad = struct.unpack_from("<15I", code)
     assert magic == 0x31304B44
     g = d.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
                            (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER),
-                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO)):
+                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO), (PAD_PTR, PAD)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
+        for at, old, new in JUMPS:
+            assert g.read(at, 2) == old, f"{at:#x}"
+            g.write(at, new)
         g.write(CODE, code)
         g.write(BLOB, blob)
         g.write(LOAD_PTR, struct.pack("<I", load))
@@ -69,6 +75,7 @@ def install(out=deck.RUN, d=deck):
         g.write(LINK_PTR, struct.pack("<I", link))
         g.write(BEAT_PTR, struct.pack("<I", beat))
         g.write(TEMPO_PTR, struct.pack("<I", tempo))
+        g.write(PAD_PTR, struct.pack("<I", pad))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:

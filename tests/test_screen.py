@@ -4,11 +4,11 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, LENMS, MODEW, POSMS
-from layout import BROWSE, EYE, INFO, PERFORM, SOON
+from layout import BROWSE, EYE, INFO, SOON
 from make_test_tracks import TRACKS
 
 # our button, the original one that closes the screen again, the screen
-NAV = {"browse": (BROWSE, (165, 37), 2), "info": (INFO, (433, 37), 4), "perform": (PERFORM, (712, 37), 7)}
+NAV = {"browse": (BROWSE, (165, 37), 2), "info": (INFO, (433, 37), 4)}
 GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 

@@ -90,7 +90,7 @@ typedef struct {
     s16 wave[4], over[4];
     u32 look, hits, nhits, page;
     s16 mate[4];
-    u32 info, cards;
+    u32 info, cards, pads[3], colours;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
@@ -99,7 +99,7 @@ typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weigh
                u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */
-typedef struct { u32 pic, hits; u16 rows, n, nhits, pad; u16 lit[2][64]; choice_t choice[]; } page_t;
+typedef struct { u32 pic, hits; u16 rows, n, nhits, top; u16 lit[2][64]; choice_t choice[]; } page_t;
 #define B ((const blob_t *)BLOB)
 
 u32 ui_on = 1;
@@ -114,8 +114,10 @@ static u32 settled;                 /* until this picture the header's texts may
 #define SETTLE 60u
 #define TITLE_X 122                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
-u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c */
+#define PADS 3u
+u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c; 3..5: the pads, see pads.c */
 static u32 page_want, page_ask;     /* what a finger asked for: the page to be up, 0 = none; a setting, 0x10000 | which << 8 | value */
+static u32 pads, pads_last = PADS, jumps_last = PADS + 1u;          /* the pads are up (3..5), or will be when the page over them closes; which was the last; and with jumps */
 static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
 static u32 ending;                  /* 1: 30 s or less are left; 2: the same, and the bar under the overview is dark for the moment */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
@@ -126,12 +128,14 @@ static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MO
 /* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green, or 0 */
 static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
 {
+    const u16 *colour = (const u16 *)(BLOB + B->colours);
     for (int y = y0; y < y1; y++) {
-        const u16 *r = (const u16 *)(pic + R32(pic + 4u * (u32)y));
+        const u8 *r = (const u8 *)(pic + R32(pic + 4u * (u32)y));
         u16 *row = L + y * 800;
         for (int x = 0; x < x1; r += 2) {
             int e = x + r[0], a = x > x0 ? x : x0, b = e < x1 ? e : x1;
-            u32 c = map && r[1] >> 11 == (r[1] & 31u) ? map[r[1] >> 5 & 63u] : r[1];
+            u32 c = colour[r[1]];
+            if (map && c >> 11 == (c & 31u)) c = map[c >> 5 & 63u];
             if (a < b && a & 1) row[a++] = (u16)c;
             for (c |= c << 16; a + 1 < b; a += 2) *(volatile u32 *)(row + a) = c;      /* two at a time: past the cache each write counts */
             if (a < b) row[a] = (u16)c;
@@ -384,6 +388,7 @@ static u32 lit(u32 which)
     if (which == 29u) return link_player() != 0;
     if (which == 30u) return R32(REMAINS) != 1;
     if (which == 31u) return hidden;
+    if (which == 44u) return pads != 0;                                 /* PERFORM */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
@@ -396,15 +401,18 @@ static void refresh(int x0, int y0, int x1, int y1)
     for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
 }
 
-static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == 2u ? B->info : B->page)); }
+static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : B->page)); }
 
-/* a page covers this row */
-static int covered(int y) { return ui_page && y < sheet(ui_page)->rows; }
+/* a page covers these rows. Noted once a picture: what is asked for every value and lamp has to be quick */
+static int under, below;
+static int covered(int y) { return y >= under && y < below; }
 
 static void lamps(void)
 {
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
     u32 n = B->nlamps < MAXL ? B->nlamps : MAXL, on[2] = {0, 0}, change[2];
+    under = ui_page ? sheet(ui_page)->top : 0;
+    below = ui_page ? sheet(ui_page)->rows : 0;
     for (u32 i = 0; i < n; i++) if (!covered(l[i].y)) on[i >> 5] |= lit(l[i].which) << (i & 31u);
     for (int k = 0; k < 2; k++) { change[k] = on[k] ^ shown[k]; shown[k] = on[k]; }
     if (!(change[0] | change[1])) return;
@@ -427,6 +435,7 @@ static void lamps(void)
 #include "touch.c"
 #include "cards.c"
 #include "shift.c"
+#include "pads.c"
 #include "page.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
@@ -468,6 +477,7 @@ static void paint(void)
     shift_frame();
     if (!painted) {
         picture(0, 0, 800, 480);
+        ui_page = 0;                        /* the pads come over it, below */
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown[0] = shown[1] = 0;
         over_shown = 0;
@@ -497,8 +507,11 @@ static void paint(void)
     }
     glow();
     if (ui_page == 2u) cards_paint(turned);
-    else if (ui_page) page_paint();
-    else { cover_paint(); stem_paint(); }
+    else if (ui_page == 1u) page_paint();
+    else {
+        if (ui_page) pads_paint(turned);
+        cover_paint(); stem_paint();
+    }
     over_paint();
 }
 
@@ -526,7 +539,8 @@ static void live(volatile u32 *q)
         ui_count[3]++;
         return;
     }
-    if (size == 0x01F8008Fu) { b = B->wave; sx = 116; sy = 170; FIT(504, 143); }       /* the waveform */
+    s16 wide[4] = {B->wave[0], B->wave[1], B->wave[2], (s16)(B->wave[1] + tall)};
+    if (size == 0x01F8008Fu) { b = wide; sx = 116; sy = 170; FIT(504, 143); }          /* the waveform */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
         static const s16 box[4] = {62, 404, 798, 478};
         b = box; sx = 108; sy = 385; FIT(528, 60);
@@ -559,7 +573,7 @@ static void list(u32 req)
         if (i + len > n) return;
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
-            if (w[i + 2] == 0x01F8008Fu && ui_page) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
+            if (w[i + 2] == 0x01F8008Fu && ui_page && ui_page < PADS) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
             if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
@@ -591,7 +605,7 @@ static int composes(u32 req)
 int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
-    if (!active()) { painted = 0; ui_page = page_want = page_ask = 0; return 0; }
+    if (!active()) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
     if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
         ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
         ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);

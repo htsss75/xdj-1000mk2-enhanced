@@ -30,6 +30,8 @@ Same player, same buttons, same rekordbox sticks.
 | *A track from another player, over LINK* | *A track from another player, over LINK* |
 | ![Original screen, two linked players](docs/before-together.png) | ![New screen, with the other player's waveform](docs/after-together.png) |
 | *Two linked players in SYNC* | *The other player's waveform above yours* |
+| ![Original PERFORM screen](docs/before-perform.png) | ![New page of pads under the waveform](docs/after-perform.png) |
+| *PERFORM* | *All eight hot cues, with loops from 1/4 to 32 beats* |
 | ![Original settings, in the UTILITY menu](docs/before-settings.png) | ![New settings page](docs/after-settings.png) |
 | *Settings, in the UTILITY menu* | *Settings, one tap away* |
 
@@ -55,8 +57,9 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Both tracks, one above the other.** With two players linked, the other one's waveform runs above yours, with the gap between the beats in milliseconds. Prefer the beats as lines, or the four original boxes? That is a setting too.
 - **Mix in key.** Touch the key to move your track by semitones, without touching its tempo. Or tap KEY SYNC, and it takes the smallest step that fits the track on the other player.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
+- **Pads made for fingers.** Tap PERFORM for all eight hot cues in their rekordbox colours, with loops or beat jumps below. The waveform, the time and the tempo stay where they are, and the pads are bigger than the original buttons.
 - **Your settings, one tap away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
-- **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are still on the PERFORM page.
+- **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are on the PERFORM page, one tap away.
 
 ## What works today
 
@@ -97,12 +100,12 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 |---|:---:|:---:|
 | Loop length always on screen | ✅ | ⏳ |
 | Halve or double a loop on the touch screen | ✅ | ⏳ |
-| All eight hot cues, beat jumps and loops on one page | ⬜ | ⬜ |
-| Large or compact pads | ⬜ | ⬜ |
-| Pads on the deck screen, without opening PERFORM | ⬜ | ⬜ |
-| Hot cues in their rekordbox colours on the pads | ⬜ | ⬜ |
-| Gate cue: a hot cue plays only while you hold it | ⬜ | ⬜ |
-| Beat jumps and loops of up to 32 beats | ⬜ | ⬜ |
+| All eight hot cues on one page, with loops or beat jumps below | ✅ | ⏳ |
+| The waveform, time, tempo and overview stay on screen above and below the pads | ✅ | ⏳ |
+| Large pads, 14 × 13 mm | ✅ | ⏳ |
+| Hot cues in their rekordbox colours on the pads | ✅ | ⏳ |
+| Loops from 1/4 to 32 beats | ✅ | ⏳ |
+| Beat jumps from 1 to 32 beats, a running loop included | ✅ | ⏳ |
 | Loops set with the rotary selector | ⬜ | ⬜ |
 | Instant release in VINYL mode | ⬜ | ⬜ |
 
@@ -140,7 +143,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
 | **An update you can install** | ⬜ | ⬜ |
 
-BROWSE, INFO, PERFORM and the other pages still look and work as they do on the original. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+BROWSE, INFO and the other pages still look and work as they do on the original. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Questions
 

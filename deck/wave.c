@@ -33,7 +33,8 @@
 #define RING 816                    /* columns; 16 more than the screen shows, so none in view is overwritten */
 #define PITCH 832                   /* the playhead waits in the columns behind */
 #define WH 196                      /* rows, = the box in design.py */
-#define MID (WH / 2)
+static int tall = WH;               /* so many of them are in use: fewer over the pads, and everything is drawn that much lower */
+#define LOWER 100u                  /* Q8: the highest column ends where the beats' lines begin */
 
 enum { AS_BANDS, AS_RGB, AS_BLUE };     /* the setting, see page.c */
 enum { BLUE = 1, RGB = 2, SPLIT = 5, BANDS = 7 };
@@ -307,9 +308,14 @@ static void pair(int c)
         if (m & 0x18u) bg[j] = m & 8u ? k->looped : k->stored;
         t[j] = tick(c + j);
     }
+    if (tall < WH) {
+        top = top * LOWER >> 8;
+        for (int b = 0; b < 3; b++) { h[0][b] = h[0][b] * LOWER >> 8; h[1][b] = h[1][b] * LOWER >> 8; }
+    }
+    u32 mid = (u32)tall / 2u, from = tall < WH ? mid - 5u : mid - 18u, to = tall < WH ? mid : mid - 8u;      /* the beats' lines */
     u32 at = (u32)(c + RING * 4096) % RING;
     wave.seen[at] = marked(c); wave.seen[at + 1u] = marked(c + 1);
-    volatile u32 *up = (volatile u32 *)(wave.ring + at + (MID - 1) * PITCH), *down = up + PITCH / 2;
+    volatile u32 *up = (volatile u32 *)(wave.ring + at + (mid - 1u) * PITCH), *down = up + PITCH / 2;
     u32 d = 0, none = bg[0] | bg[1] << 16;
     if (wave.kind < SPLIT) for (; d < top; d++) {
         u32 v = (h[0][0] > d ? one[0] : bg[0]) | (h[1][0] > d ? one[1] : bg[1]) << 16;
@@ -323,9 +329,9 @@ static void pair(int c)
         *up = v; *down = v;
         up -= PITCH / 2; down += PITCH / 2;
     }
-    for (; d < MID; d++) {
+    for (; d < mid; d++) {
         u32 v = none;
-        if ((t[0] | t[1]) && d >= MID - 18u && d < MID - 8u) v = (t[0] ? t[0] : bg[0]) | (t[1] ? t[1] : bg[1]) << 16;
+        if ((t[0] | t[1]) && d >= from && d < to) v = (t[0] ? t[0] : bg[0]) | (t[1] ? t[1] : bg[1]) << 16;
         *up = v; *down = v;
         up -= PITCH / 2; down += PITCH / 2;
     }
@@ -355,7 +361,7 @@ static u32 memory(const u32 *p, u32 *col)       /* has the entry a memory point?
 static void stamp(u32 shape, int from, int x, int y, u32 col, int a, int b) /* rows from.., the part inside columns [a, b) */
 {
     const u8 *m = look()->shape[shape] + 13 * from;
-    for (int j = from; j < 13 && y + j < WH; j++, m += 13)
+    for (int j = from; j < 13 && y + j < tall; j++, m += 13)
         for (int i = 0; i < 13; i++) {
             if (!m[i] || x + i < a || x + i >= b) continue;
             u16 *q = wave.ring + (u32)(x + i + RING * 4096) % RING + (y + j) * PITCH;
@@ -370,6 +376,7 @@ static void stamp(u32 shape, int from, int x, int y, u32 col, int a, int b) /* r
 
 static void markers(int a, int b)
 {
+    int y = tall < WH ? 1 : 6;                      /* the letters */
     u32 i = a > 7 ? (u32)(a - 7) * wave.step >> 8 : 0, e = b > -7 ? ((u32)(b + 7) * wave.step >> 8) + 1u : 0, c, n;
     if (!wave.marks) return;
     if (e > wave.len) e = wave.len;
@@ -378,16 +385,16 @@ static void markers(int a, int b)
         int x = (int)((i << 8) / wave.step) - 6;
         n = letter(p, &c);
         if (memory(p, &c)) {
-            if (n == 8u) stamp(8, 0, x, 6, c, a, b);
+            if (n == 8u) stamp(8, 0, x, y, c, a, b);
             else {
-                stamp(8, TIP, x - 1, 6 + HANG, 0, a, b);
-                stamp(8, TIP, x + 1, 6 + HANG, 0, a, b);
-                stamp(8, TIP, x, 7 + HANG, 0, a, b);
-                stamp(8, TIP, x, 6 + HANG, c, a, b);
+                stamp(8, TIP, x - 1, y + HANG, 0, a, b);
+                stamp(8, TIP, x + 1, y + HANG, 0, a, b);
+                stamp(8, TIP, x, y + 1 + HANG, 0, a, b);
+                stamp(8, TIP, x, y + HANG, c, a, b);
             }
         }
-        if (n < 8u) { letter(p, &c); stamp(n, 0, x, 6, c, a, b); }
-        if (p[0] & 4u) stamp(9, 0, x, WH - 8, look()->cue, a, b);
+        if (n < 8u) { letter(p, &c); stamp(n, 0, x, y, c, a, b); }
+        if (p[0] & 4u) stamp(9, 0, x, tall - 8, look()->cue, a, b);
     }
 }
 
@@ -477,9 +484,9 @@ static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
     if (got != 3u) return;
     u32 sync = q[8], x = (u32)(wave_scroll() + RING * 4096) % RING, first = RING - x;
     int top = B->wave[1];
-    if (first >= 800u) q = copy(q, cmd, x, 0, 0, top, 800, WH);
-    else { q = copy(q, cmd, x, 0, 0, top, first, WH); q = copy(q, cmd, 0, 0, first, top, 800u - first, WH); }
-    q = copy(q, cmd, RING, 0, 398, top, 4, WH); /* the playhead */
+    if (first >= 800u) q = copy(q, cmd, x, 0, 0, top, 800, tall);
+    else { q = copy(q, cmd, x, 0, 0, top, first, tall); q = copy(q, cmd, 0, 0, first, top, 800u - first, tall); }
+    q = copy(q, cmd, RING, 0, 398, top, 4, tall); /* the playhead */
     if (n + 56u <= room) q = mate_show(q, cmd); else mate.view = 0;
     q[0] = sync; q[1] = 0;
     R32(req - 4u) = (u32)(q + 2);
@@ -499,9 +506,9 @@ static void stem_paint(void)
 {
     if (stem == playhead) return;
     stem = playhead;
-    for (int y = 59, top = B->wave[1]; y < top + WH + 3; y++) {     /* rows as in design.py */
+    for (int y = 59, top = B->wave[1]; y < top + tall + 3; y++) {     /* rows as in design.py */
         if (y == 107) y = top - 3;
-        if (y == top) y += WH;
+        if (y == top) y += tall;
         L[y * 800 + 399] = L[y * 800 + 400] = stem;
     }
 }
@@ -520,7 +527,7 @@ void ui_wave(void)
             wave.id = 0;
         }
     }
-    if (!active() || (!wave.kind && !ui_page)) { ((void (*)(void))PAINTER)(); return; }
+    if (!active() || (!wave.kind && (!ui_page || ui_page >= PADS))) { ((void (*)(void))PAINTER)(); return; }
     u32 layer = R32(LAYER), pixels = 0, pitch = 0;
     ((int (*)(u32, u32 *, u32 *))LOCK)(layer, &pixels, &pitch);
     ((int (*)(u32))UNLOCK)(layer);

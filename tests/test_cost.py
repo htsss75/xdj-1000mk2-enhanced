@@ -5,10 +5,10 @@ import time
 
 import cost
 from conftest import POSMS
-from layout import INFO, KEY, KEY_UP, SHORTCUT
+from layout import INFO, KEY, KEY_UP, PERFORM, SHORTCUT
 from pair import Pair
 from test_link import TITLES, USB, Linked
-from test_page import PAGE
+from test_page import CLOSE, PAGE
 from test_screen import lamp
 from test_wave import choose, play
 
@@ -41,7 +41,13 @@ def test_a_picture_stays_cheap(start, layout):
     player.touch(*SHORTCUT)                     # with the page of settings up it has to be less
     time.sleep(1)
     page = measured(4, OURS)
-    assert player.u32(player.u32(0x0A000028)) and page < playing
+    assert player.u32(player.u32(PAGE)) == 1 and page < playing
+    player.touch(*CLOSE)
+    time.sleep(1)
+    player.touch(*PERFORM)                      # no more with the pads up: the waveform is lower
+    time.sleep(1)
+    pads = measured(4, OURS)
+    assert player.u32(player.u32(PAGE)) == 3 and pads < playing * 1.05
 
 
 def test_another_player_costs_little(built, layout):

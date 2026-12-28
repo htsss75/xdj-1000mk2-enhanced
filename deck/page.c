@@ -78,15 +78,18 @@ static u32 page_turn(void)
     u32 ask = page_ask;
     if (ask) { page_ask = 0; set(ask >> 8 & 255u, ask & 255u); }
     if (ui_page == page_want) return 0;
+    int high = sheet(1)->rows, old = ui_page ? sheet(ui_page)->top : high;      /* all end in the same row */
     ui_page = page_want;
-    int high = sheet(ui_page)->rows;                                    /* the same for both */
-    if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, 0, 800, high, 0); chosen = 0; }
-    else picture(0, 0, 800, high);
+    int top = ui_page ? sheet(ui_page)->top : high, from = top < old ? top : old, much = ui_page >= PADS ? top - 3 - B->wave[1] : WH;
+    if (from < top) picture(0, from, 800, top);
+    if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, top, 800, high, 0); chosen = 0; }
+    if (tall != much) { tall = much; wave.valid = 0; }
+    if (ui_page >= PADS) shift.open = 0;
     stem = 0xFFFF;
-    cover.drawn = !cover.there;
-    refresh(0, 0, 800, high);
+    if (!from) cover.drawn = !cover.there;
+    refresh(0, from, 800, high);
     const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < high) shown[i >> 5] &= ~(1u << (i & 31u));
+    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < high && l->y + l->h > from) shown[i >> 5] &= ~(1u << (i & 31u));
     return 1;
 }
 

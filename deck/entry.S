@@ -21,10 +21,11 @@ _ui_head:
         .long   _ui_touch               /* plain C, in place of the touch screen's calibration */
         .long   _ui_panel               /* plain C, in place of the first call of the key decoder */
         .long   _ui_header              /* plain C, in place of what fills the playing screen's header */
-        .long   _ui_page                /* 1 while the page of settings is up */
+        .long   _ui_page                /* which page of ours is up, 0 none */
         .long   _ui_link                /* plain C, in place of what asks other players about a track */
         .long   _ui_beat                /* plain C, in place of what takes another player's beat */
         .long   _ui_tempo               /* plain C, in place of what sends the tempo to the sound processor */
+        .long   _ui_pad                 /* plain C, in place of what the original's MEMORY button does */
 
         .macro  hook name, func, stock, done
         .global \name

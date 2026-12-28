@@ -5,13 +5,13 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import BROWSE, INFO, LINK, MENU, OVER, OVER_WIDTH, PERFORM, REKORDBOX, TAG_LIST
+from layout import BROWSE, INFO, LINK, MENU, OVER, OVER_WIDTH, REKORDBOX, TAG_LIST
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
 MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
-CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}     # on the original screens
+CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37)}     # on the original screens
 
 
 def mode(player):
@@ -49,7 +49,7 @@ def at_home(player):
     time.sleep(.4)
 
 
-@pytest.mark.parametrize("spot,want", [(BROWSE, 2), (TAG_LIST, 3), (INFO, 4), (PERFORM, 7)], ids=["browse", "tag list", "info", "perform"])
+@pytest.mark.parametrize("spot,want", [(BROWSE, 2), (TAG_LIST, 3), (INFO, 4)], ids=["browse", "tag list", "info"])
 def test_screens_open(player, spot, want):
     player.touch(*spot)
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)

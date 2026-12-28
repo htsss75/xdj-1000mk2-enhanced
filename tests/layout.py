@@ -20,7 +20,9 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, "shows 1": 32, "shows 2": 33, "shows 3": 34, "shows 4": 35,
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44}
+PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
+SMALL_STEM = [*range(59, 107), 110, 111, 112, 185, 186, 187], slice(399, 401)      # that line with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23}
@@ -43,6 +45,7 @@ class Layout:
         magic, size, self.pic, fields, nf, self.fonts, self.nfonts, lamps, nl = struct.unpack_from("<9I", b)
         *box, self.look, hits, nh, page = struct.unpack_from("<8h4I", b, 36)
         assert magic == 0x31304B44 and size == len(b)
+        self.colours = struct.unpack_from("<256H", b, struct.unpack_from("<I", b, 96)[0])
         self.wave, self.over = tuple(box[:4]), tuple(box[4:])          # x0, y0, x1, y1
         self.mate = struct.unpack_from("<4h", b, 68)
         self.fields, self.lamps = self._fields(fields, nf), self._lamps(lamps, nl)
@@ -51,10 +54,15 @@ class Layout:
         pic, _, self.rows, n, _, _ = struct.unpack_from("<2I4H", b, page)
         self.sheet = np.stack([self._row(pic, y) for y in range(self.rows)])
         self.choices = [struct.unpack_from("<4B4H", b, page + 272 + 12 * i) for i in range(n)]
-        info, cards = struct.unpack_from("<2I", b, 76)                 # the page about the other players
+        info, cards, *pads, _ = struct.unpack_from("<6I", b, 76)       # the page about the other players; those of pads
         self.info = np.stack([self._row(struct.unpack_from("<I", b, info)[0], y) for y in range(self.rows)])
         self.card_top, self.card_high, *self.card_art, self.card_pitch, nf, nl, _, fields, lamps = struct.unpack_from("<4h4H2I", b, cards)
         self.card_fields, self.card_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
+        self.pads = {}
+        for number, at in zip((3, 4, 5), pads):
+            pic, hits, end, _, nh, self.pads_top = struct.unpack_from("<2I4H", b, at)
+            assert end == self.rows
+            self.pads[number] = (np.stack([self._row(pic, y) for y in range(end)]), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)])
 
     def _fields(self, at, n):
         out = {}
@@ -79,9 +87,9 @@ class Layout:
     def _row(self, pic, y):
         o, out, x = pic + struct.unpack_from("<I", self.b, pic + 4 * y)[0], np.zeros(800, np.uint16), 0
         while x < 800:
-            n, c = struct.unpack_from("<HH", self.b, o)
-            out[x:x + n] = c
-            x, o = x + n, o + 4
+            n, c = self.b[o:o + 2]
+            out[x:x + n] = self.colours[c]
+            x, o = x + n, o + 2
         return out
 
     def _glyph(self, font, ch):
@@ -220,14 +228,60 @@ class Layout:
                         out[list(rows)[:20 if n == 1 else 10], x] = colour
         return out
 
-    def waveform(self, w):
-        """the big waveform's box for this state of the player (see wave_state in test_wave.py)"""
+    def pad(self, what, index=0):
+        """where to touch this pad, or this button on the page of pads"""
+        area = next(h[:4] for page in self.pads.values() for h in page[1] if h[11] == 8 and h[12:] == (PADS[what], index))
+        return (area[0] + area[2]) // 2, (area[1] + area[3]) // 2
+
+    def perform(self, page, hots, loop=None, mode=0, pressed=None):
+        """the rows with the pads. hots: {1..8: RGB, or None for one that can be called}; loop: the firmware's number of the running
+        loop; mode: 1 DELETE, 2 CALL; pressed: (what, index)"""
+        out = self.sheet_of_pads(page).copy()
+        amber, red, frame = 0xBAC2, 0xC0E3, 0xDF1B
+        for *_, x0, y0, x1, y1, _, _, wide, kind, what, index in self.pads[page][1]:
+            if kind != 8:
+                continue
+            own, top, fill, ink = 12, 63, None, 0xFFFF              # greys: the pad's own, its letters'
+            if what == PADS["hot"]:
+                top, ink = 37, 0x94B2
+                if index in hots and hots[index] is None:
+                    ink = ORANGE
+                    fill = 0x3186
+                elif index in hots:
+                    r, g, b = hots[index]
+                    fill, ink = opaque(r >> 3 << 11 | g >> 2 << 5 | b >> 3), 0
+            elif what == PADS["loop"]:
+                own, fill = 6, amber if wide == loop else None
+            elif what == PADS["hot cue"]:
+                own = 0
+                if mode != 1:
+                    fill, ink = ORANGE if mode else frame, 0
+            elif what == PADS["delete"]:
+                own, fill = 0, red if mode == 1 else None
+            if pressed == (what, index):
+                fill = mix({0: 0, 6: 0x18C3, 12: 0x3186}[own] if fill is None else fill, 0xFFFF, 4)
+            if fill is None:
+                continue
+            part = out[y0:y1, x0:x1]
+            for j, i in np.ndindex(part.shape):
+                c = int(part[j, i])
+                if c >> 11 == c & 31:
+                    g = c >> 5 & 63
+                    part[j, i] = mix(0, fill, g * 15 // own) if g < own else mix(fill, ink, 15 if g >= top else (g - own) * 15 // (top - own))
+        return out[self.pads_top:]
+
+    def sheet_of_pads(self, page):
+        return self.pads[page][0]
+
+    def waveform(self, w, tall=196):
+        """the big waveform's box for this state of the player (see wave_state in test_wave.py). tall: 72 over the pads"""
         b, at = self.b, self.look
         v = struct.unpack_from("<20H", b, at)
         band, beat, bar, looped, step = v[:8], v[8], v[9], v[10], v[14 + w["zoom"]]
         stored, cue, *memory = struct.unpack_from("<11H", b, at + 64)
         shapes = np.frombuffer(b, np.uint8, 1690, at + 92).reshape(10, 13, 13)
-        out = np.zeros((196, 800), np.uint16)
+        small, mid = tall < 196, tall // 2
+        out = np.zeros((tall, 800), np.uint16)
         left = (w["pos"] << 8) // step - 400
         ticks = {}
         for ms, n in w["beats"]:
@@ -240,23 +294,23 @@ class Layout:
             if c < 0 or i >= w["length"]:
                 continue
             flags = w["marks"][i][0]
-            col = np.full(98, looped if flags & 8 else stored if flags & 16 else band[0], np.uint16)
+            col = np.full(mid, looped if flags & 8 else stored if flags & 16 else band[0], np.uint16)
             if x in ticks:
-                col[80:90] = ticks[x]
-            body = self.body(w, w["data"][i:e], 98)
+                col[slice(31, 36) if small else slice(80, 90)] = ticks[x]
+            body = self.body(w, w["data"][i:e], mid, (lambda h: h * 100 >> 8) if small else (lambda h: h))
             col = np.where(body, body, col)
-            out[:98, x], out[98:, x] = col[::-1], col
+            out[:mid, x], out[mid:, x] = col[::-1], col
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
             letter, colour, point, cued = mark(w["marks"][i], memory)
             x = (int(i) << 8) // step - left - 6
             if point is not None and letter is None:
-                stamp(out, shapes[8], x, 6, point)
+                stamp(out, shapes[8], x, 1 if small else 6, point)
             elif point is not None:
-                edged(out, tip(shapes[8]), x, 14, point, 1)
+                edged(out, tip(shapes[8]), x, 9 if small else 14, point, 1)
             if letter is not None:
-                stamp(out, shapes[letter], x, 6, colour)
+                stamp(out, shapes[letter], x, 1 if small else 6, colour)
             if cued:
-                stamp(out, shapes[9], x, 188, cue)
+                stamp(out, shapes[9], x, tall - 8, cue)
         out[:, 398:402] = [0, w["head"], w["head"], 0]
         return out
 

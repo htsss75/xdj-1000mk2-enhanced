@@ -13,8 +13,10 @@
 #define CALIBRATE 0x0950D29Cu       /* (&x, &y): raw to pixels, in place; outside 1..799, 1..479 = no finger */
 #define PANEL     0x09248BE4u       /* the first thing the panel report's decoder calls */
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
+#define DELETING  0x0D5AE750u       /* 1: a finger on a hot cue deletes it; 2: hot cues can be called */
 
-enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7 };
+enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8 };
+enum { P_HOT = 1, P_LOOP, P_JUMP, P_HOTPLAY, P_HOTDELETE, P_ASDRAWN };         /* the pads, as in design.py; see pads.c */
 
 #define LONG  700u                  /* ms, for a button that opens a page of ours when it is held */
 #define AGAIN 120u                  /* so long the original's button is pressed when it was not held */
@@ -23,6 +25,16 @@ static const hit_t *volatile held;  /* the button under the finger */
 static u32 pen;                     /* 0 no finger, 1 not for us, 2 ours */
 static u32 down;                    /* since when, ms */
 static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
+
+/* The pads close. On the original that ends the deleting of hot cues: here this same touch counts as one on
+ * DELETE too, which does it */
+static void pads_off(void)
+{
+    const page_t *s = sheet(pads);
+    const hit_t *h = (const hit_t *)(BLOB + s->hits);
+    for (u32 i = 0; i < s->nhits && R32(DELETING) == 1; i++, h++) if (h->kind == PAD && h->byte == P_HOTDELETE) { held = h; break; }
+    pads = 0;
+}
 
 void ui_touch(int *x, int *y)
 {
@@ -38,19 +50,29 @@ void ui_touch(int *x, int *y)
     }
     late = 0;
     if (!pen) {
-        const page_t *s = sheet(ui_page);
+        u32 up = ui_page;               /* once: the drawing task may turn it at any time */
+        const page_t *s = sheet(up);
+        int on = up && py >= s->top && py < s->rows;
         down = R32(CLOCK);
-        const hit_t *h = (const hit_t *)(BLOB + (covered(py) ? s->hits : B->hits)), *end = h + (covered(py) ? s->nhits : B->nhits);
+        const hit_t *h = (const hit_t *)(BLOB + (on ? s->hits : B->hits)), *end = h + (on ? s->nhits : B->nhits);
         pen = 1;
         if (!active()) return;
         pen = 2;
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
             if (h->kind == CHOICE) page_ask = 0x10000u | (u32)h->byte << 8 | h->mask;   /* done at once, by the drawing task */
-            else if (h->kind == PAGE) page_want = h->mask;
+            else if (h->kind == PAGE) {
+                u32 to = h->mask == PADS + 4u ? jumps_last : h->mask;
+                if (to == PADS + 3u) { if (pads) pads_off(); else pads = pads_last; }
+                else if (to >= PADS) pads = pads_last = to;
+                if (pads > PADS) jumps_last = pads;
+                page_want = h->mask && h->mask < PADS ? h->mask : pads;         /* what is closed was over the pads, or over nothing */
+            }
             else if (h->kind == EYE) hidden = !hidden;
-            else if (h->kind == SHIFT) shift.ask = h->mask;
-            else held = h;
+            else if (h->kind == SHIFT) {
+                shift.ask = h->mask;                    /* its buttons are where the pads are */
+                if (pads) { pads_off(); page_want = 0; }
+            } else held = h;
             break;
         }
     }
@@ -100,7 +122,7 @@ static void unglow(void)            /* before the values and lamps are looked at
 static void glow(void)              /* after them */
 {
     const hit_t *h = held;
-    if (!h || h == glowing || glowing || h->kind == STRIP) return;
+    if (!h || h == glowing || glowing || h->kind == STRIP || h->kind == PAD) return;       /* the pads do it themselves */
     glowing = h;
     for (int y = h->box[1]; y < h->box[3]; y++)
         for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], 0xFFFF, 4);

@@ -24,10 +24,11 @@ For people who want to read, build or change the code. The [README](../README.md
 | LINK INFO, opened by holding INFO as on the original: a card for each other player with its track's cover, title, artist and key, its tempo as it plays, and whether it plays, is the master or follows | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
 | QUANTIZE with its beat value, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
-| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are left out on purpose: they are still on the PERFORM screen | A patched `.UPD` for a real player |
+| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. MEMORY and DELETE (cue points) are on our PERFORM page only | A patched `.UPD` for a real player |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
-| Other screens (BROWSE, INFO, PERFORM) keep their original look | |
+| PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
+| Other screens (BROWSE, INFO) keep their original look | |
 
 The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
@@ -61,6 +62,8 @@ For a track on another player the firmware does not ask for the cover by its nam
 
 [deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has only three settings of its own: the key's notation, the waveform's colours and the phase meter. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept; UTILITY writes it back as it was.
 
+[deck/pads.c](../deck/pads.c) is PERFORM. Each pad presses the firmware's own key for that hot cue, loop or jump, so quantize, slip and what is saved to the stick stay the firmware's business. The page takes the lower rows of the waveform's box; the waveform is drawn in the rows above, two fifths as high. Pads are at least 14 x 13.5 mm on this screen (0.19 mm a pixel), and no place between them does nothing.
+
 [deck/shift.c](../deck/shift.c) is the main processor's part of the key shift: the buttons, KEY SYNC, and the number of semitones, which goes to the sound processor with the tempo. The rest is code for the sound processor, [keyshift/](../keyshift/).
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
@@ -76,7 +79,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.1 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open, 47,000 to 50,000 with another player above) |
+| This one | 2.8 to 3.1 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open, no more with the pads up, 47,000 to 50,000 with another player above) |
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 

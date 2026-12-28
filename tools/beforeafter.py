@@ -3,12 +3,12 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), pads, colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
-on the overview while playing, and a loop with AUTO CUE on. screens: then the other
-screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
+on the overview while playing, and a loop with AUTO CUE on. pads: then PERFORM, with
+hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
@@ -49,6 +49,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
+         "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
@@ -58,7 +59,8 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "shift": ("tonalite-decalee", "tonalite-key-sync"), "boot": ("demarrage",)}
 LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
-SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur")}
+SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur"),
+        **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -243,6 +245,36 @@ def run(build, out, folder, covers, exfat, parts):
             if max(Image.open(os.path.join(out, "fin-du-morceau.png")).convert("RGB").getpixel((600, 463 if build else 431))) > 200:
                 break
 
+    def pads():
+        """ours only: the original's PERFORM is among the screens"""
+        def pad(row, i, wait=1.0):
+            deck.touch(113 + 81 * i, (223, 300)[row], 300)
+            time.sleep(wait)
+        play(True)
+        key("0x10:0x04", 1)                     # out of the loop
+        deck.touch(629, 26)
+        time.sleep(1)
+        pad(0, 2)
+        time.sleep(2)
+        pad(0, 4)
+        time.sleep(1.5)
+        shot("pads")
+        pad(1, 4, 1.5)
+        pad(0, 5)
+        shot("pads-boucle")
+        deck.touch(38, 300)                     # LOOP / JUMP, and the second page of jumps
+        time.sleep(.6)
+        deck.touch(760, 300)
+        key("0x10:0x04", 1)
+        shot("pads-beat-jump")
+        deck.touch(38, 223)                     # HOT CUE / DELETE
+        time.sleep(1)
+        shot("pads-effacer")
+        deck.touch(38, 300)
+        time.sleep(.5)
+        deck.touch(629, 26)
+        time.sleep(1)
+
     def closed():
         return deck.peek(MODEW)[0] == 1 and not deck.peek(POPUP)[0] & 8
 
@@ -315,6 +347,8 @@ def run(build, out, folder, covers, exfat, parts):
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
+        if build and "pads" in parts:
+            pads()
         if "end" in parts:
             end()
         if "screens" in parts:
@@ -547,4 +581,4 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift", "pads")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)

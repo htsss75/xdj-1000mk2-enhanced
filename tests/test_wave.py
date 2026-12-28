@@ -13,8 +13,8 @@ from test_screen import clock, shows
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
-MEMORY, DELETE, BACK = (748, 190), (675, 190), (712, 37)     # on the original screens
-HOT_A, HOT_B, CALL_BACK, CUE = (174, 184), (298, 184), (24, 87), "0x10:0x02"
+MEMORY, DELETE = (748, 190), (675, 190)                     # on the original screen
+HOT_A, HOT_B, CALL_BACK, CUE = (113, 223), (194, 223), (24, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 CLOSE, PACKED, SMALL = (27, 26), 0x0D737C88, 0x0DA7AB10     # the page's cross; the settings; the firmware's overview
 
@@ -152,12 +152,13 @@ def remember(player):
 
 
 def perform(player, pad):
-    """set a hot cue on the original's PERFORM screen, and back"""
-    for spot, mode in ((PERFORM, 7), (pad, 7), (BACK, 1)):
+    """set a hot cue on the page of pads, and close it"""
+    old = flags(player)
+    for spot, done in ((PERFORM, lambda: player.u32(player.u32(0x0A000028)) >= 3), (pad, lambda: flags(player) != old),
+                       (PERFORM, lambda: not player.u32(player.u32(0x0A000028)))):
         time.sleep(.6)
-        old = flags(player)
         player.touch(*spot)
-        player.wait(lambda: player.u32(MODEW) == mode and (spot is not pad or flags(player) != old), "that button's effect", 5)
+        player.wait(done, "that button's effect", 5)
     time.sleep(.8)
 
 
