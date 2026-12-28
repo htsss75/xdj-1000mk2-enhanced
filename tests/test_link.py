@@ -11,12 +11,13 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, LINK, RGB, SPLIT
+from layout import BANDS, BLUE, LINK, ORANGE, RGB, SPLIT
 from test_analysis import HEAP_FREE
 from test_screen import lamp, shows
-from test_wave import analysis, assert_drawn, assert_no_flash, choose, pause
+from test_wave import analysis, assert_drawn, assert_no_flash, choose, pause, play
 
 USB = 26, 26
+MASTER, SYNC, FOLLOWS = 0x0E341408, 0x0D5AE918, 0x0D5AEA88
 LONG = 4                                    # Midnight Drive is so many times as long there: 12 minutes
 TRACKS = "\u3010TRACK\u3011"
 TITLES = ("Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title")
@@ -227,6 +228,61 @@ def test_other_looks_of_a_track_on_the_other_player(linked, layout, stick, other
     linked.load(USB)
     assert_track(linked, layout, stick, TITLES[0], kind)
     choose(linked, layout, 0)
+
+
+def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
+    """our tempo is then the real one, and above it stands where the slider is, until the slider has come to that tempo"""
+    one, two = linked, linked.other
+
+    def text(v):
+        return f"{v / 100:+.2f}" if v else "0.00"
+
+    def says(real, slider):
+        """above it only the name with slider None"""
+        def right():
+            s = one.screen()
+            return shows(s, layout, "tempo", text(real)) and shows(s, layout, "slider", *(["TEMPO"] if slider is None else ["SLIDER " + text(slider), 0, ORANGE]))
+        one.wait(right, f"{text(real)}, slider {slider}", 5)
+
+    def until(press, done, name):
+        for _ in range(4):
+            press()
+            t = time.time()
+            while time.time() - t < 2:
+                if done():
+                    return
+                time.sleep(.1)
+        pytest.fail(f"no {name}")
+    one.load(USB)
+    two.key("0x13:0x04")
+    two.wait(lambda: two.u32(MODEW) == 2 and two.title() == "USB" and two.chosen(), "a list", 10)
+    two.choose(2)
+    two.press(lambda: two.title() == TRACKS, "tracks")
+    two.choose(0)
+    two.press(lambda: two.u32(MODEW) == 1, "track")
+    one.slider(0)
+    two.slider(.2)
+    play(one)
+    until(lambda: two.touch(748, 353), lambda: one.u32(MASTER) == 2, "master")
+    until(lambda: one.touch(709, 368), lambda: one.u32(FOLLOWS) == 1, "SYNC")
+    real = two.percent()                                    # the same track on both
+    assert abs(real - 200) <= 20
+    says(real, 0)
+    assert lamp(one.screen(), layout, "sync") and not lamp(one.screen(), layout, "master")
+    one.slider(.5)
+    time.sleep(.5)
+    assert abs(one.percent() - 500) <= 20
+    says(real, one.percent())
+    until(lambda: one.touch(709, 368), lambda: not one.bytes(SYNC, 1)[0], "SYNC off")
+    says(real, one.percent())
+    for part in np.arange(.5, .1, -.02):
+        one.slider(part)
+    assert not one.u32(FOLLOWS)
+    one.slider(-.15)
+    time.sleep(.5)
+    says(one.percent(), None)
+    two.slider(0)
+    one.slider(0)
 
 
 def test_no_other_waveform_flashes_up_first(linked, layout):

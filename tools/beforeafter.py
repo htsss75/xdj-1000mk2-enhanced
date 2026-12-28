@@ -3,14 +3,15 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), colours, title, end, screens, settings, exfat, link, sync
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. screens: then the other
 screens (PERFORM, BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
-link: a track from the stick of a second, linked player, which has the original firmware on both sides.
+link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
+is the tempo master and plays a track of its own, ours follows it with its slider elsewhere.
 Ours are written to work/images/NAME/, with every pair in all.png.
 FOLDER: a copy of the ANLZ files of a real track (.DAT, .EXT, .2EX), whose waveforms and
 beats take the place of the test track's on the emulated stick, for both sides.
@@ -48,7 +49,8 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
-         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",)}
+         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",)}
+LINKED = "link", "sync"
 SAME = dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause")          # the original's picture for a step it does not have
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
@@ -319,19 +321,55 @@ def run(build, out, folder, covers, exfat, parts):
         deck.stop()
 
 
-def linked(build, out, folder, covers):
+def linked(build, out, folder, covers, parts):
     """player 1, playing the second track on player 2's stick"""
     from pair import Pair
     pair = Pair(tempfile.mkdtemp(prefix="pair-", dir="/tmp"))
     one, two = pair.players
 
-    def turn():
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", one.KEYPORT))
+    def turn(p=one):
+        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", p.KEYPORT))
         time.sleep(1.5)
 
-    def key(spec, wait):
-        one.key(spec + ":150")
+    def key(spec, wait, p=one):
+        p.key(spec + ":150")
         time.sleep(wait)
+
+    def slider(p, part):
+        """-1 to 1. The panel sends its place and its middle"""
+        for byte, v in ((6, 0x80), (7, 0), (4, 0x80 + round(part * 0x7F)), (5, 0)):
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x%x:%d:0:lvl" % (byte, v), ("127.0.0.1", p.KEYPORT))
+            time.sleep(.05)
+
+    def until(p, spot, word, value):
+        for _ in range(4):
+            p.touch(*spot)
+            t = time.time()
+            while time.time() - t < 2.5:
+                if p.peek(word)[0] == value:
+                    return time.sleep(.5)
+                time.sleep(.1)
+        sys.exit(f"{word:#x} does not become {value}")
+
+    def sync():
+        key("0x13:0x04", 4, two)
+        turn(two)
+        turn(two)
+        key("0x11:0x01", 3, two)
+        key("0x11:0x01", 8, two)
+        for p in (one, two):
+            slider(p, 0)
+        slider(two, .15)
+        until(two, (748, 353), 0x0E341404, 1)       # MASTER
+        for p in (one, two):
+            a = p.peek(POSMS)[0]
+            time.sleep(.5)
+            if p.peek(POSMS)[0] == a:
+                p.key(PLAY + ":150")
+        until(one, (709, 368) if build else (675, 353), 0x0D5AEA88, 1)
+        slider(one, .38)
+        time.sleep(5)                               # the firmware says that this changes nothing
+        one.shot(os.path.join(out, "sync-slider.png"))
     try:
         if build:
             tryui.install(build, one)
@@ -353,7 +391,10 @@ def linked(build, out, folder, covers):
         time.sleep(3)
         key(PLAY, 5)
         assert one.peek(MODEW)[0] == 1 and one.dump(0x0DA77E0E, 28).decode("utf-16-le") == "Midnight Drive"
-        one.shot(os.path.join(out, "par-link.png"))
+        if "link" in parts:
+            one.shot(os.path.join(out, "par-link.png"))
+        if "sync" in parts:
+            sync()
     finally:
         pair.stop()
         shutil.rmtree(os.path.dirname(one.RUN), ignore_errors=True)
@@ -380,10 +421,10 @@ def main(name, parts, folder, again=False):
         new = os.path.join(t, "new")
         os.makedirs(new)
         what = None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers
-        if parts != ["link"]:
-            run(*what, exfat, [p for p in parts if p != "link"])
-        if "link" in parts:
-            linked(*what)
+        if set(parts) - set(LINKED):
+            run(*what, exfat, [p for p in parts if p not in LINKED])
+        if set(parts) & set(LINKED):
+            linked(*what, parts)
         if not again:
             shutil.rmtree(out, ignore_errors=True)          # only now: a run that fails takes nothing away
         shutil.copytree(new, out, dirs_exist_ok=again)

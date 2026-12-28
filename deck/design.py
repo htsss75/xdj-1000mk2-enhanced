@@ -65,7 +65,7 @@ RED, AMBER = (240, 56, 48), (190, 88, 14)
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21}
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
 BEAT, BAR, LOOPED, STORED = (110, 110, 110), (205, 20, 24), (58, 34, 4), (40, 40, 40)
@@ -346,7 +346,7 @@ def build():
     s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
     s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
     s.box(411, 344, 603, 391, PANEL, EDGE, 3)
-    s.text(417, 356, "TEMPO", "regular", 9.5, WHITE, 0, 0.5)
+    s.live("slider", 417, 356, (416, 345, 491, 359), "regular", 9.5, WHITE, 0, 0.5)    # or the word TEMPO
     s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
     s.text(481, 382, "%", "light", 10)
     s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))

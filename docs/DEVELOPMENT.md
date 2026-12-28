@@ -13,6 +13,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
 | The playhead turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, player and track number, time left or played (the TIME MODE key), tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
+| While another player gives the tempo: the real tempo, and above it where the slider is, in orange (`SLIDER +3.80`). It stays after SYNC is off, until the slider has come to that tempo. The original shows the BPM the slider stands for instead | |
 | The eye next to the title hides it, and the cover, until it is touched again or the player is switched off | |
 | The last 30 seconds: the bar under the overview flashes while the track plays, as on the original, and the time is red | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
@@ -24,7 +25,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
 | Other screens (BROWSE, INFO, PERFORM) keep their original look | |
 
-The tempo readout was checked with values put in the firmware's memory, because the emulator does not simulate the tempo slider. Two linked players in the emulator run the second one at -100 % when it follows the first, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
+The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
 ## How it works
 

@@ -15,7 +15,7 @@ from make_test_tracks import TRACKS
 from PIL import Image
 from test_screen import NAV, clock, lamp, shows
 
-PACKED, TRACKNO, SYNC, GRID = 0x0D737C88, 0x0E3413C4, 0x0D5AE918, 0x0E34143C
+PACKED, TRACKNO, SYNC, GRID, PLAYBPM = 0x0D737C88, 0x0E3413C4, 0x0D5AE918, 0x0E34143C, 0x0E3413CC
 COVERS, NEXT, COUNT = 0x157F905C, 0x7818, 512               # the firmware's store of decoded covers
 AUTO, NOTE, WHEEL = 0, 1, 2
 ALBUM = ("Glass Harbour", "Midnight Drive")
@@ -212,6 +212,20 @@ def test_grid_and_zoom(deck2, layout):
         time.sleep(1.8)
         deck2.wait(lambda: lamp(deck2.screen(), layout, "grid") == want, f"GRID lit={want}", 4)
         assert (deck2.u32(GRID) == 1) == want
+
+
+@pytest.mark.parametrize("part", [.3, -.3, 1, 0])
+def test_the_tempo_slider(deck2, layout, part):
+    """in the +-10 % range"""
+    deck2.slider(part)
+    time.sleep(.5)
+    v = deck2.percent()
+    assert abs(v - 1000 * part) <= 20
+    text = f"{v / 100:+.2f}" if v else "0.00"
+    deck2.wait(lambda: shows(deck2.screen(), layout, "tempo", text) and shows(deck2.screen(), layout, "slider", "TEMPO"), text, 4)
+    bpm = deck2.u32(PLAYBPM)
+    assert abs(bpm - deck2.u16(BPM100) * (1 + v / 10000) / 10) <= 1
+    assert shows(deck2.screen(), layout, "playbpm", str(bpm // 10)) and shows(deck2.screen(), layout, "playbpm10", f".{bpm % 10}")
 
 
 def test_sync_is_lit_however_it_is_on(deck2, layout):

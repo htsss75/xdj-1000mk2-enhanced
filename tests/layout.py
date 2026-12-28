@@ -10,6 +10,7 @@ import numpy as np
 BOTTOM = (60, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
 OVER, OVER_WIDTH = 68, 724                      # the track in it: first column, columns
 MESSAGE = 166, 694                              # and the firmware's messages, such as EMERGENCY LOOP
+ORANGE = 0xF425
 SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
 EYE = 378, 42
 STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
@@ -20,7 +21,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31}
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
-           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20}
+           "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10}
 BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
 # the firmware's own shades: the waveform's, and those of the back and the front of its overview

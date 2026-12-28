@@ -40,7 +40,8 @@ typedef unsigned int u32;
 #define BPM100   0x0D5B0E98u        /* the track's own BPM, x100; 0 none */
 #define RANGE    0x0D5AEA84u        /* tempo range: 0 +-6, 1 +-10, 2 +-16, 3 WIDE */
 #define TEMPO    0x0D5AEA80u        /* s16, the speed it runs at, 0.01 %: the tempo while FOLLOWS, else it can be -100 % in a playing player */
-#define FOLLOWS  0x0D5AEA88u        /* 1: SYNC is on and another player gives the tempo */
+#define FOLLOWS  0x0D5AEA88u        /* 1: another player gives the tempo, by SYNC; or it did, and the slider has not come to that tempo yet */
+#define SLIDER   0x0D5AEE84u        /* s32, where the tempo slider is, 0.01 %, also while FOLLOWS */
 #define QUANTON  0x0C7A485Cu        /* the next four: 1 = on */
 #define SLIPON   0x0D5AE8DCu
 #define SYNCON   0x0D5AE918u        /* this one: 0 = off, 1, 6 or 7 = on */
@@ -60,7 +61,7 @@ typedef unsigned int u32;
 #define POSMS    0x0E3413DCu        /* play position, ms */
 #define LENMS    0x0E3413E0u        /* track length, ms */
 #define BEAT     0x0E341400u        /* ours in the bar, 1..4 */
-#define ISMASTER 0x0E341404u        /* 1: this player is the tempo master */
+#define ISMASTER 0x0E341404u        /* 1: this player is the tempo master, or in step with the one that is (MASTER) */
 #define MASTER   0x0E341408u        /* another one is: 1..4 a player, 5 the mixer, 6 rekordbox; 0 none */
 #define MBEAT    0x0E34140Cu        /* its beat in the bar */
 #define COUNT    0x0E341424u        /* beats to the next memory point, or to the needle; -1 none */
@@ -181,14 +182,16 @@ static char *title(char *o)
     return o;
 }
 
-typedef struct { u32 len, clock; int tempo; } now_t;        /* clock: the time that is shown */
+typedef struct { u32 len, clock, follows; int tempo; } now_t;        /* clock: the time that is shown */
 
 /* the bar counters' colours, as on the original: red for the last four bars */
 #define SOON  0xE9C6u
 #define GREEN 0x07E0u
+#define ORANGE 0xF425u               /* design.py's */
 static u16 tone(int src, u16 col)
 {
     if (src == 2 || src == 3) return ending ? SOON : col;
+    if (src == 21) return R32(FOLLOWS) ? ORANGE : col;
     if (src == 13) return R8(LOOPON) == 1 ? col : look()->beat;         /* no loop running: its length in grey */
     if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
     if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
@@ -224,8 +227,19 @@ static u32 key(int src, const now_t *n)
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
         break;
     case 20: v = R32(BEATVALUE) << 1 | (R8(QUANTON) == 1); break;
+    case 21: v = n->follows ? 1u << 18 | (R32(SLIDER) & 0xFFFFu) << 2 | (R8(RANGE) & 3u) : 0; break;
     }
     return v << 1 | 1u;
+}
+
+/* two decimals, one in the WIDE range, like the firmware */
+static char *percent(char *o, int v)
+{
+    if (v) *o++ = v < 0 ? '-' : '+';
+    if (v < 0) v = -v;
+    o = num(o, (u32)v / 100u); *o++ = '.'; *o++ = (char)('0' + v / 10 % 10);
+    if ((R8(RANGE) & 3u) != 3u) *o++ = (char)('0' + v % 10);
+    return o;
 }
 
 static void value(int src, const now_t *n, char *o)
@@ -243,14 +257,7 @@ static void value(int src, const now_t *n, char *o)
         else if (src == 11) { *o++ = '-'; *o++ = '-'; *o++ = '-'; }
         break;
     case 6: case 12: if (beats) { *o++ = '.'; *o++ = (char)('0' + bpm % 10u); } break;
-    case 7: {                           /* two decimals, one in the WIDE range, like the firmware */
-        int v = n->tempo;
-        if (v) *o++ = v < 0 ? '-' : '+';
-        if (v < 0) v = -v;
-        o = num(o, (u32)v / 100u); *o++ = '.'; *o++ = (char)('0' + v / 10 % 10);
-        if ((R8(RANGE) & 3u) != 3u) *o++ = (char)('0' + v % 10);
-        break;
-    }
+    case 7: o = percent(o, n->tempo); break;
     case 8: {                           /* ` is drawn as plus-minus */
         const char *r = "`6\0\0\0`10\0\0`16\0\0WIDE" + 5u * (R8(RANGE) & 3u);
         while (*r) *o++ = *r++;
@@ -288,6 +295,10 @@ static void value(int src, const now_t *n, char *o)
         for (const char *r = part[R32(BEATVALUE) & 3u]; *r; ) *o++ = *r++;
         break;
     }
+    case 21:                            /* above the tempo: its name, or where the slider is while the tempo is not the slider's */
+        for (const char *r = n->follows ? "SLIDER " : "TEMPO"; *r; ) *o++ = *r++;
+        if (n->follows) o = percent(o, (s16)R32(SLIDER));
+        break;
     }
     *o = 0;
 }
@@ -334,14 +345,15 @@ static void field(const field_t *d, char *s)
 
 static u32 lit(u32 which)
 {
-    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON, ISMASTER};
+    static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
+    if (which == 7u) return R32(ISMASTER) == 1 && !R32(MASTER);
     if (which < 8u) return which == 3u ? R8(SYNCON) != 0 : R8(at[which - 1u]) == 1;
     if (which < 10u) return R32(HOTLOAD) == which - 7u;                 /* 8 as set in rekordbox, 9 on */
     if (which < 16u) return R32(MASTER) == which - 9u;                  /* 10..15 who the master is */
     if (which < 20u) return R32(MBEAT) == which - 15u && R32(MASTER);   /* 16..19 its beat */
     if (which == 20u) return R32(BEAT) == 1;                            /* 20..23 ours; from the second on, */
     if (which < 24u) return R32(BEAT) == which - 19u && R32(ISMASTER) != 1;
-    if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master */
+    if (which < 27u) return R32(BEAT) == which - 22u && R32(ISMASTER) == 1;                 /* 24..26 another colour as the master, or with it */
     if (which == 29u) return link_player() != 0;
     if (which == 30u) return R32(REMAINS) != 1;
     if (which == 31u) return hidden;
@@ -416,6 +428,7 @@ static void paint(void)
     if (n.len > 100u * 60000u) n.len = 0;
     n.clock = R32(REMAINS) != 1 ? pos : n.len > pos ? n.len - pos : 0;
     n.tempo = tempo();
+    n.follows = R32(FOLLOWS);
     ending = near_end(n.len, pos);
     if (!painted) {
         picture(0, 0, 800, 480);

@@ -125,6 +125,12 @@ def test_another_master(player, layout, who):
                            count(s, layout, 77, *text))
 
 
+def test_in_step_with_the_master(player, layout):
+    """our beats have the master's colour then, but MASTER is not lit: the other one is it"""
+    assert player.hold(ALONE | {ISMASTER: 1, MASTER: 2, MASTERBEAT: 3, BEAT: 3},
+                       lambda s: lit(s, layout) == {"master is 2", "master beat 3", "beat 3, master"})
+
+
 def test_nobody_is_master(player, layout):
     assert player.hold(ALONE, lambda s: not lit(s, layout))
 

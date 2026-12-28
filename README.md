@@ -70,6 +70,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Time left or played, with milliseconds | ✅ | ⏳ |
 | Warning when the track is about to end: 30 seconds left, in red | ✅ | ⏳ |
 | Hide the title and cover of the track you play | ✅ | ⏳ |
+| Real tempo while SYNC is on, with the slider's position | ✅ | ⏳ |
 | Whose USB stick the track is on, when players are linked | ✅ | ⏳ |
 | 3-band waveform for a track played over LINK | ✅ | ⏳ |
 | Keys as `Am` or `8A` (Camelot), your choice | ✅ | ⏳ |
@@ -78,7 +79,6 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Choice of phase meters | ⬜ | ⬜ |
 | Key sync: match the other player's key in one tap | ⬜ | ⬜ |
 | Key shift, in semitones | ⬜ | ⬜ |
-| Real tempo while SYNC is on, with the slider's position | ⬜ | ⬜ |
 | Redesigned page about the linked players | ⬜ | ⬜ |
 
 ### Hot cues and loops

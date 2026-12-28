@@ -128,6 +128,17 @@ class Deck:
     def touch(self, x, y, ms=250):
         self.d.touch(x, y, ms)
 
+    def slider(self, part):
+        """the tempo slider: -1 the top end, 0 the middle, 1 the bottom end. The panel sends its place and its middle"""
+        at = min(0x8000 + round(part * 0x8000), 0xFFFF)
+        for byte, v in ((6, 0x80), (7, 0), (4, at >> 8), (5, at & 255)):
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x%x:%d:0:lvl" % (byte, v), ("127.0.0.1", self.d.KEYPORT))
+            time.sleep(.05)
+
+    def percent(self):
+        """where the firmware has the slider, 0.01 %. It wanders a little, like a real one"""
+        return int.from_bytes(self.bytes(0x0D5AEE84, 4), "little", signed=True)
+
     def original(self, x, y):
         """touch the original playing screen, for the buttons ours does not have"""
         import tryui
