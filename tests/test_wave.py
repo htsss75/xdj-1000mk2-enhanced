@@ -311,6 +311,42 @@ def test_the_last_30_seconds(track, layout, stick):
     assert shows(track.screen(), layout, "remain", clock(left()))
 
 
+@pytest.mark.parametrize("turns", [0, -2, 2], ids=["usual zoom", "widest", "closest"])
+def test_played_to_the_very_end(track, layout, stick, turns):
+    """past the last beat there is none to look for"""
+    for _ in range(abs(turns)):
+        zoom(track, turns)
+    try:
+        play(track)
+        time.sleep(.5)
+        pause(track)
+        track.touch(round(OVER + OVER_WIDTH * .95), 440, 400)
+        track.wait(lambda: track.u32(LENMS) - track.u32(POSMS) < 12000, "the end of the track", 4)
+        play(track)
+        beats = np.frombuffer(track.bytes(TRACK + 16, 8 * track.u32(TRACK + 12)), "<u4")[::2]
+        assert beats[-1] * 3 // 20 < track.u32(TRACK) - 20      # there is track left after it
+        t, seen = time.time(), 0
+
+        def left():
+            return track.u32(LENMS) - track.u32(POSMS)
+        while time.time() - t < 25 and left() > 1500:
+            n = track.count("frames")
+            time.sleep(.4)
+            assert track.count("frames") > n, f"the screen stands still, {left()} ms before the end"
+            seen += 1
+        pause(track)
+        assert seen > 5
+        assert_drawn(track, layout, stick)
+        play(track)                                         # and over the end: to the next track, if the player is set so
+        time.sleep(4)
+        assert track.alive()
+        track.wait(lambda: track.u32(TRACK) and track.u32(LENMS), "a track", 8)
+        pause(track)
+    finally:
+        for _ in range(abs(turns)):
+            zoom(track, -turns)
+
+
 def test_a_finger_on_the_overview_while_playing(track, layout, stick):
     """no jump then: a green line where it would go, to the bar, and the playhead keeps its colour"""
     def line():

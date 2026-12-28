@@ -234,6 +234,7 @@ static u32 solid(u32 i, u32 e, u32 *h)
     return v;
 }
 
+#define NEVER 0x3FFFFFFF         /* the column of a beat after the last one. Room to add to it: a sum that turned negative once kept tick() busy for ever */
 static int beat_at(u32 i) { return (int)((R32(TRACK + 16u + 8u * i) * 3u / 20u << 8) / wave.step); }
 
 /* the first beat that shows in column c or after it */
@@ -246,14 +247,14 @@ static void beat_seek(int c)
         if (beat_at(m) + 1 < c) lo = m + 1u; else hi = m;
     }
     wave.beat = lo;
-    wave.beat_col = lo < R32(TRACK + 12u) ? beat_at(lo) : 0x7FFFFFFF;
+    wave.beat_col = lo < R32(TRACK + 12u) ? beat_at(lo) : NEVER;
 }
 
 static u32 tick(int c)                          /* columns in rising order: 0, or the colour of the beat here */
 {
     while (c > wave.beat_col + 1) {
         wave.beat++;
-        wave.beat_col = wave.beat < R32(TRACK + 12u) ? beat_at(wave.beat) : 0x7FFFFFFF;
+        wave.beat_col = wave.beat < R32(TRACK + 12u) ? beat_at(wave.beat) : NEVER;
     }
     if (c < wave.beat_col) return 0;
     return R32(TRACK + 20u + 8u * wave.beat) == 1u ? look()->bar : look()->beat;
