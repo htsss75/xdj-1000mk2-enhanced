@@ -24,10 +24,10 @@ def hdiutil(*args):
     return subprocess.run(["hdiutil", *args], check=True, capture_output=True, text=True).stdout
 
 
-def files(folder):
-    """the FAT stick's files, into a folder"""
+def files(folder, stick=STICK):
+    """a FAT stick's files, into a folder"""
     from pyfatfs.PyFatFS import PyFatFS
-    fs = PyFatFS(STICK, offset=63 * 512, read_only=True)
+    fs = PyFatFS(stick, offset=63 * 512, read_only=True)
     for p in fs.walk.files("/"):
         to = os.path.join(folder, p.lstrip("/"))
         os.makedirs(os.path.dirname(to), exist_ok=True)
@@ -35,10 +35,10 @@ def files(folder):
             f.write(fs.readbytes(p))
 
 
-def make(out, table="mbr", scattered=False, size="64m"):
+def make(out, table="mbr", scattered=False, size="64m", stick=STICK):
     with tempfile.TemporaryDirectory() as t:
         folder, image, at = (os.path.join(t, n) for n in ("files", "a.dmg", "at"))
-        files(folder)
+        files(folder, stick)
         os.makedirs(at)
         hdiutil("create", "-size", size, "-fs", "ExFAT", "-volname", "EXFAT TEST", "-layout", LAYOUT[table], image)
         hdiutil("attach", image, "-nobrowse", "-noautoopen", "-mountpoint", at)
