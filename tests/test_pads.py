@@ -248,7 +248,7 @@ def test_a_pressed_pad_lights_up(track, layout):
 def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
-    for spot, back, there in ((BROWSE, (165, 37), lambda: track.u32(MODEW) == 2), (MENU, (567, 37), lambda: track.bytes(POPUP, 1)[0] & 8),
+    for spot, back, there in ((BROWSE, (110, 26), lambda: track.u32(MODEW) == 2), (MENU, (567, 37), lambda: track.bytes(POPUP, 1)[0] & 8),
                               (SHORTCUT, CLOSE, lambda: page(track) == 1)):
         track.touch(*spot)
         track.wait(there, f"what {spot} opens", 4)

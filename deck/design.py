@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Draw our CDJ-1500X style playing screen and its page of settings, and pack them for the deck.
+"""Draw our CDJ-1500X style screens, playing and browsing, and their pages, and pack them for the deck.
 
-  design.py OUT.bin [--png PICTURE.png]     the pages: PICTURE-page.png, -cards, -loops, -jumps, -jumps2
+  design.py OUT.bin [--png PICTURE.png]     the others: PICTURE-page.png, -cards, -loops, -jumps, -jumps2, -lists
 
 Positions, colours and letter shapes are measured on pictures of the real
 1500X. Its screen is 800x499 at our width and ours is 800x480, so everything
@@ -12,10 +12,12 @@ the file, and Figtree (SIL OFL, titles). Helvetica Neue belongs to its owner:
 a build made with it stays on this computer.
 
 File, little endian (read by ui.c):
-  u32 magic 'DK01', size, picture, fields, count, fonts, count, lamps, count
-  s16 waveform box x0 y0 x1 y1, overview box x0 y0 x1 y1
-  u32 waveform look, buttons, count, page of settings; s16 the other player's box x0 y0 x1 y1
-  u32 page about the other players, its cards; the three pages of pads, with loops and twice with jumps; the colours
+  u32 magic 'DK01', size; the playing screen and that of the lists, each: u32 picture, fields, count, lamps, count, buttons, count;
+  s16 overview box x0 y0 x1 y1
+  u32 fonts, count; s16 waveform box x0 y0 x1 y1
+  u32 waveform look, page of settings; s16 the other player's box x0 y0 x1 y1
+  u32 page about the other players, its cards; the three pages of pads, with loops and twice with jumps; the colours; the letters
+  beyond ASCII; the lists
   picture: u32 row[480] (from the picture's start), rows of {u8 run, u8 number of the colour}
   colours: u16[256], for all pictures but those of the lamps
   field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
@@ -30,7 +32,7 @@ File, little endian (read by ui.c):
            setting "byte" to the value "mask"; 5: "mask" 1 opens the page of settings, 2 that about the other players, 0 closes it,
            3 opens the pads with loops, 4 and 5 those with jumps, 7 the last one of these, 6 those that were up last, or closes them; 6: hides the title, or shows it;
            7: another key ("mask": see shift.c); 8: a pad ("byte", "mask": what it is and which, see pads.c;
-           "wide": of a loop, the firmware's number for its length)
+           "wide": of a loop, the firmware's number for its length); 9: a part of a list ("byte": which, "mask": more about it, see LINES)
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
            of 1/150 s per column, Q8, for the 5 zoom levels), QUANTIZE when on; overview rows per
@@ -44,6 +46,9 @@ File, little endian (read by ui.c):
            u16 lit look[2][64]: the colour for each grey of a button, by its green (0 on
            black, 1 on a panel); choice: u8 setting, value, lit for higher values too, on a
            panel; u16 x, y, w, h. It takes the place of these rows of the screen.
+  letters: u16 count, count of pairs; u32 pairs (from the file's start), then the first font's heads for 128..255, u8 the ASCII letter in
+           another font for each of these; {u16 letter, u16 its number, 0 = nothing} in order; pairs {u16 accent, u8 letter, u8 number of both}
+  lists  : see LISTS
   cards  : s16 the first one's y, height, its cover's x, y; u16 from one to the next, fields (the last: what is
            said when there is none), lamps, pad; u32 fields, lamps (from the file's start), both for the first
 """
@@ -54,6 +59,8 @@ import struct
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
+
+import marks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HN = "/System/Library/Fonts/HelveticaNeue.ttc"
@@ -66,7 +73,7 @@ W, H = 800, 480
 BLACK, PANEL, BUTTON = (0, 0, 0), (24, 24, 24), (50, 50, 50)
 WHITE, GREY, DIM = (255, 255, 255), (150, 150, 150), (96, 96, 96)
 SOFT = (190, 190, 190)
-EDGE, LINE = (120, 120, 120), (70, 70, 70)
+EDGE, LINE_GREY = (120, 120, 120), (70, 70, 70)
 USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151, 216)
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 RED, AMBER = (240, 56, 48), (190, 88, 14)
@@ -98,11 +105,12 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
          "plays": 40, "stands": 41, "is master": 42, "is synced": 43,                       # on a card
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
 
 
 def font(face, size):
+    assert face != "marks"
     if face == "title":
         f = ImageFont.truetype(FIG, size)
         f.set_variation_by_axes([450])
@@ -162,16 +170,16 @@ class Screen:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
 
-    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, shift=0, pad=None, hold=0, grow=4, area=None):
+    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, shift=0, pad=None, lines=None, hold=0, grow=4, area=None):
         """box (last pixels inside) answers like the firmware's button at spot, or like a key; or it sets
         choice = (setting, value), or opens a page of ours (page = 1..7, see PADS) or closes it (0), or hides the title (eye), or changes the key (shift:
-        what, see shift.c). pad = (what, which, for a loop: LOOPSIZE): one of the pads. hold: with spot, the page that opens
-        when it is held. area: where a finger counts,
+        what, see shift.c). pad = (what, which, for a loop: LOOPSIZE): one of the pads. lines = (what, which): a part of a list,
+        see LINES. hold: with spot, the page that opens when it is held. area: where a finger counts,
         if not grow pixels around the box"""
         x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
         area = area or (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
-        kind = 8 if pad else 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
-        key = key or choice or pad or (hold, page or shift)
+        kind = 9 if lines else 8 if pad else 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
+        key = key or choice or pad or lines or (hold, page or shift)
         x, y, wide = strip or (*(spot or (0, 0)), 0)
         if pad:
             *key, wide = pad if len(pad) == 3 else (*pad, 0)
@@ -265,9 +273,8 @@ def eye(s, x, y, open_):
     s.img.paste(WHITE if open_ else ORANGE, (x - w // 2, y - h // 2), m.resize((w, h), Image.LANCZOS))
 
 
-def build():
-    s = Screen()
-    # ---- top bar
+def corner(s):
+    """top left: the stick the track is on. Opens the list of the one that is in this player"""
     s.box(0, 0, 799, 52, PANEL)
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
@@ -281,19 +288,26 @@ def build():
         s.box(10, 39, 43, 50, USB)
         s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
     s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
+    s.touch((0, 0, 53, 52), (51, 262), grow=0)
+
+
+def build():
+    s = Screen()
+    s.fonts = [LETTERS]
+    # ---- top bar
+    corner(s)
     s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
     note(s, 77, 34, (160, 160, 160))
     s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
     s.live("title", 124, 26, (122, 4, 388, 32), "title", 20)
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
-    s.box(163, 38, 163, 45, LINE)
+    s.box(163, 38, 163, 45, LINE_GREY)
     s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
     s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
-    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE))
+    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
     s.lamp("title hidden", (368, 35, 387, 48), lambda: eye(s, 378, 42, True), lambda: eye(s, 378, 42, False))
     s.touch((368, 35, 387, 48), eye=True, area=(332, 14, 392, 57))
-    s.touch((0, 0, 53, 52), (51, 262), grow=0)                  # USB
     x = 394
     for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)), (["MENU"], 48, (567, 37)),
                         (["PERFORM"], 60, (712, 37)), (["LINK"], 44, (51, 161)), (["REKORD", "BOX"], 53, (51, 60))):
@@ -433,6 +447,111 @@ def build():
     s.mate = 196, 57, 800, 105                                  # another player's waveform, over the beats of the bar
     s.touch((68, 404, 785, 474), strip=(116, 440, 500), area=(62, 396, 796, H))
     return s
+
+
+# BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.7 mm high. The strip under them is as high as the overview
+LETTERS = "title", 20, 0                        # the font of titles, the first: it has more than ASCII, see marks.py
+LISTS = dict(y=120, high=40, x=64, end=784,     # the lines: first row, how high, columns
+             art=64, icon=110, text=136, base=27,                       # in a line: cover (40 x 40), small picture, text, baseline
+             bpm=612, bpm_end=684, key=696, key_text=708,               # the lines left of the BPM and of the key, where one ends and the other starts
+             wide=528, wide_text=540,                                   # the same for another second column
+             bar=789, bar_wide=6,                                       # where in the list it is
+             head=96, head_high=24, head_base=17,                       # the names of the columns
+             title=78, title_base=81, title_end=680, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
+             cats=60, sort=440)                                                   # the left column: how wide
+CATS = [96 + 304 * k // 7 for k in range(8)]    # its seven places
+HEADS, LABELS, SMALL, LARGE = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 26, 0)
+ODD, EVEN, LIT, CHOSEN, GREEN, HAIR = (33, 36, 33), BLACK, BLUE, (74, 78, 78), (72, 232, 72), (72, 72, 72)
+ROW, CATEGORIES, SCROLL, JUMPTO = 1, 2, 3, 4      # what a finger touches of a list
+
+
+def build_lists(s):
+    """the screen of the lists. s: the playing screen, for its fonts. Lines, columns' names and categories are painted by lists.c"""
+    p, g = Screen(), LISTS
+    p.fonts = s.fonts
+    corner(p)
+    p.fonts += [f for f in (HEADS, LABELS, SMALL, LARGE) if f not in p.fonts]
+    def top(x, w, name, lit, spot):
+        look = lambda on: lambda: (p.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
+                                   (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, WHITE, 1, 0.3),
+                                    p.box(x + 14, 32, x + w - 15, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, WHITE, 1, 0.3)))
+        p.lamp(lit, (x, 6, x + w - 1, 46), look(False), look(True))
+        p.touch((x, 6, x + w - 1, 46), spot, area=(x - 2, 0, x + w + 1, 57))
+    top(62, 96, "BROWSE", "browsing", (165, 37))
+    top(161, 96, "TAG LIST", "tag list", (299, 37))
+    for x, w, name, how in ((260, 96, "PLAYLIST", dict(lines=(JUMPTO, 0x84))), (359, 96, "SEARCH", dict(lines=(JUMPTO, 0x91))),
+                            (466, 84, "LINK", dict(spot=(51, 161))), (553, 96, "REKORDBOX", dict(spot=(51, 60))), (652, 84, "INFO", dict(spot=(433, 37), hold=2))):
+        p.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
+        p.touch((x, 6, x + w - 1, 46), area=(x - 2, 0, x + w + 1, 57), **how)
+    p.box(460, 6, 460, 46, LINE_GREY)
+    menu_icon(p)
+    p.touch((763, 0, 799, 52), page=1, area=(740, 0, W, 57))
+    # ---- the list's name, and back
+    p.box(0, 54, 799, 94, PANEL)
+    p.box(6, 58, 66, 90, BUTTON, None, 14)
+    p.box(30, 58, 66, 90, BUTTON, None, 3)
+    p.img.paste(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
+    p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
+    p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
+    p.button(700, 59, 792, 89, ["MENU"], 10.5, track=0.3)
+    p.touch((700, 59, 792, 89), (567, 37), area=(686, 57, W, 96))
+    p.box(g["x"], g["head"], 799, g["y"] - 2, PANEL)
+    p.touch((0, CATS[0], g["cats"], CATS[7] - 1), lines=(CATEGORIES, 0), area=(0, CATS[0], g["x"], CATS[7]))
+    p.touch((g["bar"], g["y"], W - 1, CATS[7] - 1), lines=(SCROLL, 0), area=(g["end"] - 14, g["y"] - 8, W, CATS[7]))
+    p.touch((g["x"], g["y"], g["end"], CATS[7] - 1), lines=(ROW, 0), area=(g["x"], g["head"], g["end"] - 14, CATS[7]))
+    # ---- the player, in one row
+    p.box(5, 409, 50, 454, BLACK, EDGE)
+    p.text(28.5, 421, "PLAYER", "regular", 9, WHITE, 1, 0.3)
+    p.live("player", 28, 446, (10, 426, 47, 451), "regular", 24, WHITE, 1)
+    def clock(played):
+        for name, x, on in (("REMAIN", 62, not played), ("/", 108, False), ("TIME", 115, played)):
+            p.text(x, 419, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
+    p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
+    p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
+    p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, (70, 70, 70), 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
+    p.over = 204, 400, 596, 480
+    p.touch((204, 404, 591, 474), strip=(116, 440, 500), area=(196, 400, 604, H))
+    p.box(610, 409, 654, 428, BLACK, (225, 225, 225), 3)
+    p.live("range", 632, 424, (613, 411, 652, 427), "bold", 13, WHITE, 1)
+    p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, (70, 70, 70), 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
+    p.live("tempo", 682, 454, (608, 434, 683, 458), "light", 20, WHITE, 2)
+    p.text(684, 454, "%", "light", 10)
+    p.box(700, 409, 794, 458, BLACK, EDGE, 3)
+    def leads(on):
+        p.text(706, 421, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+        if on:
+            p.text(788, 421, "MASTER", "bold", 9, ORANGE, 2, 0.2)
+    p.lamp("master", (736, 411, 790, 422), lambda: leads(False), lambda: leads(True))
+    p.live("playbpm", 760, 452, (704, 426, 761, 456), "light", 28, WHITE, 2)
+    p.live("playbpm10", 761, 452, (760, 426, 784, 456), "light", 18, WHITE)
+    return p
+
+
+def pack_lists(fonts, at):
+    """at: where it will be in the file. s16: LISTS, CATS; u8 number of a font: letters, columns' names, labels, small and large pictures, pad[3];
+    u16 colours: odd and even lines, the lit one, category that is open, letters, green ones, grey ones, lines between columns, panel, bar, softer letters;
+    u16 count; u32 where: {u8 number, letter of the pictures' fonts, category, pad, char name[16], label[12]}, in order"""
+    g = struct.pack(f"<{len(LISTS)}h8h", *LISTS.values(), *CATS)
+    f = bytes(map(fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE))) + bytes(3)
+    c = struct.pack("<11H", *map(c565, (ODD, EVEN, LIT, CHOSEN, WHITE, GREEN, GREY, HAIR, PANEL, (110, 110, 110), (190, 190, 190))))
+    out = g + f + c
+    assert (len(out) + 2) % 4 == 0      # lists_t would have a hole
+    out += struct.pack("<HI", len(marks.MARKS), at + len(out) + 6)
+    for n, (draw, name, *cat) in sorted(marks.MARKS.items()):
+        out += struct.pack("<4B16s12s", n, 32 + marks.ICONS.index(draw) if draw else 32 + len(marks.ICONS), len(cat), 0, name.encode(), cat[0].encode() if cat else b"")
+    return out
+
+
+def pack_letters(face, size, base, at):
+    """the letters beyond ASCII. base: how many bytes of shapes the first font has already. (the block, those shapes)"""
+    own, heads, bits = font(face, size), b"", b""
+    for ch in marks.MORE:
+        head, b = glyph(marks.letter_font(ch, size, own), ch, 0, base + len(bits))
+        heads, bits = heads + head, bits + b
+    n = 128 - len(marks.MORE)
+    table, pairs = marks.table(), marks.pairs()
+    out = heads + bytes(8 * n) + bytes(map(marks.plain, marks.MORE)) + b"?" * n + b"".join(struct.pack("<2H", *t) for t in table)
+    return struct.pack("<2HI", len(table), len(pairs), at + 8 + len(out)) + out + b"".join(struct.pack("<H2B", *t) for t in pairs), bits
 
 
 RAINBOW = [(231, 30, 30), (243, 112, 33), (222, 222, 50), (108, 186, 69), (40, 167, 74), (72, 184, 170), (30, 98, 173), (30, 45, 110),
@@ -684,8 +803,39 @@ def picture(img, high=H):
     return struct.pack(f"<{high}I", *rows) + runs + bytes(-len(runs) % 4)     # what comes after it has 32-bit words
 
 
+def coverage(im):
+    """4 bits a pixel, a whole number of 32-bit words"""
+    a = [(v * 15 + 127) // 255 for v in im.tobytes()]
+    a += [0] * (len(a) & 1)
+    b = bytes(a[i] | a[i + 1] << 4 for i in range(0, len(a), 2))
+    return b + bytes(-len(b) % 4)
+
+
+def glyph(f, ch, track, at):
+    """(head, shape) of one letter. at: how many bytes of shapes are before it"""
+    x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
+    x0, x1 = x0 - 1, x1 + 1
+    im = Image.new("L", (x1 - x0, y1 - y0), 0)
+    ImageDraw.Draw(im).text((-x0, -y0), ch, font=f, fill=255, anchor="ls")
+    return struct.pack("<HBBbbBB", at // 4, *im.size, x0, y0, round(f.getlength(ch) + track), 0), coverage(im)
+
+
+def pictures(size):
+    """the font of small pictures: each a square whose lower edge is on the baseline"""
+    heads, bits = b"", b""
+    for i in range(96):
+        if i < len(marks.ICONS):
+            heads += struct.pack("<HBBbbBB", len(bits) // 4, size, size, 0, -size, size, 0)
+            bits += coverage(marks.icon(32 + i, size))
+        else:
+            heads += bytes(8)
+    return heads, bits
+
+
 def glyphs(face, size, track, numbers):
     """numbers: it never shows anything else"""
+    if face == "marks":
+        return pictures(size)
     f, heads, bits = font(face, size), b"", b""
     digit = max(f.getlength(c) for c in "0123456789")
     for code in range(32, 128):
@@ -700,16 +850,13 @@ def glyphs(face, size, track, numbers):
         im = Image.new("L", (w or 1, h or 1), 0)
         if w:
             ImageDraw.Draw(im).text((shift - x0, -y0), ch, font=f, fill=255, anchor="ls")
-        a = [(v * 15 + 127) // 255 for v in im.tobytes()] if w else []
-        a += [0] * (len(a) & 1)
-        b = bytes(a[i] | a[i + 1] << 4 for i in range(0, len(a), 2))
-        b += bytes(-len(b) % 4)
+        b = coverage(im) if w else b""
         heads += struct.pack("<HBBbbBB", len(bits) // 4, w, h, x0, y0, round(adv + track), 0)
         bits += b
     return heads, bits
 
 
-HEAD = 100
+HEAD = 144
 
 
 def shapes():
@@ -766,38 +913,41 @@ def pack_cards(p, at):
     return head + fields + pack_lamps(p.lamps, at + 24 + len(fields))
 
 
-def pack(s, p, k, pads):
-    pic = picture(s.img)
-    at_fields = HEAD + len(pic)
-    fl = pack_fields(s.fields, s.img)
-    at_fonts = at_fields + len(fl)
-    words = {f[1] for f in s.fields + k.fields + [k.nobody] if f[0] not in map(SOURCES.get, ONLY_NUMBERS)}
+def pack(s, p, k, pads, v):
+    """the playing screen, the page of settings, that about the other players, those of pads, the lists"""
+    out, places = bytearray(HEAD), []
+
+    def add(part):
+        """at the end of the file. Where it is"""
+        places.append(len(out))
+        out.extend(part)
+        assert len(out) % 4 == 0
+        return places[-1]
+
+    here = lambda: len(out)
+    screens = [struct.pack("<7I4h", add(picture(q.img)), add(pack_fields(q.fields, q.img)), len(q.fields), add(pack_lamps(q.lamps, here())), len(q.lamps),
+                           add(pack_hits(q)), len(q.hits), *q.over) for q in (s, v)]
+    words = {f[1] for f in s.fields + k.fields + [k.nobody] + v.fields if f[0] not in map(SOURCES.get, ONLY_NUMBERS)}
+    words |= set(map(s.fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE)))
     sets = [glyphs(*f, i not in words) for i, f in enumerate(s.fonts)]
-    at_bits = at_fonts + len(sets) * (4 + 96 * 8)
+    at_letters = here()
+    more, shapes_ = pack_letters(*LETTERS[:2], len(sets[0][1]), at_letters)
+    add(more)
+    sets[0] = sets[0][0], sets[0][1] + shapes_
+    at_bits = here() + len(sets) * (4 + 96 * 8)
     fo, bits = b"", b""
     for heads, b in sets:
         fo += struct.pack("<I", at_bits + len(bits)) + heads
         bits += b
-    at_lamps = at_bits + len(bits)
-    la = pack_lamps(s.lamps, at_lamps)
-    at_look = at_lamps + len(la)
-    at_hits = at_look + len(look())
-    hits = pack_hits(s)
-    at_page = at_hits + len(hits)
-    page = pack_page(p, at_page)
-    at_info = at_page + len(page)
-    info = pack_page(k, at_info)
-    at_cards = at_info + len(info)
-    cards = pack_cards(k, at_cards)
-    at_pads = at_cards + len(cards)
-    pages, at_each = pack_pads(pads, at_pads)
-    colours = struct.pack("<256H", *PALETTE, *[0] * (256 - len(PALETTE)))
-    at_colours = at_pads + len(pages)
-    size = at_colours + len(colours)
-    head = struct.pack("<9I8h4I4h6I", 0x31304B44, size, HEAD, at_fields, len(s.fields), at_fonts, len(sets),
-                       at_lamps, len(s.lamps), *s.wave, *s.over, at_look, at_hits, len(s.hits), at_page, *s.mate, at_info, at_cards, *at_each, at_colours)
-    assert len(head) == HEAD and not any(at % 4 for at in (at_fields, at_fonts, at_lamps, at_look, at_hits, at_page, at_info, at_cards, *at_each, at_colours))
-    return head + pic + fl + fo + bits + la + look() + hits + page + info + cards + pages + colours
+    at_fonts = add(fo + bits)
+    at_look, at_page, at_info, at_cards = add(look()), add(pack_page(p, here())), add(pack_page(k, here())), add(pack_cards(k, here()))
+    pages, at_each = pack_pads(pads, here())
+    add(pages)
+    at_lists = add(pack_lists(s.fonts, here()))
+    at_colours = add(struct.pack("<256H", *PALETTE, *[0] * (256 - len(PALETTE))))
+    out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h8I", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
+                             *at_each, at_colours, at_letters, at_lists)
+    return bytes(out)
 
 
 if __name__ == "__main__":
@@ -806,8 +956,8 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     scr, settings = build(), build_page()
     others = build_cards(scr)
-    pads = build_pads(0), build_pads(1), build_pads(2)
-    data = pack(scr, settings, others, pads)
+    pads, lists = (build_pads(0), build_pads(1), build_pads(2)), build_lists(scr)
+    data = pack(scr, settings, others, pads, lists)
     with open(a[0], "wb") as out:
         out.write(data)
     if "--png" in a:
@@ -815,6 +965,7 @@ if __name__ == "__main__":
         scr.img.save(name)
         settings.img.save(name[:-4] + "-page.png")
         others.img.save(name[:-4] + "-cards.png")
+        lists.img.save(name[:-4] + "-lists.png")
         for what, p in zip(("loops", "jumps", "jumps2"), pads):           # as they are seen: over the rest of the screen
             whole = scr.img.copy()
             whole.paste(p.img.crop((0, PADS_TOP, W, ROWS)), (0, PADS_TOP))

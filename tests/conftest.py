@@ -41,6 +41,7 @@ NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build":
           "the tic6x compiler": "work/tic6x-tools/bin/tic6x-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
 MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0E3413DC, 0x0E3413E0, 0x0D5B0E98, 0x0DA77E0E, 0x0DA7B920
+CELL = 0x0DA77E0C                           # the list's texts: this + 0x110C * column + 0x220 * line
 
 
 def pytest_configure():
@@ -217,9 +218,9 @@ class Deck:
 
         press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
         for _ in range(12):                                 # to ALBUM, the second one. While the list fills, turns are lost
-            if self.chosen() == [1] and (time.sleep(.5) or self.chosen() == [1]):
+            if self.chosen() == [2] and (time.sleep(.5) or self.chosen() == [2]):
                 break
-            if self.chosen() == [0]:
+            if self.chosen() == [1]:
                 socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", self.d.KEYPORT))
             time.sleep(1)
         press("0x11:0x01", lambda: self.title() == "\u3010ALBUM\u3011", "albums")
@@ -229,9 +230,8 @@ class Deck:
         assert self.title() == "Glass Harbour"
 
     def chosen(self):
-        """the line of the list that is lit"""
-        s = self.screen()
-        return [i for i in range(5) if s[116 + 32 * i, 480] >> 11 > 25]
+        """the line of the list the cursor is on, 1..7"""
+        return [r for r in range(1, 8) if self.u32(CELL + 0x220 * r - 0x1C) & 8]
 
     def next_track(self, key="0x12:0x02"):
         # TRACK - goes to the start of the track; only a second press within 2 s goes to the one before

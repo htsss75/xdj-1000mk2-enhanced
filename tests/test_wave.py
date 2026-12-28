@@ -75,7 +75,7 @@ def assert_drawn(player, layout, stick, kind=BANDS, timeout=5, needle=None):
 
 def choose(player, layout, value, setting="wave"):
     """on the page of settings. Waveform: 3BAND 0, RGB 1, BLUE 2"""
-    bit, few = {"wave": (2, 3), "phase": (4, 3), "vinyl": (7, 1)}[setting]
+    bit, few = {"key": (0, 3), "wave": (2, 3), "phase": (4, 3), "vinyl": (7, 1)}[setting]
     def up():
         return player.u32(player.u32(0x0A000028))
     for spot, done in ((SHORTCUT, up), (layout.spot(setting, value), lambda: player.bytes(PACKED + 7, 1)[0] >> bit & few == value), (CLOSE, lambda: not up())):
@@ -497,7 +497,7 @@ def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, t
     for key in ["0x13:0x04"] + 5 * ["0x11:0x01"]:           # FOLDER, and its first line four times: down to the track
         player.key(key)
         time.sleep(2)
-    player.touch(165, 37)                                   # BROWSE: back
+    player.touch(110, 26)                                   # BROWSE: back
     player.wait(lambda: player.u32(MODEW) == 1 and player.title() == "Midnight Drive", "the track", 6)
     player.wait(lambda: (player.screen()[BOTTOM[1]:BOTTOM[3], 80:780] == WHITE).sum() > 2000, "the original's overview: a bar", 8)
     assert player.u32(TRACK) == 0 and player.alive()

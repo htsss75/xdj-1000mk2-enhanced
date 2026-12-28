@@ -25,7 +25,7 @@
 typedef struct { u32 player, id, tries, when; u8 asked, there, drawn, w, h, by, skip; s16 x, y; u16 *small; } art_t;
 static u16 cover_small[40 * 41];
 static art_t cover = {.w = 40, .h = 41, .by = 11, .skip = 2, .x = 62, .y = 6, .small = cover_small};
-static struct { u32 player, id; } wanted;   /* the cover's name: player, device and kind in one word; 0 = the track has none */
+static struct { u32 player, id; volatile u32 again; } wanted;      /* the cover's name: player, device and kind in one word; 0 = the track has none. again: a new track, and from another stick the same name is another cover */
 
 /* in the interface's task. line: {kind, name (2 words), u16 length, text}; the first is the header's own */
 u32 ui_header(u32 line, u32 lines)
@@ -33,6 +33,7 @@ u32 ui_header(u32 line, u32 lines)
     int ok = in_ram(line) && (R32(line) & 0xFFu) == 0x54u;
     wanted.player = ok ? R32(line + 4u) : 0;
     wanted.id = ok ? R32(line + 8u) : 0;
+    wanted.again = 1;
     settled = ui_count[0] + SETTLE;
     return ((u32 (*)(u32, u32))HEADER)(line, lines);
 }
@@ -44,23 +45,25 @@ static u32 art_find(const art_t *a)
     return 0;
 }
 
-static void art_shrink(const art_t *a, u32 place)
+/* from: the first column and row that count, pitch: bytes from a row to the next, sx, sy: so many of its columns
+ * and rows, x256, become one */
+static void art_shrink(u16 *o, u32 w, u32 h, u32 from, u32 pitch, u32 sx, u32 sy)
 {
-    u32 from = RAW((place + 0x11A8u + 15u) & ~15u) + a->skip * 224u, y = 0, by = a->by, w = a->w;
-    u16 *o = a->small;
-    for (u32 j = 1; j <= a->h; j++) {
+    u32 y = 0;
+    for (u32 j = 1; j <= h; j++) {
         u32 r[WIDEST], g[WIDEST], b[WIDEST], rows = 0;
         for (u32 i = 0; i < w; i++) r[i] = g[i] = b[i] = 0;
-        for (; y < j * by / 4u; y++, rows++, from += 224u) {
-            u32 two = 0, x = 0;
+        for (; y < j * sy >> 8; y++, rows++, from += pitch) {
+            u32 at = from & ~3u, odd = from >> 1 & 1u, x = odd, two = odd ? R32(at) >> 16 : 0;      /* two at a time: past the cache each access counts */
             for (u32 i = 0; i < w; i++)
-                for (; x < (i + 1u) * by / 4u; x++) {
-                    two = x & 1u ? two >> 16 : R32(from + 2u * x);
+                for (u32 e = ((i + 1u) * sx >> 8) + odd; x < e; x++) {
+                    if (!(x & 1u)) two = R32(at + 2u * x);
                     r[i] += two >> 11 & 31u; g[i] += two >> 5 & 63u; b[i] += two & 31u;
+                    two >>= 16;
                 }
         }
         for (u32 i = 0; i < w; i++) {
-            u32 n = rows * ((i + 1u) * by / 4u - i * by / 4u), k = 65536u / n + 1u;
+            u32 n = rows * (((i + 1u) * sx >> 8) - (i * sx >> 8)), k = 65536u / n + 1u;
             *o++ = (u16)opaque((r[i] * k >> 16) << 11 | (g[i] * k >> 16) << 5 | b[i] * k >> 16);
         }
     }
@@ -80,7 +83,7 @@ static void art_want(art_t *a, u32 player, u32 id)
     a->tries++;
     a->when = ui_count[0];
     if (at) {
-        art_shrink(a, at);
+        art_shrink(a->small, a->w, a->h, RAW((at + 0x11A8u + 15u) & ~15u) + a->skip * 224u, 224u, a->by * 64u, a->by * 64u);   /* the JPEG unit has put it there, not the processor */
         if (art_find(a) == at) a->there = 1, a->drawn = 0;              /* not given to another one meanwhile */
     } else if (!a->asked) {
         static u32 number = 0x4B440000u;
@@ -128,6 +131,7 @@ static void art_draw(art_t *a, u32 pic, u32 hide)
 
 static void cover_paint(void)
 {
+    if (wanted.again) { wanted.again = 0; cover.id = ~wanted.id; }
     art_want(&cover, wanted.player, R32(LENMS) ? wanted.id : 0);
-    if (!cover.drawn) art_draw(&cover, BLOB + B->pic, hidden);
+    if (!cover.drawn) art_draw(&cover, BLOB + V->pic, hidden);
 }

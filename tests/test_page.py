@@ -165,7 +165,7 @@ def test_another_screen_closes_it(player, layout):
     player.wait(lambda: player.u32(MODEW) == 1 and not is_up(player) and ours(player, layout), "the playing screen", 5)
     player.touch(*TAG_LIST)                                 # the buttons at the top are there again
     player.wait(lambda: player.u32(MODEW) == 3, "the tag list", 4)
-    player.touch(299, 37)
+    player.touch(209, 26)
     player.wait(lambda: player.u32(MODEW) == 1, "the playing screen", 4)
 
 

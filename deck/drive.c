@@ -1,0 +1,224 @@
+/* drive.c -- a finger moves through the lists (part of ui.c).
+ *
+ * On the original only the rotary selector does. So we turn and push that one, in
+ * the panel's report, as a hand would: the firmware counts lines, fetches them and
+ * opens what is chosen as ever, and its LOAD LOCK holds.
+ *
+ *  - a line that is touched is chosen. Touched again it is opened or loaded; a line
+ *    that is no track is opened at once, for BACK leads out of there;
+ *  - a finger that moves takes the list with it; on the bar at the right it goes
+ *    through all of it;
+ *  - a category leads there from anywhere: back to the first level, to its line, push.
+ *
+ * In a report two steps of the selector are two lines, but from three on each
+ * counts five. Steps can get lost while a list is being filled: so where the
+ * cursor is said to be is looked at afterwards. */
+#define AT_KNOB   (REPORT + 2u)     /* VINYL SPEED ADJUST: 0 at once .. 255 slowly, for both */
+#define AT_TURN   (REPORT + 14u)    /* the rotary selector: a counter */
+#define AT_JOG    (REPORT + 15u)    /* 0x20: a hand is on the platter */
+#define AT_PLAY   (REPORT + 16u)    /* 1 PLAY, 2 CUE, 4 RELOOP/EXIT */
+#define AT_PUSH   (REPORT + 17u)    /* 1: the rotary selector is pushed */
+#define AT_LIST   (REPORT + 19u)    /* 8 TAG TRACK, 0x10 SHORTCUT */
+
+#define KEY_BACK  4u                /* in AT_LIST */
+#define USB_X     51                /* the original's USB button: at once to the first level of this player's stick */
+#define USB_Y     262
+#define MENU_X    567               /* and its MENU: opens SORT, and closes it */
+#define MENU_Y    37
+#define SETTLED   130u              /* ms: so long after a step the cursor is where it is going */
+#define GIVE_UP   4000u             /* ms: a way to a category that takes longer has got lost */
+#define PLAIN_TAP 14                /* px: a finger that moves less has not moved */
+
+enum { UP, OURS, THEIRS };          /* a key, since it came down */
+static struct {                     /* see panel.c */
+    u8 turn, kept;                  /* the selector's counter as it came last; how much of it the firmware has not seen */
+    u8 tag, menu, push;             /* UP, OURS or THEIRS */
+    u8 used;                        /* TAG TRACK was for a loop, this time */
+    u8 stops;                       /* PLAY or CUE came down while it played: it is to stop */
+    u8 keys;
+    u32 pick, pressed;              /* the length chosen; since when its key is down */
+    u32 tapped, left, since;        /* TAG TRACK for the firmware; RELOOP/EXIT; SHORTCUT is down */
+    u32 seen;                       /* until then the length is on the screen */
+} knob = {.pick = 4};
+
+static int recent(u32 t, u32 now) { return t && now - t < AGAIN; }
+
+static struct {                     /* a finger on a list: ui_touch() writes, drive() reads. Both in the panel's task */
+    const hit_t *hit;               /* 0: none */
+    int x, y, y0;
+    int top0;                       /* the first line when it came down */
+    u8 moved, lifted;
+    u32 menu;                       /* MENU is pressed since */
+} tip;
+
+static struct {
+    int at, top;                    /* the line the cursor will be on when all steps are done, and the first that is seen then; from 0 */
+    int to;                         /* where it is to go, -1 = nowhere */
+    u32 sent;                       /* when the last step was */
+    u8 push, tries;
+    u32 pushed;                     /* the selector is down since */
+} drive = {.to = -1};
+
+static struct {
+    u8 what;                        /* the category it leads to, 0 = none */
+    u8 open;                        /* it is pushed: its list has to come */
+    u8 looked;
+    u8 far;                         /* the lists are not those of this player's stick: LINK or rekordbox was touched last */
+    u32 since, pressed;
+} way;
+
+static u32 driving(void) { return way.what && R32(CLOCK) - way.since < GIVE_UP; }
+
+static int cursor(void) { u32 r = chosen_line(sorting() ? 1 : 0); return r ? (int)(line_top() + r) - 1 : -1; }
+
+static void drive_to(int line, u32 push)
+{
+    int last = (int)line_count() - 1;
+    if (last < 0) return;
+    if (drive.to < 0) {
+        drive.at = cursor(); drive.top = (int)line_top();
+        if (drive.at < 0) return;
+    }
+    drive.to = line < 0 ? 0 : line > last ? last : line;
+    drive.push = (u8)push; drive.tries = 0;
+}
+
+static void drive_top(int top)      /* the list moves so that this line is the first: the cursor pushes at the edge */
+{
+    int most = (int)R32(TOTAL) - (int)LINES;
+    top = top > most ? most : top;
+    if (top < 0) top = 0;
+    int now = drive.to < 0 ? (int)R32(TOP) : drive.top;
+    if (top > now) drive_to(top + (int)LINES - 1, 0);
+    else if (top < now) drive_to(top, 0);
+}
+
+static void drive_step(u32 now)
+{
+    if (drive.to < 0) return;
+    int left = drive.to - drive.at, much = left < 0 ? -left : left;
+    if (much) {
+        int d = much >= 15 ? much / 5 > 100 ? 100 : much / 5 : much > 1 ? 2 : 1, lines = d > 2 ? 5 * d : d;
+        if (left < 0) d = -d, lines = -lines;
+        knob.kept = (u8)(knob.kept - d);
+        drive.at += lines;
+        if (drive.at < drive.top) drive.top = drive.at;
+        if (drive.at > drive.top + (int)LINES - 1) drive.top = drive.at - (int)LINES + 1;
+        drive.sent = now;
+        return;
+    }
+    if (now - drive.sent < SETTLED) return;
+    int is = cursor();
+    if (is == drive.to || drive.tries++ > 5u) {
+        drive.to = -1;
+        if (drive.push && is >= 0 && drive.tries <= 6u) drive.pushed = now ? now : 1u;
+        drive.push = 0;
+        return;
+    }
+    if (is >= 0) { drive.at = is; drive.top = (int)line_top(); }
+    drive.sent = now;
+}
+
+static void way_start(u32 what, u32 now)
+{
+    if (!what) return;
+    way.what = (u8)what; way.open = way.looked = 0; way.since = now; way.pressed = 0;
+    drive.to = -1;
+}
+
+static void way_step(u32 now)
+{
+    if (!way.what) return;
+    u32 list = R32(MODEW);
+    if (now - way.since >= GIVE_UP || !screen()) { way.what = 0; return; }
+    if (way.open) {                                             /* the new list is there when this level is not any more */
+        if ((!first_level() && now - way.pressed > 250u) || now - way.pressed > 1500u) way.what = 0;
+        return;
+    }
+    if (drive.to >= 0 || recent(drive.pushed, now)) return;
+    if (drive.pushed && drive.pushed >= way.since) { way.open = 1; way.pressed = now; return; }
+    if (list == 2u && first_level()) {
+        if (way.pressed && now - way.pressed < 250u) return;    /* it has only just come */
+        for (u32 r = 1; r <= LINES && r <= R32(TOTAL); r++)
+            if (picture_no(0, r) == way.what) { drive_to((int)(R32(TOP) + r) - 1, 1); return; }
+        if (way.looked > 4u) { way.what = 0; return; }          /* this stick has no such category */
+        if (!way.looked++) drive_to(0, 0);                      /* from the top, and on by what is seen at once */
+        else drive_to((int)R32(TOP) + 2 * (int)LINES - 1, 0);
+        return;
+    }
+    if (source_level() || list == 3u) way.far = 0;              /* no way down from there: this player's stick */
+    if (!way.pressed || now - way.pressed > (way.far ? 500u : 900u)) way.pressed = now;
+    if (way.far && recent(way.pressed, now)) R8(AT_LIST) |= KEY_BACK;
+}
+static void way_from(const hit_t *h) { if (h->x == USB_X) way.far = h->y != USB_Y; }
+
+/* where the finger is said to be, for the way back to the first level: the original's button */
+static int way_touch(int *x, int *y)
+{
+    if (recent(tip.menu, R32(CLOCK))) { *x = MENU_X; *y = MENU_Y; return 1; }
+    if (!way.what || way.open || way.far || !recent(way.pressed, R32(CLOCK)) || first_level()) return 0;
+    *x = USB_X; *y = USB_Y;
+    return 1;
+}
+
+static int tip_down(const hit_t *h, int x, int y)
+{
+    tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)R32(TOP);
+    tip.moved = tip.lifted = 0;
+    tip.hit = h;
+    return 1;
+}
+static void tip_at(int x, int y) { if (tip.hit) { tip.x = x; tip.y = y; } }
+static void tip_up(void) { tip.lifted = 1; }
+
+static void tip_step(u32 now)
+{
+    const hit_t *h = tip.hit;
+    if (!h) return;
+    const lists_t *g = lists();
+    int far = tip.y - tip.y0;
+    if (sorting()) {                /* a finger beside the window closes it, in it chooses */
+        if (!tip.lifted) return;
+        tip.hit = 0;
+        int r = (tip.y0 - g->y) / g->high;
+        if (tip.x < g->sort) tip.menu = now;
+        else if (tip.y0 >= g->y && r < (int)line_count()) drive_to(r, 1);
+        return;
+    }
+    if (h->byte == ROW) {
+        if (!tip.moved && (far > PLAIN_TAP || far < -PLAIN_TAP)) { tip.moved = 1; tip.top0 = (int)R32(TOP); tip.y0 += far > 0 ? PLAIN_TAP : -PLAIN_TAP; far = tip.y - tip.y0; }
+        if (tip.moved && !seen.first) drive_top(tip.top0 - (far + (far < 0 ? -g->high / 2 : g->high / 2)) / g->high);
+    } else if (h->byte == SCROLL && !seen.first) {
+        int most = (int)R32(TOTAL) - (int)LINES, high = (int)LINES * g->high - 30, at = tip.y - g->y - 15;
+        if (most > 0) drive_top((at < 0 ? 0 : at > high ? high : at) * most / high);
+    }
+    if (!tip.lifted) return;
+    tip.hit = 0;
+    if (tip.moved) return;
+    if (h->byte == ROW) {
+        int r = (tip.y0 - g->y) / g->high;
+        if (seen.first) { if (seen.chosen) way_start(seen.chosen, now); return; }     /* what is in the chosen category */
+        if (tip.y0 < g->y || r >= (int)LINES || r >= (int)R32(TOTAL)) return;
+        drive_to((int)R32(TOP) + r, !seen.tracks || chosen_line(0) == (u32)r + 1u);
+    } else if (h->byte == CATEGORIES) {
+        for (u32 i = 0; i < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i], now); break; }
+    } else if (h->byte == JUMPTO) way_start(h->mask, now);
+}
+
+/* with every report of the panel, after our other keys have been looked at */
+static void drive_all(u32 now, int turned)
+{
+    if (screen() != 2u) {
+        tip.hit = 0; drive.to = -1;
+        if (!recent(drive.pushed, now)) {
+            drive.pushed = 0;
+            if (!way.what || !way.open) { way.what = 0; R8(AT_TURN) = (u8)(knob.turn - knob.kept); return; }
+        }
+    }
+    if (turned && !tip.hit) { drive.to = -1; way.what = 0; }    /* a hand on the selector has the last word */
+    tip_step(now);
+    way_step(now);
+    drive_step(now);
+    R8(AT_TURN) = (u8)(knob.turn - knob.kept);
+    if (recent(drive.pushed, now)) R8(AT_PUSH) |= 1u;
+}

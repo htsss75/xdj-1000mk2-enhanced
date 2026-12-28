@@ -13,8 +13,8 @@ from test_screen import lamp
 from test_wave import choose, play
 
 PICTURE = 3_300_000             # with our screen it is 2,800,000 to 3,100,000, with the firmware's own 5,300,000 to 6,000,000
-OURS, UNCACHED = 50_000, 1_200  # our code alone (46,000 and 1,040): instructions, memory accesses past the cache
-LINKED = 54_000                 # and with another player's waveform above ours (49,000)
+OURS, UNCACHED = 53_000, 1_200  # our code alone (50,500 and 960): instructions, memory accesses past the cache
+LINKED = 57_000                 # and with another player's waveform above ours (54,600)
 
 
 def measured(seconds, limit, run=None):

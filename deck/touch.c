@@ -15,7 +15,8 @@
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
 #define DELETING  0x0D5AE750u       /* 1: a finger on a hot cue deletes it; 2: hot cues can be called */
 
-enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8 };
+enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8, LIST = 9 };
+enum { ROW = 1, CATEGORIES, SCROLL, JUMPTO };                                 /* what of a list, the same; see drive.c */
 enum { P_HOT = 1, P_LOOP, P_JUMP, P_HOTPLAY, P_HOTDELETE, P_ASDRAWN };         /* the pads, as in design.py; see pads.c */
 
 #define LONG  700u                  /* ms, for a button that opens a page of ours when it is held */
@@ -24,7 +25,14 @@ enum { P_HOT = 1, P_LOOP, P_JUMP, P_HOTPLAY, P_HOTDELETE, P_ASDRAWN };         /
 static const hit_t *volatile held;  /* the button under the finger */
 static u32 pen;                     /* 0 no finger, 1 not for us, 2 ours */
 static u32 down;                    /* since when, ms */
+static int tip_down(const hit_t *h, int x, int y);          /* a finger on a list, see drive.c */
+static void tip_at(int x, int y);
+static void tip_up(void);
+static int way_touch(int *x, int *y);
+static void way_from(const hit_t *h);
 static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
+
+static u32 beneath(void) { return screen() == 2u ? 0 : pads; }      /* what is seen when a page closes */
 
 /* The pads close. On the original that ends the deleting of hot cues: here this same touch counts as one on
  * DELETE too, which does it */
@@ -43,20 +51,22 @@ void ui_touch(int *x, int *y)
     if (px <= 0 || px >= 800 || py <= 0 || py >= 480) {
         const hit_t *h = held;
         if (pen && h && h->kind == SPOT && h->byte) { late = h; down = R32(CLOCK); }
+        if (pen && h && h->kind == LIST) tip_up();
         pen = 0; held = 0;
-        if (!late) return;
-        if (!active() || R32(CLOCK) - down > AGAIN) late = 0; else { *x = late->x; *y = late->y; }
+        if (way_touch(x, y) || !late) return;
+        if (!screen() || R32(CLOCK) - down > AGAIN) late = 0; else { *x = late->x; *y = late->y; }
         return;
     }
     late = 0;
     if (!pen) {
-        u32 up = ui_page;               /* once: the drawing task may turn it at any time */
-        const page_t *s = sheet(up);
-        int on = up && py >= s->top && py < s->rows;
+        u32 page = ui_page, now = screen();     /* once: the drawing task may turn them at any time */
+        const page_t *s = sheet(page);
+        const view_t *v = &B->view[now == 2u];
+        int on = page && py >= s->top && py < (now == 2u ? v->over[1] : s->rows);
         down = R32(CLOCK);
-        const hit_t *h = (const hit_t *)(BLOB + (on ? s->hits : B->hits)), *end = h + (on ? s->nhits : B->nhits);
+        const hit_t *h = (const hit_t *)(BLOB + (on ? s->hits : v->hits)), *end = h + (on ? s->nhits : v->nhits);
         pen = 1;
-        if (!active()) return;
+        if (!now) return;
         pen = 2;
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
@@ -66,19 +76,21 @@ void ui_touch(int *x, int *y)
                 if (to == PADS + 3u) { if (pads) pads_off(); else pads = pads_last; }
                 else if (to >= PADS) pads = pads_last = to;
                 if (pads > PADS) jumps_last = pads;
-                page_want = h->mask && h->mask < PADS ? h->mask : pads;         /* what is closed was over the pads, or over nothing */
+                page_want = h->mask && h->mask < PADS ? h->mask : beneath();         /* what is closed was over the pads, or over nothing */
             }
             else if (h->kind == EYE) hidden = !hidden;
             else if (h->kind == SHIFT) {
                 shift.ask = h->mask;                    /* its buttons are where the pads are */
                 if (pads) { pads_off(); page_want = 0; }
-            } else held = h;
+            } else if (h->kind != LIST || tip_down(h, px, py)) held = h;
+            if (h->kind == SPOT) way_from(h);
             break;
         }
     }
     if (pen == 1) return;
     const hit_t *h = held;
-    if (!h || h->kind == KEY) { *x = *y = 0; return; }      /* the firmware's button here is not to be seen */
+    if (h && h->kind == LIST) tip_at(px, py);
+    if (!h || h->kind == KEY || h->kind == LIST) { *x = *y = 0; return; }       /* the firmware's button here is not to be seen */
     if (h->kind == SPOT && h->byte) {                       /* the original does the one at once and the other after a second. Here */
         *x = *y = 0;                                        /* it opens its own screen when the finger leaves, or our page */
         if (R32(CLOCK) - down > LONG) { page_want = h->byte; held = 0; }
@@ -93,18 +105,19 @@ void ui_touch(int *x, int *y)
 }
 
 /* the look of a pressed button: lighter, for as long as the finger is on it */
-static const hit_t *glowing;
+static const hit_t *glowing, *stale;        /* stale: a finger is still on it, but it was a button of the screen before this one */
 
 static void unglow(void)            /* before the values and lamps are looked at */
 {
     const hit_t *g = glowing;
+    if (stale != held) stale = 0;
     if (!g || g == held) return;
     glowing = 0;
     picture(g->box[0], g->box[1], g->box[2], g->box[3]);
     refresh(g->box[0], g->box[1], g->box[2], g->box[3]);
 #define MEETS(a0, b0, a1, b1) ((a0) < g->box[2] && (a1) > g->box[0] && (b0) < g->box[3] && (b1) > g->box[1])
-    const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) {
+    const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
+    for (u32 i = 0; i < V->nlamps && i < MAXL; i++, l++) {
         if (!SHOWN(i) || !MEETS(l->x, l->y, l->x + l->w, l->y + l->h)) continue;
         picture(l->x, l->y, l->x + l->w, l->y + l->h);      /* all of it: it may be larger than the button */
         shown[i >> 5] &= ~(1u << (i & 31u));
@@ -115,7 +128,7 @@ static void unglow(void)            /* before the values and lamps are looked at
 static void glow(void)              /* after them */
 {
     const hit_t *h = held;
-    if (!h || h == glowing || glowing || h->kind == STRIP || h->kind == PAD) return;       /* the pads do it themselves */
+    if (!h || h == glowing || glowing || h == stale || h->kind == STRIP || h->kind == PAD || (h->kind == LIST && h->byte != JUMPTO)) return;       /* pads and lines do it themselves */
     glowing = h;
     for (int y = h->box[1]; y < h->box[3]; y++)
         for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], 0xFFFF, 4);

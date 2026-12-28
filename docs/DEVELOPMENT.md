@@ -31,7 +31,9 @@ For people who want to read, build or change the code. The [README](../README.md
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
-| Other screens (BROWSE, INFO) keep their original look | |
+| BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key or for what the list is sorted by, the bar at the right, the window SORT. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
+| A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere | |
+| INFO, the keyboard of SEARCH and the windows of the original keep their look | |
 
 The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
@@ -71,6 +73,12 @@ For a track on another player the firmware does not ask for the cover by its nam
 
 [deck/shift.c](../deck/shift.c) is the main processor's part of the key shift: the buttons, KEY SYNC, and the number of semitones, which goes to the sound processor with the tempo. The rest is code for the sound processor, [keyshift/](../keyshift/).
 
+[deck/lists.c](../deck/lists.c) is BROWSE and TAG LIST. The firmware keeps what its list shows in one place in memory, seven lines at a time, and goes on doing all the work: reading the database, sorting, following the selector. Its own drawing is held back; each line of ours has a sum of all it shows, and only the lines whose sum changed are painted. Covers are made small once and the last 48 are kept.
+
+[deck/drive.c](../deck/drive.c) is the finger on a list. The original has no such thing, so we turn and push the rotary selector in the panel's report as a hand would. Nothing else in the firmware is touched, and LOAD LOCK holds. Steps can get lost while a list fills, so where the cursor ends up is looked at, and put right.
+
+[deck/marks.py](../deck/marks.py) has the small pictures of the lists and the letters beyond ASCII: which are drawn, and which one stands in for another.
+
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
 [tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
@@ -84,7 +92,8 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | | Instructions |
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.1 million, about 46,000 of them in our code, whichever colours the waveform has (37,000 while SHORTCUT is open, no more with the pads up, 47,000 to 50,000 with another player above) |
+| This one | 2.8 to 3.1 million, about 50,000 of them in our code, whichever colours the waveform has (less while SHORTCUT is open, no more with the pads up, 55,000 with another player above) |
+| A list, ours | 3.0 to 3.2 million, about 30,000 of them in our code (75,000 while a name that is too long moves; the firmware moves its own as well, unseen, for 600,000) |
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 
@@ -126,7 +135,7 @@ $PY -m pytest tests --lf                      # what failed, again and alone: on
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
 
-`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`.
+`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`. For the lists it plugs in a stick with 22 invented tracks and covers, which `tools/demostick.py` makes.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `pair.py` (two linked ones), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 

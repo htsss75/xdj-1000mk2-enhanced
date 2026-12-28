@@ -8,7 +8,7 @@ from layout import BROWSE, EYE, INFO, SOON
 from make_test_tracks import TRACKS
 
 # our button, the original one that closes the screen again, the screen
-NAV = {"browse": (BROWSE, (165, 37), 2), "info": (INFO, (433, 37), 4)}
+NAV = {"browse": (BROWSE, (110, 26), 2), "info": (INFO, (433, 37), 4)}
 GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 
@@ -118,6 +118,7 @@ def test_other_screens_come_and_go(player, layout, name):
     there, back, mode = NAV[name]
     player.touch(*there)
     player.wait(lambda: player.u32(MODEW) == mode, name)
+    time.sleep(.6)                                          # the list is a full paint of its own
     paints = player.count("full paints")
     player.touch(*back)
     player.wait(lambda: player.u32(MODEW) == 1 and player.count("full paints") == paints + 1, "the player again")

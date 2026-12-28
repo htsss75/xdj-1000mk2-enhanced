@@ -8,9 +8,9 @@
  * Nothing tells when a cue changes. So the table of marks (see markers() in
  * wave.c) is read a part per picture, and at once when the big waveform finds a
  * change, which is where the player stands: where cues are set and deleted. */
-#define X0 (B->over[0])             /* the track's first column */
-#define Y0 (B->over[1])
-#define WIDTH (B->over[2] - B->over[0])
+#define X0 (V->over[0])             /* the track's first column */
+#define Y0 (V->over[1])
+#define WIDTH (V->over[2] - V->over[0])
 #define ROWS 80
 #define BASE 60                     /* the bands stand on this row, */
 #define HIGH 46                     /* this high at most */
@@ -20,8 +20,8 @@
 #define CHUNK 16
 #define NEEDLE 0x07E0u              /* the firmware's colour for it */
 #define MOST 48                     /* marks */
-#define MSG_W 528                   /* a message such as EMERGENCY LOOP lies over the bands here, and hides them */
-#define MSG_X ((B->over[0] + B->over[2] - MSG_W) / 2)
+#define MSG_W (WIDTH < 528 ? WIDTH : 528)       /* a message such as EMERGENCY LOOP lies over the bands here, and hides them */
+#define MSG_X ((V->over[0] + V->over[2] - MSG_W) / 2)
 
 typedef struct { u32 at; u16 colour; s16 x; u8 shape, hang, pad[2]; } mark_t;       /* shape 0..7 hot cue, 8 memory point, 9 cue point */
 
@@ -86,7 +86,7 @@ static void column(int c, u16 *q)           /* the track itself, in a strip that
     } while (++i < e);
     a >>= 8; b >>= 8; t >>= 8;
     if (t > HIGH) t = HIGH;
-    if (over.message && (u32)(c + X0 - MSG_X) < MSG_W) t = 0;
+    if (over.message && (u32)(c + X0 - MSG_X) < (u32)MSG_W) t = 0;
     u32 half = c < over.head ? 0x7BEFu : 0;                 /* played: half as bright */
     u16 *o = q + (BASE - 1) * CHUNK;
     for (u32 y = 0; y < t; y++, o -= CHUNK) {

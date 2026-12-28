@@ -84,13 +84,17 @@ static u32 page_turn(void)
     int top = ui_page ? sheet(ui_page)->top : high, from = top < old ? top : old, much = ui_page >= PADS ? top - 3 - B->wave[1] : WH;
     if (from < top) picture(0, from, 800, top);
     if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, top, 800, high, 0); chosen[0] = chosen[1] = 0; }
+    if (up) {                                   /* the lists go on under it */
+        if (ui_page) fill(0, high, 800, V->over[1], 0); else picture(0, high, 800, V->over[1]);
+        lists_renew();
+    }
     if (tall != much) { tall = much; wave.valid = 0; }
     if (ui_page >= PADS) shift.open = 0;
     stem = 0xFFFF;
     if (!from) cover.drawn = !cover.there;
     refresh(0, from, 800, high);
-    const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    for (u32 i = 0; i < B->nlamps && i < MAXL; i++, l++) if (l->y < high && l->y + l->h > from) shown[i >> 5] &= ~(1u << (i & 31u));
+    const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
+    for (u32 i = 0; i < V->nlamps && i < MAXL; i++, l++) if (l->y < high && l->y + l->h > from) shown[i >> 5] &= ~(1u << (i & 31u));
     return 1;
 }
 

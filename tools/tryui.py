@@ -17,7 +17,7 @@ import fw
 sys.path.append(os.path.join(deck.ROOT, "keyshift"))
 import patch  # noqa: E402
 
-CODE, BLOB = 0x0A000000, 0x0A010000
+CODE, CODE_END, BLOB, BLOB_END = 0x0A000000, 0x0A050000, 0x0A090000, 0x0A110000
 FLUSH_PTR, FLUSH = 0x093CC010, 0x096103CC       # pointer word, the firmware's own function
 TEXT_PTR, TEXT = 0x09363EE8, 0x0935F364
 LOAD_PTR, LOAD_PTR2, LOAD = 0x0944C428, 0x0944BBA8, 0x094537EC      # track load, neighbour read ahead
@@ -51,7 +51,7 @@ def install(out=deck.RUN, d=deck):
         install_keyshift(out, d)
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
-    assert len(code) <= BLOB - CODE and len(blob) <= EXFAT - BLOB
+    assert len(code) <= CODE_END - CODE and len(blob) <= BLOB_END - BLOB
     magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys = struct.unpack_from("<16I", code)
     assert magic == 0x31304B44
     g = d.Gdb()

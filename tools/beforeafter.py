@@ -3,12 +3,13 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, settings, exfat, link, sync, other, cards, shift, boot
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, lists, settings, exfat, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
-hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). settings: UTILITY there, our page SHORTCUT here. colours: the three
+hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: a stick with more tracks, all of
+them, sorted by BPM, by key, and the window for that. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
@@ -35,6 +36,7 @@ from PIL import Image, ImageDraw
 import bootscreen
 import coverstick
 import deck
+import demostick
 import exfatstick
 import tryui
 
@@ -48,10 +50,13 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("info", (433, 37), 250), ("link-info", (433, 37), 1500), ("menu", (567, 37), 250), ("utility", (567, 37), 1500),
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
+OURS = {2: (110, 26), 3: (209, 26)}                                                               # and where that is on ours
+SONGS, SORT_LINE = 0x83, {"BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
+         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-tri", "liste-par-bpm", "liste-par-tonalite"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -116,8 +121,8 @@ def swap_track(folder, stick, to=deck):
         assert f.read().count("wrote ") == 3, "the stick was not changed"
 
 
-def run(build, out, folder, covers, exfat, parts):
-    """build: the folder with our code, None for the original firmware. covers, exfat: the images of the two sticks"""
+def run(build, out, folder, covers, exfat, demo, parts):
+    """build: the folder with our code, None for the original firmware. covers, exfat, demo: the images of the sticks"""
     def key(spec, wait=.6, ms=150):
         deck.key(f"{spec}:{ms}")
         time.sleep(wait)
@@ -307,7 +312,48 @@ def run(build, out, folder, covers, exfat, parts):
                 shot("perform-beat-jump")
                 deck.touch(52, 50)
                 time.sleep(.6)
-            until(lambda: deck.touch(*CLOSE.get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
+            until(lambda: deck.touch(*(CLOSE | (OURS if build and not deck.peek(POPUP)[0] & 8 else {})).get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
+
+    def lists():
+        """with the rotary selector and the original's buttons on both sides"""
+        cell = 0x0DA77E0C
+
+        def turn(n):
+            for _ in range(abs(n)):
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:%d:0:rot" % (1 if n > 0 else 255), ("127.0.0.1", deck.KEYPORT))
+                time.sleep(.3)
+            time.sleep(1.5)
+
+        def line(c=0):
+            return next((r for r in range(1, 8) if deck.peek(cell + 0x110C * c + 0x220 * r - 0x1C)[0] & 8), 0)
+        deck.unplug()
+        time.sleep(3)
+        deck.plug(demo)
+        time.sleep(8)
+        until(lambda: tryui.original(51, 262), lambda: deck.peek(MODEW)[0] == 2, "USB")
+        time.sleep(4)
+        turn(-6)
+        while deck.peek(cell + 0x220 * line() - 0x14)[0] & 255 != SONGS:
+            turn(1)
+        key("0x11:0x01", 3, 300)
+        turn(6)
+        until(lambda: key("0x11:0x01", 3, 300), lambda: deck.peek(MODEW)[0] == 1, "loading a track")        # the other stick's goes on in an emergency loop
+        play(True)
+        until(lambda: key("0x13:0x04", 1.5), lambda: deck.peek(MODEW)[0] == 2, "BROWSE")
+        key("0x13:0x04", 3)                     # BACK
+        shot("liste-premier-niveau")
+        key("0x11:0x01", 3, 300)
+        shot("liste-morceaux")
+        turn(9)
+        shot("liste-plus-loin")
+        for by, step in (("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
+            until(lambda: deck.touch(746, 74) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
+            time.sleep(1)
+            if by == "BPM":
+                shot("liste-tri")
+            turn(SORT_LINE[by] - line(1))
+            key("0x11:0x01", 3, 300)
+            shot(step)
 
     def settings():
         """as the player comes; then QUANTIZE by the half beat, the time played, and the key as 8A (ours only)"""
@@ -361,7 +407,7 @@ def run(build, out, folder, covers, exfat, parts):
         if build:
             tryui.install(build)
         time.sleep(.5)
-        if parts != ["exfat"]:
+        if set(parts) - {"exfat", "lists"}:
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
@@ -376,6 +422,8 @@ def run(build, out, folder, covers, exfat, parts):
             screens()
         if "settings" in parts:
             settings()
+        if "lists" in parts:
+            lists()
         if "exfat" in parts:
             other_stick(exfat, "exfat")
     finally:
@@ -553,17 +601,19 @@ def main(name, parts, folder, again=False):
                        ["sh", "exfat/build.sh", deck.RUN], ["sh", "keyshift/build.sh", deck.RUN]):
             subprocess.run(script, cwd=ROOT, env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as t:
-        covers, exfat = os.path.join(t, "covers.img"), os.path.join(t, "exfat.img")
+        covers, exfat, demo = (os.path.join(t, n) for n in ("covers.img", "exfat.img", "demo.img"))
         coverstick.make(covers)
         if "exfat" in parts:
             exfatstick.make(exfat)
+        if "lists" in parts:
+            demostick.make(demo)
         new = os.path.join(t, "new")
         os.makedirs(new)
         what = None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers
         if "boot" in parts:
             boot(*what[:2])
         if set(parts) - set(LINKED) - {"boot"}:
-            run(*what, exfat, [p for p in parts if p not in LINKED + ("boot",)])
+            run(*what, exfat, demo, [p for p in parts if p not in LINKED + ("boot",)])
         if set(parts) & set(LINKED):
             linked(*what, parts)
         if not again:

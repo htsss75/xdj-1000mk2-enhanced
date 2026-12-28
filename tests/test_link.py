@@ -11,7 +11,7 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, RGB, SPLIT, near
+from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
 from test_header import COVER, PLAYBPM, has_cover
@@ -153,9 +153,9 @@ class Linked(Deck):
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 12)
         time.sleep(.5)
         if self.title() == "USB":                           # later on it opens where it was left
-            self.choose(2)
+            self.choose(3)
             self.press(lambda: self.title() == TRACKS, "tracks")
-        self.choose(TITLES.index(title))
+        self.choose(TITLES.index(title) + 1)
         self.press(lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000 and self.u32(TRACK), title, 12)
         time.sleep(.5)
@@ -167,9 +167,9 @@ class Linked(Deck):
         self.key("0x13:0x04")
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 10)
         if self.title() == "USB":
-            self.choose(2)
+            self.choose(3)
             self.press(lambda: self.title() == TRACKS, "tracks")
-        self.choose(TITLES.index(title))
+        self.choose(TITLES.index(title) + 1)
         self.press(lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000, title, 12)
 
@@ -477,7 +477,7 @@ def test_link_info(linked, layout):
         one.wait(lambda: one.u32(one.u32(PAGE)) == 2, "the page", 3)
         assert one.u32(MODEW) == 1
         track = next(t for t in ALL if t[0] == title)
-        known = dict(title=title, artist=track[1], key=coverstick.KEY[title])
+        known = dict(title=title, artist=written(coverstick.ARTIST.get(track[1], track[1])), key=coverstick.KEY[title])
         card(title, bpm=track[4] * 10)
     play(two)
     card("that it plays", plays=True)

@@ -20,7 +20,7 @@ import fw
 
 SO = os.path.join(deck.ROOT, "work", "sh-tools", "insncount.so")
 SRC = os.path.join(deck.ROOT, "tools", "insncount.c")
-CODE, CODE_END = 0x0A000000, 0x0A010000
+CODE, CODE_END = 0x0A000000, 0x0A050000
 
 
 def plugin():

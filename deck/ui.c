@@ -1,7 +1,7 @@
-/* ui.c -- our own playing screen on the XDJ-1000MK2 (firmware 1.45).
+/* ui.c -- our own playing screen and lists on the XDJ-1000MK2 (firmware 1.45).
  *
  * The firmware draws with command lists for the 2D engine. We see every list
- * just before it is sent. While the playing screen is up:
+ * just before it is sent. While the playing screen, BROWSE or TAG LIST is up:
  *  - lists that draw the firmware's own buttons and labels into the UI picture
  *    are not sent, so our picture stays (it sends 70 of them per picture, each
  *    a round trip to the 2D engine, though nothing has changed);
@@ -12,7 +12,8 @@
  *  - its messages ("SYNC ON") are kept too, over our overview;
  *  - a finger on one of our buttons is passed on to the original one;
  *  - the key can be another one than the track's, see shift.c;
- *  - a page of settings can take the place of all that is above the info row.
+ *  - a page of settings can take the place of all that is above the info row;
+ *  - BROWSE and TAG LIST have a screen of their own, see lists.c.
  * On every other screen nothing is touched, and coming back repaints.
  *
  * The method comes from XDJ Mod Studio (MIT, see THIRD-PARTY.md); this code and
@@ -30,11 +31,13 @@ typedef unsigned int u32;
  * cache: memory can be behind (the emulator has no cache and would not show it) */
 
 #ifndef BLOB
-#define BLOB 0x0A010000u
+#define BLOB 0x0A090000u
 #endif
 /* firmware 1.45 */
-#define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 4 info, 7 perform */
+#define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 3 tag list, 4 info, 7 perform */
 #define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
+#define KEYBOARD 0x0DA77DB0u        /* 1: SEARCH's is up, in BROWSE */
+#define WINDOWIS 0x0DA78F04u        /* u16, what the window is: the picture of its title, 0xA6 = SORT */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
 #define TITLE    0x0DA77E0Eu        /* UTF-16: what the header of the firmware's screen says */
 #define TITLEICON 0x0DA77DF8u       /* what stands in front of it: 4 a note, 0x5E a tick, for a track in the tag list */
@@ -86,12 +89,15 @@ typedef unsigned int u32;
 #define NOP 0x08000000u
 #define MAXF 32
 
+typedef struct { u32 pic, fields, nf, lamps, nlamps, hits, nhits; s16 over[4]; } view_t;
 typedef struct {
-    u32 magic, size, pic, fields, nf, fonts, nfonts, lamps, nlamps;
-    s16 wave[4], over[4];
-    u32 look, hits, nhits, page;
+    u32 magic, size;
+    view_t view[2];                 /* the playing screen, the lists */
+    u32 fonts, nfonts;
+    s16 wave[4];
+    u32 look, page;
     s16 mate[4];
-    u32 info, cards, pads[3], colours;
+    u32 info, cards, pads[3], colours, letters, lists;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
@@ -101,7 +107,10 @@ typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weigh
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */
 typedef struct { u32 pic, hits; u16 rows, n, nhits, top; u16 lit[2][64]; choice_t choice[]; } page_t;
+typedef struct { u16 n, npairs; u32 pairs; glyph_t head[128]; u8 plain[128]; u16 table[][2]; } letters_t;     /* see marks.py */
 #define B ((const blob_t *)BLOB)
+static u32 up;                      /* the screen that is painted: 0 the playing one, 1 the lists */
+#define V (&B->view[up])
 
 u32 ui_on = 1;
 /* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
@@ -124,7 +133,16 @@ static u32 ending;                  /* 1: 30 s or less are left; 2: the same, an
 static u32 choosing(void);          /* a loop's length is being chosen with the rotary selector, see panel.c */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
-static int active(void) { return ui_on == 1 && B->magic == 0x31304B44u && R32(MODEW) == 1 && !(R8(POPUP) & 8u); }
+/* the firmware's screen that is to be ours: 0 none, 1 the playing one, 2 a list */
+static inline __attribute__((always_inline)) u32 screen_now(void)
+{
+    u32 m = R32(MODEW);
+    if (ui_on != 1 || B->magic != 0x31304B44u) return 0;
+    if (R8(POPUP) & 8u) return m == 2u && R16(WINDOWIS) == 0xA6u ? 2u : 0;      /* of the windows only SORT in a list is ours */
+    return m == 1u ? 1u : m == 3u || (m == 2u && R32(KEYBOARD) != 1u) ? 2u : 0;
+}
+static u32 screen(void) { return screen_now(); }
+static int active(void) { return screen() == 1u; }
 
 /* ------------------------------------------------------------- painting -- */
 /* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green, or 0 */
@@ -145,7 +163,7 @@ static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
         }
     }
 }
-static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + B->pic, x0, y0, x1, y1, 0); }
+static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + V->pic, x0, y0, x1, y1, 0); }
 
 /* the display shows nothing of ours where this magenta is: colours that come with a track go one step beside it */
 static u32 opaque(u32 c) { return c == 0xF81Fu ? 0xF83Fu : c; }
@@ -161,7 +179,15 @@ static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
 
 static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
 static u32 font(int i) { return BLOB + B->fonts + (u32)i * (4u + 96u * 8u); }
-static const glyph_t *glyph(u32 f, u8 c) { return (const glyph_t *)(f + 4u + (u32)((c < 32 || c > 127 ? '?' : c) - 32) * 8u); }
+static const letters_t *beyond(void) { return (const letters_t *)(BLOB + B->letters); }
+static const glyph_t *glyph(u32 f, u8 c)
+{
+    if (c > 127u) {                 /* beyond ASCII: the first font has shapes for them, the others show a plain letter */
+        if (f == font(0)) return &beyond()->head[c - 128u];
+        c = beyond()->plain[c - 128u];
+    }
+    return (const glyph_t *)(f + 4u + (u32)((c < 32 ? '?' : c) - 32) * 8u);
+}
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
@@ -177,17 +203,28 @@ static char *minsec(char *o, u32 ms)
     return two(o, s % 60u);
 }
 
-/* our letters are ASCII: Latin-1 accents lose the accent, the rest shows '?' */
+/* the firmware's text in our letters: ASCII, and from 128 on some more. One we have not is '?', and some are left out */
 static char *letters(const volatile u16 *from, int most, char *o)
 {
-    static const char latin[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYPsaaaaaaaceeeeiiiidnooooo/ouuuuypy";
+    const letters_t *t = beyond();
+    char *start = o;
     for (int i = 0; i < most; i++) {
         u32 c = from[i];
         if (!c) break;
-        if (c == 0x2019u || c == 0x2018u || c == '`') c = '\'';
-        else if (c == 0x2013u || c == 0x2014u) c = '-';
-        else if (c >= 0xC0u && c < 0x100u) c = (u8)latin[c - 0xC0u];
-        *o++ = (char)(c < 32u || c > 126u ? '?' : c);
+        if (c >= 0x300u && c < 0x370u) {            /* an accent for the letter before it */
+            const u8 *p = (const u8 *)(BLOB + t->pairs);
+            for (u32 k = 0; o > start && k < t->npairs; k++, p += 4)
+                if (R16(p) == c && p[2] == (u8)o[-1]) { o[-1] = (char)p[3]; break; }
+            continue;
+        }
+        if (c == '`') c = '\'';
+        else if (c > 126u) {
+            u32 a = 0, b = t->n;
+            while (a < b) { u32 m = (a + b) >> 1; if (t->table[m][0] < c) a = m + 1u; else b = m; }
+            c = a < t->n && t->table[a][0] == c ? t->table[a][1] : '?';
+            if (!c) continue;
+        } else if (c < 32u) c = '?';
+        *o++ = (char)c;
     }
     return o;
 }
@@ -351,7 +388,7 @@ static void field(const field_t *d, char *s)
             const glyph_t *g = glyph(f, (u8)*c);
             int j = y - d->y - g->dy, at = x + g->dx;
             x += g->adv;
-            if ((unsigned)j >= g->h) continue;
+            if ((unsigned)j >= g->h || at >= wide || at + g->w <= 0) continue;
             const u8 *bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u);
             u32 p = (u32)(j * g->w);
             for (int i = 0; i < g->w; i++, p++, at++) {
@@ -394,6 +431,7 @@ static u32 lit(u32 which)
     if (which == 44u) return pads != 0;                                 /* PERFORM */
     if (which == 45u) return choosing() != 0;
     if (which == 46u) return R16(TITLEICON) == 0x5Eu;                   /* in the tag list */
+    if (which > 46u) return R32(MODEW) == which - 45u;                  /* 47 BROWSE, 48 TAG LIST */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
@@ -402,8 +440,8 @@ static u32 lit(u32 which)
 /* what is painted over: its values have to be painted again */
 static void refresh(int x0, int y0, int x1, int y1)
 {
-    const field_t *d = (const field_t *)(BLOB + B->fields);
-    for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
+    const field_t *d = (const field_t *)(BLOB + V->fields);
+    for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
 }
 
 static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : B->page)); }
@@ -414,8 +452,8 @@ static int covered(int y) { return y >= under && y < below; }
 
 static void lamps(void)
 {
-    const lamp_t *l = (const lamp_t *)(BLOB + B->lamps);
-    u32 n = B->nlamps < MAXL ? B->nlamps : MAXL, on[2] = {0, 0}, change[2];
+    const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
+    u32 n = V->nlamps < MAXL ? V->nlamps : MAXL, on[2] = {0, 0}, change[2];
     under = ui_page ? sheet(ui_page)->top : 0;
     below = ui_page ? sheet(ui_page)->rows : 0;
     for (u32 i = 0; i < n; i++) if (!covered(l[i].y)) on[i >> 5] |= lit(l[i].which) << (i & 31u);
@@ -441,7 +479,9 @@ static void lamps(void)
 #include "cards.c"
 #include "shift.c"
 #include "pads.c"
+#include "lists.c"
 #include "page.c"
+#include "drive.c"
 #include "panel.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
@@ -468,7 +508,7 @@ static u32 near_end(u32 len, u32 pos)
     return moves && left >> 8 & 1u ? 2 : 1;
 }
 
-static void paint(void)
+static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
 {
     char s[96];
     now_t n;
@@ -481,17 +521,22 @@ static void paint(void)
     ending = near_end(n.len, pos);
     mate_frame(moves, n.tempo);
     shift_frame();
-    if (!painted) {
+    if (painted != view + 1u) {
+        page_want = view ? 0 : pads;
+        up = view;
         picture(0, 0, 800, 480);
         ui_page = 0;                        /* the pads come over it, below */
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown[0] = shown[1] = 0;
         over_shown = 0;
+        over.serial = 0;                    /* its marks are in other columns */
         stem = 0xFFFF;
         glowing = 0;
+        stale = held;                       /* a button of the other screen */
+        lists_renew();
         cover.drawn = !cover.there;
         settled = ui_count[0] + SETTLE;     /* for some pictures the texts are still those of the other screen */
-        painted = 1;
+        painted = view + 1u;
         ui_count[1]++;
     }
     unglow();
@@ -499,8 +544,8 @@ static void paint(void)
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
-    const field_t *d = (const field_t *)(BLOB + B->fields);
-    for (u32 i = 0; i < B->nf && i < MAXF; i++, d++) {
+    const field_t *d = (const field_t *)(BLOB + V->fields);
+    for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) {
         if (covered(d->y0)) continue;
         /* often enough: title and key 4 times a second, the milliseconds 30 times */
         if (last[i] && (d->src == 1 || d->src == 18 ? !now && ui_count[0] & 15u : d->src == 3 ? ui_count[0] & 1u : 0)) continue;
@@ -514,6 +559,7 @@ static void paint(void)
     glow();
     if (ui_page == 2u) cards_paint(turned);
     else if (ui_page == 1u) page_paint();
+    else if (view) lists_paint();
     else {
         if (ui_page) pads_paint(turned);
         cover_paint(); stem_paint();
@@ -539,7 +585,7 @@ static void live(volatile u32 *q)
     const s16 *b;
 #define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
-        u32 l = (u32)MSG_X, t = (u32)(B->over[1] + 14), r = l + MSG_W - 1, e = t + 42;
+        u32 l = (u32)MSG_X, t = (u32)(V->over[1] + 14), r = l + (u32)MSG_W - 1u, e = t + (u32)MSG_W * 43u / 528u - 1u;
         over.said = 1;
         q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
@@ -548,8 +594,8 @@ static void live(volatile u32 *q)
     s16 wide[4] = {B->wave[0], B->wave[1], B->wave[2], (s16)(B->wave[1] + tall)};
     if (size == 0x01F8008Fu) { b = wide; sx = 116; sy = 170; FIT(504, 143); }          /* the waveform */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
-        static const s16 box[4] = {62, 404, 798, 478};
-        b = box; sx = 108; sy = 385; FIT(528, 60);
+        static const s16 box[2][4] = {{62, 404, 798, 478}, {198, 404, 602, 478}};
+        b = box[up]; sx = 108; sy = 385; FIT(528, 60);
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */
     u32 l = (u32)(b[0] + ((x0 - sx) * fx >> 20)), r = (u32)(b[0] + ((x1 + 1 - sx) * fx >> 20) - 1);
@@ -581,6 +627,10 @@ static void list(u32 req)
         if (op == 0x82) {
             if (w[i + 2] == 0x01F8008Fu && ui_page && ui_page < PADS) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
+            if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u) {   /* covers and bars of the original's lists */
+                for (u32 k = 0; k < len; k++) w[i + k] = NOP;
+                continue;
+            }
             if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
                 u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
@@ -611,14 +661,15 @@ static int composes(u32 req)
 int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
-    if (!active()) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
+    u32 now = screen_now();             /* some 50 lists in every picture */
+    if (!now) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
     if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
         ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
         ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
         ui_count[2]++;
         return 1;
     }
-    if (composes(req)) { ui_count[0]++; wave_track(); paint(); }
+    if (composes(req)) { ui_count[0]++; wave_track(); paint(now - 1u); }
     list(req);
     return 0;
 }
@@ -656,7 +707,7 @@ int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
  * whole-screen one is ours; messages have their own */
 int ui_text_off(u32 t)
 {
-    if (!active() || R32(t + 8u) != 0x01E00320u) return 0;
+    if (!screen() || R32(t + 8u) != 0x01E00320u) return 0;
     ui_count[4]++;
     return 1;
 }
