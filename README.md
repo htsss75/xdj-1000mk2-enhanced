@@ -139,7 +139,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Full-screen track filter, with rekordbox My Tags | ⬜ | ⬜ |
 | Find tracks that match the master player's BPM and key | ⬜ | ⬜ |
 | Reverse the order of a list | ⬜ | ⬜ |
-| Library opens by itself when a stick is plugged in | ⬜ | ⬜ |
+| Library opens by itself when you plug in a stick, unless a track is loaded | ✅ | ⏳ |
 
 ### Settings, sticks and files
 

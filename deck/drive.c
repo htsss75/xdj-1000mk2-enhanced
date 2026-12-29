@@ -8,7 +8,9 @@
  *    that is no track is opened at once, for BACK leads out of there;
  *  - a finger that moves takes the list with it; on the bar at the right it goes
  *    through all of it;
- *  - a category leads there from anywhere: back to the first level, to its line, push.
+ *  - a category leads there from anywhere: back to the first level, to its line, push;
+ *  - a stick that goes in while no track is loaded opens its lists by itself. Whoever has a track on the player is
+ *    looking at something else: then nothing moves.
  *
  * In a report two steps of the selector are two lines, but from three on each
  * counts five. Steps can get lost while a list is being filled: so where the
@@ -21,6 +23,8 @@
 #define AT_LIST   (REPORT + 19u)    /* 8 TAG TRACK, 0x10 SHORTCUT */
 
 #define KEY_BACK  4u                /* in AT_LIST */
+#define STATE     0x0D5B0E34u       /* 0 no track, 2 one is being loaded, 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point, 8 it plays from there while CUE is held */
+#define MEDIA     0x6Cu             /* in SAID(0), what this player says of itself: 0 a stick is in and has been read, 3 it is going, 4 none */
 #define USB_X     51                /* the original's USB button: at once to the first level of this player's stick */
 #define USB_Y     262
 #define MENU_X    567               /* and its MENU, for us the three lines: opens SORT, and closes it */
@@ -66,6 +70,17 @@ static struct {
     u8 far;                         /* the lists are not those of this player's stick: LINK or rekordbox was touched last */
     u32 since, pressed;
 } way;
+
+static struct { u8 none; u32 since, pressed; } plug;           /* no stick; one is ready since; USB is pressed since */
+
+static void plug_step(u32 now)
+{
+    if (R32(SAID(0) + MEDIA)) { plug.none = 1; plug.since = 0; return; }
+    if (plug.none) { plug.none = 0; plug.since = now ? now : 1u; }
+    if (!plug.since) return;
+    if (R32(STATE) || screen() == 2u || ui_page == 1u || now - plug.since > 10000u) plug.since = 0;
+    else if (screen() == 1u && !pen) { plug.pressed = now; plug.since = 0; way.far = 0; }     /* not over a window of the firmware */
+}
 
 static u32 driving(void) { return way.what && R32(CLOCK) - way.since < GIVE_UP; }
 
@@ -158,6 +173,7 @@ static void way_from(const hit_t *h) { if (h->x == USB_X) way.far = h->y != USB_
 static int way_touch(int *x, int *y)
 {
     if (recent(tip.menu, R32(CLOCK))) { *x = MENU_X; *y = MENU_Y; return 1; }
+    if (recent(plug.pressed, R32(CLOCK))) { *x = USB_X; *y = USB_Y; return 1; }
     if (!way.what || way.open || way.far || !recent(way.pressed, R32(CLOCK)) || first_level()) return 0;
     *x = USB_X; *y = USB_Y;
     return 1;

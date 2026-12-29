@@ -31,6 +31,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The three lines at the top right are the original's MENU: the menu of the screen one is on, SORT in a list; held, UTILITY | The windows it opens on the playing screen, and UTILITY, keep the original's look |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
 | WAV files that say "plain samples" in the newer way (`WAVE_FORMAT_EXTENSIBLE`), 16 and 24 bits, 44.1 and 48 kHz: many programs write them, and the original refuses them | Floating point, 32 bits, 88.2 kHz and more: the player has nothing to play them with |
+| The lists of a stick open by themselves when it goes in and no track is loaded | |
 | When a track does not load, or an emergency loop starts: the original's message, and under it what it means ([deck/why.c](../deck/why.c)) | Messages about the player itself (`E-70..`, `E-91..`), and those that say it all already |
 | A stick with damaged analysis files: a track comes without what could not be read, and goes on playing (see below) | |
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |

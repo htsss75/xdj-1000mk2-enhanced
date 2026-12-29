@@ -11,7 +11,6 @@
  *  - the knob for the speed of VINYL touch and release is said to stand at
  *    "at once" while the track runs, if so chosen: for the stop it counts. */
 #define KEYSDOWN  0x09542BE6u       /* (player): the last thing the decoder calls, when it has noted every key */
-#define STATE     0x0D5B0E34u       /* 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point, 8 it plays from there while CUE is held */
 
 /* the keys' places in it, and what is held back of them: in drive.c */
 
@@ -86,6 +85,7 @@ u32 ui_panel(void)
     const hit_t *h = held;
     u32 now = R32(CLOCK);
     if (h && h->kind == KEY) R8(REPORT + h->byte) |= h->mask;
+    plug_step(now);
     drive_all(now, loop_key(now));
     menu_key(now);
     vinyl_knob();
