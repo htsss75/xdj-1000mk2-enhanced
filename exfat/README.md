@@ -8,7 +8,7 @@ This folder is **GPL-2.0-only** ([LICENSE](LICENSE)), unlike the rest of the rep
 
 | Files | Origin |
 |---|---|
-| `src/`, `shinc/`, `LICENSE` | [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus), folder `exfat-layer`, commit `4d1fc46` (1.3.4). **Changed here**: `x2f.c`, `x2f.h` and `x2w.c`, see [below](#what-was-changed-here) |
+| `src/`, `shinc/`, `LICENSE` | [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus), folder `exfat-layer`, commit `4d1fc46` (1.3.4). **Changed here**: `x2f.c`, `x2f.h`, `x2w.c` and `xdj_exfat.c`, see [below](#what-was-changed-here) |
 | `entry.S`, `build.sh`, `test/`, this file | written for this repository |
 
 The layer was written by Audi Étoffe for the [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) and extended by spotdgtl, among other things with the saving. Each source file says at its top who changed what, and when.
@@ -26,6 +26,8 @@ What happens when a read fails, memory is refused or the stick is pulled out. `t
 
 The writer now says "failed" when it could not find something out, and leaves the stick as it is.
 
+**A stack of its own.** The layer ran on the stack of whichever task of the player was reading, and needs up to 1,600 bytes of it. Those stacks were made for the original driver: the task that reads the music ahead had 212 of its 3,072 bytes left, in the emulator. One that runs over writes into its neighbour, and the player crashes at some moment that has nothing to do with it. `xdj_io` now moves to 8 KB of its own for the time of the call (6,500 of them were never used in our runs), and the same task has 660 left. Reads come one at a time, under the driver's lock; should a second one come all the same, it stays on its own stack, as before. FAT sticks do not go through any of this.
+
 ## How it works
 
 The firmware keeps its own FAT driver. Below it, `xdj_io` takes the place of the function that reads and writes sectors: it looks at each new stick, and if that is exFAT, it answers with the sectors of a FAT32 stick that does not exist, made up from the exFAT one as they are asked for. The sound itself goes through as it is. What the firmware writes is turned into the same change on the exFAT stick. On a FAT stick everything goes straight to the original function.
@@ -41,7 +43,7 @@ Six words of firmware 1.45 change:
 | `0x09281C70` | `0x092825EC` | `xdj_speed_read`: the speed check at the end of the stick |
 | `0x0809B9E0` | `BSD  4.4` | `EXFAT   `: sticks without a partition table |
 
-`build.sh` makes one block of 38 KB. It and its spare memory go to `0x0A050000`–`0x0A080000`, which is free in the emulator; that is not checked on a player yet. Memory for folders comes from the firmware's heap, 256 KB at most.
+`build.sh` makes one block of 38 KB. It, its spare memory and its stack go to `0x0A050000`–`0x0A080000`, which is free in the emulator; that is not checked on a player yet. Memory for folders comes from the firmware's heap, 256 KB at most.
 
 ## Cost
 

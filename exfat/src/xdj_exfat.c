@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 Audi Étoffe
  * Modified for XDJ-1000MK2 Plus by spotdgtl, November-December 2026: writes go to x2w so saves land on the exFAT stick; memory caps and speed read for the XDJ-1000MK2 Plus firmware.
+ * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: xdj_io works on a stack of its own.
  * See the LICENSE file in this folder. */
 /*
  * xdj_exfat - firmware-side wrapper for the XDJ-1000MK2 (v1.45) disk I/O callback.
@@ -484,8 +485,29 @@ static int xdj_io_inner(void *disk, int cmd, unsigned lba, void *buf, unsigned c
 #define SAVE_MAC unsigned long ml_, mh_; __asm__ volatile("sts macl,%0\n\tsts mach,%1" : "=r"(ml_), "=r"(mh_))
 #define REST_MAC __asm__ volatile("lds %0,macl\n\tlds %1,mach" : : "r"(ml_), "r"(mh_))
 #endif
+
+#ifdef STACK_TOP
+/* The player's tasks have stacks of 2 and 3 KB, and the original's reading takes most of that already: with this layer on top
+ * some 200 bytes were left, with folders a few levels deep less than none. So it works on a stack of its own. One task at a
+ * time can; a second one that comes in meanwhile (none was ever seen to) stays on the stack it has, and so does everything
+ * for a stick that is not exFAT. */
+typedef struct { void *disk; int cmd; unsigned lba; void *buf; unsigned count; } ioargs;
+extern int xdj_on_stack(ioargs *a, void *top, int (*f)(ioargs *));      /* entry.S */
+static volatile unsigned char g_stack_busy;
+static int inner_of(ioargs *a) { return xdj_io_inner(a->disk, a->cmd, a->lba, a->buf, a->count); }
+#endif
 int xdj_io(void *disk, int cmd, unsigned lba, void *buf, unsigned count) {
     int r; SAVE_MAC;
+#ifdef STACK_TOP
+    int idx = disk_index_of(disk); unsigned char mine = 0;
+    ioargs a = { disk, cmd, lba, buf, count };
+    if (idx >= 0 && !(g_ready == READY_MAGIC && g_ds[idx] && g_ds[idx]->mode == MODE_PASS))
+        __asm__ __volatile__("tas.b @%1\n\tmovt %0" : "=r"(mine) : "r"(&g_stack_busy) : "t", "memory");
+    if (mine) {
+        r = xdj_on_stack(&a, (void *)STACK_TOP, inner_of);
+        g_stack_busy = 0;
+    } else
+#endif
     r = xdj_io_inner(disk, cmd, lba, buf, count);
     if (cmd != 5) { g_last_cmd = cmd; g_last_ret = r; }
     REST_MAC;

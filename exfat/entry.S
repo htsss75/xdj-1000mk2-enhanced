@@ -12,3 +12,18 @@ _exfat_head:
         .long   _xdj_ident2             /* 0x09281714, was 0x093A503C: its boot sector, */
         .long   _xdj_ident3             /* 0x0928171C, was 0x093A5008: its free space */
         .long   _xdj_speed_read         /* 0x09281C70, was 0x092825EC: how fast is it? */
+
+/* int xdj_on_stack(a, top, f): f(a), on another stack */
+        .section .text.xdj_on_stack,"ax"
+        .global _xdj_on_stack
+        .align 2
+_xdj_on_stack:
+        mov.l   r14,@-r15
+        sts.l   pr,@-r15
+        mov     r15,r14                 /* f gives r14 back as it was */
+        jsr     @r6
+        mov     r5,r15
+        mov     r14,r15
+        lds.l   @r15+,pr
+        rts
+        mov.l   @r15+,r14
