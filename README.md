@@ -235,9 +235,9 @@ How it works, how to build it and how it is tested: [docs/DEVELOPMENT.md](docs/D
 
 [MIT License](LICENSE), except for a few parts that keep their own, such as the exFAT support and the key shift (GPL-2.0): see [THIRD-PARTY.md](THIRD-PARTY.md).
 
-> [!TIP]
-> **Support the project** ☕<br>
-> XDJ-1000MK2 Enhanced is free and open source. If you like where it is going, you can [buy me a coffee on Ko-fi](https://ko-fi.com/htsss). Thank you!
+## Support the project
+
+XDJ-1000MK2 Enhanced is free and open source. If you like where it is going, you can [buy me a coffee on Ko-fi](https://ko-fi.com/htsss) ☕ Thank you!
 
 ---
 
