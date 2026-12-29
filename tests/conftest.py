@@ -181,6 +181,15 @@ class Deck:
         """the key that opens our page of settings, and closes it"""
         self.key("0x13:0x10")
 
+    def previous(self):
+        """the list LOAD PREVIOUS TRACK, from the menu under the three lines"""
+        from layout import MENU, PREVIOUS
+        self.touch(*MENU, 150)
+        time.sleep(.3)
+        self.touch(*PREVIOUS, 150)
+        self.wait(lambda: self.u32(MODEW) == 1 and self.u32(0x0DA77D90) & 8, "the tracks loaded before", 5)
+        time.sleep(.5)
+
     def touch(self, x, y, ms=250):
         self.d.touch(x, y, ms)
 

@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, MODEW, POSMS, STICK
-from layout import BOTTOM, BROWSE, KEY, MENU, PERFORM, SMALL_STEM, near
+from layout import BOTTOM, BROWSE, KEY, PERFORM, SMALL_STEM, near
 from test_page import CLOSE, PAGE, ours
 from test_screen import lamp, shows
 from test_wave import CUE, EXIT, MARKS, TRACK, flags, pause, play, wave_state
@@ -248,10 +248,10 @@ def test_a_pressed_pad_lights_up(track, layout):
 def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
-    for spot, back, there in ((BROWSE, (110, 26), lambda: track.u32(MODEW) == 2), (MENU, (769, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
-                              (None, CLOSE, lambda: page(track) == 1)):
-        track.touch(*spot) if spot else track.shortcut()
-        track.wait(there, f"what {spot or 'the key'} opens", 4)
+    for spot, back, there in ((BROWSE, (110, 26), lambda: track.u32(MODEW) == 2), (track.previous, (770, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
+                              (track.shortcut, CLOSE, lambda: page(track) == 1)):
+        spot() if callable(spot) else track.touch(*spot)
+        track.wait(there, f"what {spot} opens", 4)
         time.sleep(.8)
         track.touch(*back)
         track.wait(lambda: page(track) == 5 and shown(track, layout), "the pads", 5)

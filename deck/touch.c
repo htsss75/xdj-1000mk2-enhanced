@@ -18,7 +18,7 @@
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
 #define DELETING  0x0D5AE750u       /* 1: a finger on a hot cue deletes it; 2: hot cues can be called */
 
-enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8, LIST = 9, FILTERS = 10 };
+enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8, LIST = 9, FILTERS = 10, THREE = 11 };
 enum { ROW = 1, CATEGORIES, SCROLL, JUMPTO };                                 /* what of a list, the same; see drive.c */
 enum { F_FUNNEL = 1, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER };        /* what of TRACK FILTER, as in design.py; see filter.c */
 enum { P_HOT = 1, P_LOOP, P_JUMP, P_HOTPLAY, P_HOTDELETE, P_ASDRAWN };         /* the pads, as in design.py; see pads.c */
@@ -37,6 +37,10 @@ static void way_from(const hit_t *h);
 static u32 filter_button(void);
 static void filter_tap(void);
 static void filter_down(const hit_t *h, u32 now);
+static int pressing(int *x, int *y);
+static int window(void);
+static const hit_t *menu_open(const hit_t *h), *menu_down(int x, int y), *menu_move(const hit_t *h, int x, int y);         /* see menu.c */
+static void menu_choose(u32 what);
 static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
 
 static const hit_t aside = {.kind = SPOT, .x = 400, .y = 240};          /* nothing of the original's is there */
@@ -64,6 +68,7 @@ static void touched(u32 xs, u32 ys)
         if (pen && h && h->kind == SPOT && h->byte) { late = h; down = R32(CLOCK); }
         if (pen && h && h->kind == LIST) tip_up();
         if (pen && h && h->kind == FILTERS && h->byte == F_FUNNEL) filter_tap();
+        if (pen && h && h->kind == THREE && h->byte) menu_choose(h->byte);
         pen = 0; held = 0;
         if (!message()) closed = 0;
         if (way_touch(x, y) || !late) return;
@@ -71,6 +76,7 @@ static void touched(u32 xs, u32 ys)
         return;
     }
     late = 0;
+    if (pressing(x, y)) { if (!pen) { pen = 2; held = 0; } return; }        /* a finger meanwhile does nothing */
     if (!pen) {
         u32 page = ui_page, now = screen();     /* once: the drawing task may turn them at any time */
         const page_t *s = sheet(page);
@@ -83,6 +89,7 @@ static void touched(u32 xs, u32 ys)
         pen = 2;
         u32 said = message();
         if (said && said != closed) { closed = said; held = &aside; h = end; }
+        if (menu_want && h < end) { held = menu_down(px, py); h = end; }
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
             if (h->kind == FILTERS && h->byte == F_FUNNEL && !filter_button()) break;
@@ -98,7 +105,8 @@ static void touched(u32 xs, u32 ys)
             else if (h->kind == SHIFT) {
                 shift.ask = h->mask;                    /* its buttons are where the pads are */
                 if (pads) { pads_off(); page_want = 0; }
-            } else if (h->kind != LIST || tip_down(h, px, py)) held = h;
+            } else if (h->kind == THREE) held = menu_open(h);
+            else if (h->kind != LIST || tip_down(h, px, py)) held = h;
             if (h->kind == SPOT) way_from(h);
             if (h->kind == FILTERS) filter_down(h, down);
             break;
@@ -107,8 +115,9 @@ static void touched(u32 xs, u32 ys)
     if (pen == 1) return;
     const hit_t *h = held;
     if (h && h->kind == LIST) tip_at(px, py);
-    if (!h || h->kind == KEY || h->kind == LIST || h->kind == FILTERS) {        /* the firmware's button here is not to be seen */
+    if (!h || h->kind == KEY || h->kind == LIST || h->kind == FILTERS || h->kind == THREE) {        /* the firmware's button here is not to be seen */
         *x = *y = 0;
+        if (h && h->kind == THREE) held = menu_move(h, px, py);
         if (h && h->kind == FILTERS && h->byte == F_FUNNEL && R32(CLOCK) - down > LONG) { page_want = FILTER; held = 0; }
         return;
     }
@@ -155,7 +164,7 @@ static void unglow(void)            /* before the values and lamps are looked at
 static void glow(void)              /* after them */
 {
     const hit_t *h = held;
-    if (!h || h == glowing || glowing || h == stale || h->kind == STRIP || h->kind == PAD || (h->kind == LIST && h->byte != JUMPTO) || (h->kind == FILTERS && h->byte != F_FUNNEL)) return;       /* pads, lines and the filter's page do it themselves */
+    if (!h || h == glowing || glowing || h == stale || h->kind == THREE || h->kind == STRIP || h->kind == PAD || (h->kind == LIST && h->byte != JUMPTO) || (h->kind == FILTERS && h->byte != F_FUNNEL)) return;       /* pads, lines and the filter's page do it themselves */
     glowing = h;
     for (int y = h->box[1]; y < h->box[3]; y++)
         for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], light ? 0x8410 : 0xFFFF, 4);

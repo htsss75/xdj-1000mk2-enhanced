@@ -61,8 +61,15 @@ static struct {                     /* a finger on a list: ui_touch() writes, dr
     u8 moved, lifted;
 } tip;
 
-static struct { int x, y; u32 since; } press;                   /* a button of the original's that is touched for a moment */
-static void press_at(int x, int y, u32 now) { press.x = x; press.y = y; press.since = now; }
+static struct { int x, y; u32 since, lasts; } press;            /* a button of the original's that is touched for a moment, or so long */
+static void press_at(int x, int y, u32 now) { press.x = x; press.y = y; press.since = now; press.lasts = AGAIN; }
+static int pressing(int *x, int *y)                             /* one that is held: until another screen comes */
+{
+    if (press.lasts <= AGAIN || !press.since) return 0;
+    if (R32(CLOCK) - press.since >= press.lasts || !screen()) { press.since = 0; return 0; }
+    *x = press.x; *y = press.y;
+    return 1;
+}
 
 static struct {
     int at, top;                    /* the line the cursor will be on when all steps are done, and the first that is seen then; from 0 */
@@ -183,6 +190,7 @@ static void way_from(const hit_t *h) { if (h->x == USB_X) way.far = h->y != USB_
 /* where the finger is said to be, for the way back to the first level: the original's button */
 static int way_touch(int *x, int *y)
 {
+    if (pressing(x, y)) return 1;
     if (recent(press.since, R32(CLOCK))) { *x = press.x; *y = press.y; return 1; }
     if (!way.what || way.open || way.far || !recent(way.pressed, R32(CLOCK)) || first_level()) return 0;
     *x = USB_X; *y = USB_Y;

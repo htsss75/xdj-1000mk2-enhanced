@@ -323,9 +323,9 @@ static int lane_scroll(int ours, u32 pos, u32 step)
 static volatile u32 *lane_copy(volatile u32 *q, u32 cmd, int left, int from, int rows)
 {
     u32 to = (u32)B->mate[0], w = 800u - to, x = (u32)(left + (int)to + RING * 4096) % RING, first = RING - x;
-    if (first >= w) return copy(q, cmd, x, WH + from, to, B->mate[1] + from, w, rows);
-    q = copy(q, cmd, x, WH + from, to, B->mate[1] + from, first, rows);
-    return copy(q, cmd, 0, WH + from, to + first, B->mate[1] + from, w - first, rows);
+    if (first >= w) return copy_around(q, cmd, x, WH + from, to, B->mate[1] + from, w, rows);
+    q = copy_around(q, cmd, x, WH + from, to, B->mate[1] + from, first, rows);
+    return copy_around(q, cmd, 0, WH + from, to + first, B->mate[1] + from, w - first, rows);
 }
 
 /* the copies for this picture: five at most */

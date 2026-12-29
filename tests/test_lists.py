@@ -19,8 +19,9 @@ H_NOTE, FOLDER, KEY, PERSON, USB, TICK = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0x5E
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
 LENGTH = {"Glass Harbour": "02:52", "Midnight Drive": "03:01", "Night Bus": "02:45", "Slow Burner With A Rather Long Title": "02:54"}
-STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (769, 26), (36, 74)
-OPEN_INFO = 574, 26                                     # on the playing screen
+STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (770, 26), (36, 74)
+OPEN_INFO = 563, 26                                     # on the playing screen
+HELD = 1000                                             # ms on MENU: the original's menu of a list
 
 
 def line(r):
@@ -242,10 +243,10 @@ def test_a_track_key_over_a_list(browse, look):
 
 
 def test_sorted_by_bpm_and_key(browse, look, layout):
-    """the menu opens the window, a finger beside it closes it, one in it chooses. Keys are written as set"""
+    """the three lines, held, open the window; a touch on them or beside it closes it, one in it chooses. Keys are written as set"""
     open_tracks(browse)
     for close in (MENU, line(2)):
-        browse.touch(*MENU, 150)
+        browse.touch(*MENU, HELD)
         browse.wait(lambda: browse.u32(POPUP) & 8, "the window", 4)
         time.sleep(.5)
         assert (browse.screen()[121:158, 445:453] == look.geometry()[3]["lit"]).all()
@@ -254,7 +255,7 @@ def test_sorted_by_bpm_and_key(browse, look, layout):
         time.sleep(.5)
         shows(browse, *tracks(browse, look, 1))
     for by, column, order in (("BPM", "BPM", lambda t: float(ON_STICK[t][0])), ("KEY", "Key", None)):
-        browse.touch(*MENU, 150)
+        browse.touch(*MENU, HELD)
         browse.wait(lambda: browse.u32(POPUP) & 8, "the window", 4)
         time.sleep(.5)
         r = next(r for r in range(1, 8) if text(browse, r, 1).strip("\u3010\u3011") == by)
@@ -273,7 +274,7 @@ def test_sorted_by_bpm_and_key(browse, look, layout):
 
 
 def sort_by(player, what):
-    player.touch(*MENU, 150)
+    player.touch(*MENU, HELD)
     player.wait(lambda: player.u32(POPUP) & 8, "the window", 4)
     time.sleep(.5)
     r = next(r for r in range(1, 8) if text(player, r, 1).strip("\u3010\u3011") == what)

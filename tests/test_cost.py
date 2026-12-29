@@ -5,7 +5,7 @@ import time
 
 import cost
 from conftest import POSMS
-from layout import INFO, KEY, KEY_UP, PERFORM
+from layout import INFO, KEY, KEY_UP, MENU, PERFORM
 from pair import Pair
 from test_link import TITLES, USB, Linked
 from test_page import CLOSE, PAGE
@@ -53,6 +53,11 @@ def test_a_picture_stays_cheap(start, layout):
     page = measured(4, OURS)
     assert player.u32(player.u32(PAGE)) == 1 and page < playing
     player.touch(*CLOSE)
+    time.sleep(1)
+    player.touch(*MENU)                         # the menu is drawn once; the waveform goes around it. 3,000 more
+    again(player)
+    assert measured(4, OURS) < playing * 1.1
+    player.touch(*MENU)
     time.sleep(1)
     player.touch(*PERFORM)                      # no more with the pads up: the waveform is lower
     again(player)

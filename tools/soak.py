@@ -40,8 +40,9 @@ MANAGER = 0x0CFCC3BC + 4 * 126          # the task that loads the tracks' sound.
 FOREVER = range(0x09332640, 0x09332728) # here it waits for the sound processor, without an end
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
-BROWSE, USB, PADS = (165, 37), (51, 262), (712, 37)     # on the original; the last is PERFORM
-FUNNEL, OUR_PADS = (757, 74), (628, 26)                 # TRACK FILTER, PERFORM
+BROWSE, USB, PADS, MENU = (165, 37), (51, 262), (712, 37), (567, 37)            # on the original; the third is PERFORM
+FUNNEL, OUR_PADS = (757, 74), (615, 26)                 # TRACK FILTER, PERFORM
+LINES = (770, 26), (680, 80), (680, 133), (770, 26)     # the three lines and the menu under them, on ours: opened, a line of it, or closed again
 QUIET = 600                             # so many actions without a new track: something has got stuck
 NEVER = 30                              # seconds: a track that has not come by then does not come any more
 
@@ -173,10 +174,14 @@ class Set:
         elif what == "finger":
             self.finger()
         elif what == "screen":          # its buttons, MEMORY twice, and the pads of PERFORM; and the button of TRACK FILTER, which is only on ours
-            spot = r.choice((BROWSE, (299, 37), (433, 37), (567, 37), PADS, USB, (748, 190), (748, 190), (174, 184), (302, 184), FUNNEL, FUNNEL))
+            spot = r.choice((BROWSE, (299, 37), (433, 37), MENU, PADS, USB, (748, 190), (748, 190), (174, 184), (302, 184), FUNNEL, FUNNEL))
             if self.ours and spot == PADS:
                 spot = OUR_PADS                 # nobody gets to the original's page there
-            deck.touch(*spot, r.choice((120, 1000))) if spot in (FUNNEL, OUR_PADS) else self.spot(*spot)
+            if self.ours and spot == MENU:
+                deck.touch(*LINES[0], r.choice((120, 120, 1000)))
+                time.sleep(r.choice((.05, .4)))
+                spot = r.choice(LINES[1:])
+            deck.touch(*spot, r.choice((120, 1000))) if spot in (FUNNEL, OUR_PADS, *LINES) else self.spot(*spot)
         elif what == "slider":
             at = min(0x8000 + round(r.uniform(-1, 1) * 0x8000), 0xFFFF)
             for byte, v in ((6, 0x80), (7, 0), (4, at >> 8), (5, at & 255)):

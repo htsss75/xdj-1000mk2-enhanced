@@ -480,6 +480,36 @@ static volatile u32 *copy(volatile u32 *q, u32 cmd, u32 x, int y, u32 to, int to
     return q + 8;
 }
 
+/* the same, but for what the menu is over: the rows under it, and beside it what is left of it */
+static volatile u32 *copy_around(volatile u32 *q, u32 cmd, u32 x, int y, u32 to, int top, u32 w, int h)
+{
+    const s16 *m = B->drop;
+    if (!hangs((int)to, top, (int)(to + w), top + h)) return copy(q, cmd, x, y, to, top, w, h);
+    int cut = m[3] - top < h ? m[3] - top : h;
+    if ((int)to < m[0]) q = copy(q, cmd, x, y, to, top, (u32)m[0] - to, cut);
+    return cut < h ? copy(q, cmd, x, y + cut, to, top + cut, w, h - cut) : q;
+}
+
+/* the original's own waveform, for a track without colours: one copy that is enlarged, its place on the screen ours already */
+static void live_around(u32 req, volatile u32 *w, u32 i, u32 n)
+{
+    volatile u32 *q = w + i;
+    const s16 *m = B->drop;
+    u32 cmd = q[0], x = q[1] >> 16, y = q[1] & 0xFFFFu, room = (R32(req + 8u) - ((u32)w & 0x1FFFFFFFu)) / 4u;
+    int l = (s16)(q[4] >> 16), t = (s16)q[4], wide = (s16)(q[6] >> 16) + 1 - l, high = (s16)q[6] + 1 - t;
+    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || n + 8u > room || wide < 504 || high < 143) return;
+    int k = ((m[3] - t) * 143 + high - 1) / high, c = (m[0] - l) * 504 / wide, down_ = k * high / 143, across = c * wide / 504;
+    if (k <= 0 || k >= 143 || c <= 0) return;
+    u32 sync = q[8];
+    for (int part = 0; part < 2; part++, q += 8) {
+        u32 a = (u32)l, b = (u32)(l + (part ? wide : across) - 1), from = (u32)(t + (part ? down_ : 0)), to = (u32)(t + (part ? high : down_) - 1);
+        q[0] = cmd; q[1] = x << 16 | (y + (part ? (u32)k : 0)); q[2] = (u32)(part ? 504 : c) << 16 | (u32)(part ? 143 - k : k); q[3] = 0;
+        q[4] = a << 16 | from; q[5] = b << 16 | from; q[6] = b << 16 | to; q[7] = a << 16 | to;
+    }
+    q[0] = sync; q[1] = 0;
+    R32(req - 4u) = (u32)(q + 2);
+}
+
 #include "mate.c"
 
 /* the list that copies the firmware's waveform to the screen, its copy command
@@ -487,8 +517,8 @@ static volatile u32 *copy(volatile u32 *q, u32 cmd, u32 x, int y, u32 to, int to
 static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
 {
     volatile u32 *q = w + i;
-    u32 cmd = q[0], got = 0, room = (R32(req + 8u) - ((u32)w & 0x1FFFFFFFu)) / 4u;
-    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || n + 16u > room) return;
+    u32 cmd = q[0], got = 0, room = (R32(req + 8u) - ((u32)w & 0x1FFFFFFFu)) / 4u, more = menu_up ? 16u : 0;
+    if (n != i + 10u || q[8] >> 24 != 0x12u || q[9] || n + 16u + more > room) return;
     for (u32 k = 0; k + 2u < i; k += w[k] >> 24 == 0x18u ? 3u : w[k] >> 24 == 0x40u || w[k] >> 24 == 0x48u ? 2u : 1u) {
         if (w[k] >> 24 != 0x18u) continue;
         if (w[k + 1u] == 0x4Cu) { w[k + 2u] = (u32)wave.ring & 0x1FFFFFFFu; got |= 1u; }
@@ -497,10 +527,10 @@ static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
     if (got != 3u) return;
     u32 sync = q[8], x = (u32)(wave_scroll() + RING * 4096) % RING, first = RING - x;
     int top = B->wave[1];
-    if (first >= 800u) q = copy(q, cmd, x, 0, 0, top, 800, tall);
-    else { q = copy(q, cmd, x, 0, 0, top, first, tall); q = copy(q, cmd, 0, 0, first, top, 800u - first, tall); }
+    if (first >= 800u) q = copy_around(q, cmd, x, 0, 0, top, 800, tall);
+    else { q = copy_around(q, cmd, x, 0, 0, top, first, tall); q = copy_around(q, cmd, 0, 0, first, top, 800u - first, tall); }
     q = copy(q, cmd, RING, 0, look()->head - 2u, top, 4, tall); /* the playhead */
-    if (n + 56u <= room) q = mate_show(q, cmd); else mate.view = 0;
+    if (n + 56u + more <= room) q = mate_show(q, cmd); else mate.view = 0;
     q[0] = sync; q[1] = 0;
     R32(req - 4u) = (u32)(q + 2);
     ui_count[3]++;

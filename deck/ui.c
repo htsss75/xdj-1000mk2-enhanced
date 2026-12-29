@@ -102,7 +102,8 @@ typedef struct {
     s16 wave[4];
     u32 look, page;
     s16 mate[4];
-    u32 info, cards, pads[3], tones, letters, lists, filter, filters;
+    u32 info, cards, pads[3], tones, letters, lists, filter, filters, menu;
+    s16 drop[4];                    /* where that menu hangs */
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
@@ -146,6 +147,7 @@ static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c; 3..5: the pads, see pads.c; 8: TRACK FILTER, see filter.c */
 static u32 page_want, page_ask;     /* what a finger asked for: the page to be up, 0 = none; a setting, 0x10000 | which << 8 | value */
 static u32 pads, pads_last = PADS, jumps_last = PADS + 1u;          /* the pads are up (3..5), or will be when the page over them closes; which was the last; and with jumps */
+static u32 menu_want, menu_up;      /* the menu under the three lines is to be there, and is, see menu.c */
 static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
 static u32 ending;                  /* 1: 30 s or less are left; 2: the same, and the bar under the overview is dark for the moment */
 static u32 choosing(void);          /* a loop's length is being chosen with the rotary selector, see panel.c */
@@ -510,7 +512,20 @@ static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == F
 /* a page covers these rows. Noted once a picture: what is asked for every value and lamp has to be quick */
 static int under, below;
 static u32 shown_keys;              /* the keyboard is under what is painted */
+static int hangs(int x0, int y0, int x1, int y1)    /* the menu is over it */
+{
+    const s16 *m = B->drop;
+    return menu_up && x1 > m[0] && y1 > m[1] && y0 < m[3] && x0 < m[2];
+}
+static void menu_mend(int x0, int y0, int x1, int y1);       /* that has been painted: the menu again */
 static int covered(int y) { return (y >= under && y < below) || (shown_keys && y >= KEYS_TOP); }
+
+/* the lamps there are painted again when they are looked at next */
+static void unlit(int x0, int y0, int x1, int y1)
+{
+    const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
+    for (u32 i = 0; i < V->nlamps && i < MAXL; i++, l++) if (l->x < x1 && l->x + l->w > x0 && l->y < y1 && l->y + l->h > y0) shown[i >> 5] &= ~(1u << (i & 31u));
+}
 
 static void lamps(void)
 {
@@ -525,12 +540,14 @@ static void lamps(void)
         if (change[i >> 5] & ~on[i >> 5] & 1u << (i & 31u)) {
             picture(l->x, l->y, l->x + l->w, l->y + l->h);
             refresh(l->x, l->y, l->x + l->w, l->y + l->h);
+            menu_mend(l->x, l->y, l->x + l->w, l->y + l->h);
         }
     l -= n;
     for (u32 i = 0; i < n; i++, l++) {
         if (!(change[i >> 5] & on[i >> 5] & 1u << (i & 31u))) continue;
         refresh(l->x, l->y, l->x + l->w, l->y + l->h);
         stamp_lamp(l, 0);
+        menu_mend(l->x, l->y, l->x + l->w, l->y + l->h);
     }
 }
 
@@ -546,6 +563,7 @@ static void lamps(void)
 #include "why.c"
 #include "page.c"
 #include "drive.c"
+#include "menu.c"
 #include "filter.c"
 #include "panel.c"
 
@@ -590,6 +608,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     u32 keys = view && typing(), what = view + 1u + 2u * keys + 4u * light;
     if (painted != what) {
         if ((painted ^ what) != 4u) page_want = view ? 0 : pads;        /* only another theme: the page it was chosen on stays */
+        menu_want = menu_up = 0;
         up = view;
         shown_keys = keys;
         picture(0, 0, 800, keys ? KEYS_TOP : 480);
@@ -609,6 +628,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     }
     unglow();
     u32 turned = page_turn();
+    menu_close();
     if (view) filter_look();
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
@@ -629,13 +649,14 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     if (ui_page == 2u) cards_paint(turned);
     else if (ui_page == 1u) page_paint();
     else if (ui_page == FILTER) filter_paint(turned);
-    else if (view) lists_paint();
+    else if (view) { if (!menu_up) lists_paint(); }
     else {
         if (ui_page) pads_paint(turned);
         cover_paint(); stem_paint(); tint_line();
     }
     if (view || (ui_page && !ARE_PADS(ui_page))) tinted = 0;
     if (!keys) over_paint();
+    menu_paint();
 }
 
 /* ------------------------------------------------------- command lists -- */
@@ -711,7 +732,12 @@ static void list(u32 req)
                 for (u32 k = 0; k < len; k++) w[i + k] = NOP;
                 continue;
             }
-            if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) { live(&w[i]); continue; }
+            if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) {
+                u32 whole = w[i + 2] == 0x01F8008Fu;
+                live(&w[i]);
+                if (whole && menu_up) { live_around(req, w, i, n); return; }
+                continue;
+            }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
                 u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
                 if (c == NEEDLE) over.needle = 1u + ((w[i + 4] >> 16) - 113u) * (u32)WIDTH / 504u;
@@ -769,7 +795,7 @@ int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
     u32 now = screen_now();             /* some 50 lists in every picture */
-    if (!now) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
+    if (!now) { painted = 0; ui_page = page_want = pads; page_ask = menu_want = menu_up = 0; return 0; }
     kept_back = 0;
     SAFELY(IN_PAINT, flush, now, req);
     return kept_back;

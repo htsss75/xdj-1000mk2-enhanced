@@ -4,8 +4,8 @@ import time
 import numpy as np
 import pytest
 from conftest import CELL, MODEW, TRACK
-from layout import MENU as OPEN_MENU, TINT
-from test_lists import (KIND, MENU, POPUP, SONGS, TAG_LIST, TICK, TITLES, TOTAL, USB, WAVEFORM, browse, category, cursor, drag, first_level, line, lists, look,      # noqa: F401
+from layout import TINT
+from test_lists import (HELD, KIND, MENU, POPUP, SONGS, TAG_LIST, TICK, TITLES, TOTAL, USB, WAVEFORM, browse, category, cursor, drag, first_level, line, lists, look,      # noqa: F401
                         name, open_tracks, shows, text, tracks, turn)
 
 BEFORE, MORE, CHOICE, PLAIN, CANCEL, OK = 0x24, 1, 0x64, 0x63, 0x9E, 0x9D
@@ -25,8 +25,8 @@ def words(player, r):
     return text(player, r, 1).strip("\u3010\u3011")
 
 
-def open_menu(player, spot=MENU, called=None):
-    player.touch(*spot, 150)
+def open_menu(player, called=None):
+    player.touch(*MENU, HELD)
     player.wait(lambda: window(player) and (not called or words(player, 0) == called), "its window", 4)
     time.sleep(.5)
 
@@ -84,7 +84,7 @@ def plain(browse):                                       # noqa: F811
 def test_the_tracks_loaded_before(start, look):         # noqa: F811
     """a list like the others: the first touch chooses, the second loads, and then the playing screen is there again"""
     player = start()
-    open_menu(player, OPEN_MENU)
+    player.previous()
     shows(player, look.list_title("LOAD PREVIOUS TRACK", BEFORE), look.list_head("No other track yet"), look.list_bar(0, 0), *[look.list_line(r, "", 0, tracks=False) for r in range(1, 8)])
     player.touch(*line(1), 120)
     time.sleep(.5)
@@ -94,7 +94,7 @@ def test_the_tracks_loaded_before(start, look):         # noqa: F811
     player.next_track()
     player.next_track()
     second = player.title()
-    open_menu(player, OPEN_MENU)
+    player.previous()
     at = [text(player, r, 1) for r in (1, 2)]
     assert first in at and second not in at and player.u32(CELL + 0x110C - 0x24) == 2
     numbers = [player.u16(CELL + 0x110C + 0x220 * r - 0x14) & 0xFF for r in (1, 2)]

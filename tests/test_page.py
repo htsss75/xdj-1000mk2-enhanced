@@ -164,7 +164,7 @@ def test_what_is_under_the_page_is_dead(player, layout):
     """CALL, SLIP's old place, the firmware's buttons in their own places, and the space between ours"""
     show(player, layout)
     before = values(player)
-    for spot in ((300, 26), (629, 26), (779, 26), (165, 60), (280, 180), (380, 322), (655, 215), (440, 200)):
+    for spot in ((300, 26), (615, 26), (770, 26), (165, 60), (280, 180), (380, 322), (655, 215), (440, 200)):
         player.touch(*spot, 150)
         time.sleep(.3)
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot

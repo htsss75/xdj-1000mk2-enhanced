@@ -156,7 +156,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Touch buttons that light up under your finger | ✅ | ⏳ |
 | exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
-| One menu button, the three lines at the top right, for the menu of each screen | ✅ | ⏳ |
+| A menu under the three lines at the top right, like on the CDJ-1500X: UTILITY and LOAD PREVIOUS TRACK | ✅ | ⏳ |
 | Light theme: light panels and lists, for daylight. The waveforms stay on black | ✅ | ⏳ |
 | The title bar in the colour you gave your stick in rekordbox | ✅ | ⏳ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
@@ -170,7 +170,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
 | **An update you can install** | ⬜ | ⬜ |
 
-The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+The three lines at the top right open a small menu, like on the CDJ-1500X, with UTILITY and LOAD PREVIOUS TRACK; the track stays in view behind it. In a list, hold them for the original's own menu: sorting, deleting a playlist or a history, the colour of the stick. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Performance
 

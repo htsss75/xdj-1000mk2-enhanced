@@ -42,7 +42,8 @@ BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
 BACKS = (0x0A4E, 0x0B11, 0x0377, 0x0C55, 0x5C95, 0x6C97, 0x6C97, 0x9D77)
 FRONTS = (0x1313, 0x1417, 0x0C9F, 0x15DD, 0x7E1C, 0x961F, 0x961F, 0xD75F)
 # the buttons at the top
-BROWSE, TAG_LIST, INFO, PERFORM, LINK, REKORDBOX, MENU = [(x, 26) for x in (472, 525, 574, 629, 684, 736, 779)]
+BROWSE, TAG_LIST, INFO, PERFORM, LINK, REKORDBOX, MENU = [(x, 26) for x in (468, 518, 563, 615, 668, 717, 770)]
+UTILITY, PREVIOUS = (680, 80), (680, 133)                   # the lines of the menu under the three lines, on every screen
 
 
 def written(s):
@@ -91,7 +92,7 @@ class Layout:
         self.over = tuple(over)                                        # x0, y0, x1, y1
         self.fonts, self.nfonts, *wave, self.look, page = struct.unpack_from("<2I4h2I", b, 80)
         self.wave, self.mate = tuple(wave), struct.unpack_from("<4h", b, 104)
-        info, cards, *pads, tones, letters, lists, conditions, values = struct.unpack_from("<10I", b, 112)
+        info, cards, *pads, tones, letters, lists, conditions, values, menu = struct.unpack_from("<11I", b, 112)
         self.tones = dict(zip("body ink panel button line dim frame orange nothing pad".split(), struct.unpack_from("<10H", b, tones + 20 * light)))
         n, npairs, at = struct.unpack_from("<2HI", b, letters)         # the letters beyond ASCII, which only the first font has
         self.more, self.plain = letters + 8, b[letters + 8 + 1024:letters + 8 + 1152]
@@ -117,6 +118,19 @@ class Layout:
         self.filter_parts = {tuple(h[12:14]): ((h[4] + h[6]) // 2, (h[5] + h[7]) // 2) for h in (struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh))}      # (what, which): its centre
         nf, nl, fields, lamps = struct.unpack_from("<2H2I", b, values)
         self.filter_fields, self.filter_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
+
+        pic, hits, high, _, nh, _ = struct.unpack_from("<2I4H", b, menu)
+        self.menu, self.drop, parts = self._picture(pic, high), struct.unpack_from("<4h", b, 156), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
+        self.menu_lines = {h[12]: h[4:8] for h in parts}               # 0 the square, 1 UTILITY, 2 LOAD PREVIOUS TRACK
+
+    def menu_parts(self, lit=0):
+        """the menu under the three lines, and the square it hangs from. lit: the line with a finger on it"""
+        out, blue = self.menu.copy(), 0x1BBD
+        if lit:
+            x0, y0, x1, y1 = self.menu_lines[lit]
+            pic = self.in_theme(0).menu[y0:y1, x0:x1]
+            out[y0:y1, x0:x1] = [[blue if (c >> 5 & 63) <= 12 else mix(blue, 0xFFFF, ((c >> 5 & 63) - 12) * 15 // 51) for c in map(int, row)] for row in pic]
+        return [(slice(y0, y1), slice(x0, x1), out[y0:y1, x0:x1]) for x0, y0, x1, y1 in (self.menu_lines[0], self.drop)]
 
     def in_theme(self, light):
         """the same, in this theme"""

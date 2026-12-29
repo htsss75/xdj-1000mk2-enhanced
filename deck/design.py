@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draw our CDJ-1500X style screens, playing and browsing, and their pages, and pack them for the deck.
 
-  design.py OUT.bin [--png PICTURE.png]     the others: PICTURE-page.png, -cards, -loops, -jumps, -jumps2, -lists, -filter
+  design.py OUT.bin [--png PICTURE.png]     the others: PICTURE-page.png, -cards, -loops, -jumps, -jumps2, -lists, -filter, -menu, -lists-menu
 
 Positions, colours and letter shapes are measured on pictures of the real
 1500X. Its screen is 800x499 at our width and ours is 800x480, so everything
@@ -34,7 +34,8 @@ File, little endian (read by ui.c):
            3 opens the pads with loops, 4 and 5 those with jumps, 7 the last one of these, 6 those that were up last, or closes them; 6: hides the title, or shows it;
            7: another key ("mask": see shift.c); 8: a pad ("byte", "mask": what it is and which, see pads.c;
            "wide": of a loop, the firmware's number for its length); 9: a part of a list ("byte": which, "mask": more about it, see LINES);
-           10: TRACK FILTER ("byte": what, see F_FUNNEL, "mask": which, or 0 minus, 1 plus)
+           10: TRACK FILTER ("byte": what, see F_FUNNEL, "mask": which, or 0 minus, 1 plus); 11: the menu under the three lines
+           ("byte": 0 what opens and closes it, or one of its lines, see MENU)
   look   : u16 colour[8] (bit 0 low, 1 mid, 2 high: which bands reach this row),
            beat, bar, background in a loop, overview low mid high, step[5] (entries
            of 1/150 s per column, Q8, for the 5 zoom levels), QUANTIZE when on; overview rows per
@@ -211,16 +212,16 @@ class Screen:
             self.text((x0 + x1 + 1) / 2, y, ln, "bold", size, col, 1, track)
             y += lead
 
-    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, shift=0, pad=None, lines=None, filters=None, hold=0, grow=4, area=None):
+    def touch(self, box, spot=None, key=None, strip=None, choice=None, page=None, eye=False, shift=0, pad=None, lines=None, filters=None, menu=None, hold=0, grow=4, area=None):
         """box (last pixels inside) answers like the firmware's button at spot, or like a key; or it sets
         choice = (setting, value), or opens a page of ours (page = 1..7, see PADS) or closes it (0), or hides the title (eye), or changes the key (shift:
         what, see shift.c). pad = (what, which, for a loop: LOOPSIZE): one of the pads. lines = (what, which): a part of a list,
-        see LINES. filters = (what, which): a part of TRACK FILTER, see F_FUNNEL. hold: with spot, the page that opens when it is held. area: where a finger counts,
+        see LINES. filters = (what, which): a part of TRACK FILTER, see F_FUNNEL. menu: a part of that one, see MENU. hold: with spot, the page that opens when it is held. area: where a finger counts,
         if not grow pixels around the box"""
         x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
         area = area or (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
-        kind = 10 if filters else 9 if lines else 8 if pad else 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
-        key = key or choice or pad or lines or filters or (hold, page or shift)
+        kind = 11 if menu is not None else 10 if filters else 9 if lines else 8 if pad else 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
+        key = key or choice or pad or lines or filters or (menu or hold, page or shift)
         x, y, wide = strip or (*(spot or (0, 0)), 0)
         if pad:
             *key, wide = pad if len(pad) == 3 else (*pad, 0)
@@ -271,11 +272,60 @@ class Screen:
         self.touch((x, y, x + w - 1, y + h - 1), choice=(SETTINGS[setting], value), area=area)
 
 
+# The three lines at the top right open a menu that hangs under them, as on the 1500X: they turn into a cross in a square as high as
+# the bar, and it is one piece with the lines below. Sizes from a photo of one, but for the lines: 10 mm high here, for a finger.
+# Its frame stays clear of the display's edge: one row of dots there is not seen
+SQUARE = 744, 1, 796, 52                        # last pixels inside, its frame included; the row under it is the menu's
+DROP = 571, 53, 796, 159
+MENU = "UTILITY", "LOAD PREVIOUS TRACK"         # what a finger touches of it: 1, 2; 0 the square
+RIM = Tone((184, 184, 184))
+
+
 def menu_icon(s, area):
-    """as on the 1500X, the menu of the screen one is on: the firmware's own button for that, and UTILITY when it is held"""
-    s.touch((763, 0, 799, 52), (567, 37), area=area)
+    s.touch(SQUARE, menu=0, area=area)
     for y in (16, 26, 36):
-        s.box(767, y, 791, y + 1, SOFT)
+        s.box(758, y, 782, y + 1, SOFT)
+
+
+def gear(s, x, y, col=WHITE):
+    """an outline with eight teeth, and a ring in it, their middle at x, y"""
+    k, n = 8, 24
+    m = Image.new("L", (n * k, n * k), 0)
+    d = ImageDraw.Draw(m)
+    dot = lambda r, fill: d.ellipse([(n / 2 - r) * k, (n / 2 - r) * k, (n / 2 + r) * k, (n / 2 + r) * k], fill=fill)
+    for less, fill in ((0, 255), (1.5, 0)):
+        for i in range(8):
+            c, e = math.cos(i * math.pi / 4), math.sin(i * math.pi / 4)
+            d.polygon([((n / 2 + p * c - q * e) * k, (n / 2 + p * e + q * c) * k)
+                       for p, q in ((less - 3, -5), (less - 2.1, less - 9.6), (2.1 - less, less - 9.6), (3 - less, -5))], fill=fill)
+        dot(7.2 - less, fill)
+    dot(3.6, 255)
+    dot(2.1, 0)
+    s.put(col, (x - n // 2, y - n // 2), m.resize((n, n), Image.BOX))
+
+
+def build_menu():
+    """only what is inside SQUARE and DROP is ever seen of it"""
+    p = Screen(BODY)
+    x0, y0, x1, y1 = SQUARE
+    p.box(x0, y0, x1, DROP[1], RIM)
+    p.box(x0 + 1, y0 + 1, x1 - 1, y1, BUTTON)
+    x, y, r, thick = (x0 + x1 + 1) / 2, (y0 + DROP[1] + 1) / 2, 11.5, .75
+    for a in (1, -1):
+        p.poly([(x + e * r + f * thick, y + a * (e * r - f * thick)) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
+    p.touch(SQUARE, menu=0, area=(x0 - 4, 0, W, DROP[1]))
+    x0, y0, x1, y1 = DROP
+    p.box(*DROP, RIM)
+    high = (y1 - y0) // len(MENU)
+    for i, name in enumerate(MENU):
+        top = y0 + 1 + i * high
+        p.box(x0 + 1, top, x1 - 1, top + high - 2, BUTTON)
+        middle = top + (high - 1) // 2
+        if name == "UTILITY":
+            gear(p, x0 + 24, middle)
+        p.text(x0 + (47 if name == "UTILITY" else 15), middle + 5, name, "medium", 14.5, WHITE, 0, 0.25)
+        p.touch((x0 + 1, top, x1 - 1, top + high - 2), menu=i + 1, area=(x0, top - (i > 0), W, top + high - 1 + 4 * (i == len(MENU) - 1)))
+    return p
 
 
 def note(s, x, y, col=WHITE):
@@ -350,11 +400,11 @@ def build():
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
     s.lamp("title hidden", (411, 35, 432, 48), lambda: eye(s, 421, 41, True), lambda: eye(s, 421, 41, False))
-    s.touch((411, 35, 432, 48), eye=True, area=(375, 14, 443, 57))
-    x = 445
-    for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)),
-                        (["PERFORM"], 60, (712, 37)), (["LINK"], 44, (51, 161)), (["REKORD", "BOX"], 53, (51, 60))):
-        area = x - 2, 0, min(x + w + 1, 760), 57
+    s.touch((411, 35, 432, 48), eye=True, area=(375, 14, 440, 57))
+    x = 442
+    for name, w, at in ((["BROWSE"], 52, (165, 37)), (["TAG", "LIST"], 42, (299, 37)), (["INFO"], 42, (433, 37)),
+                        (["PERFORM"], 57, (712, 37)), (["LINK"], 42, (51, 161)), (["REKORD", "BOX"], 50, (51, 60))):
+        area = x - 2, 0, x + w + 1, 57
         if name == ["PERFORM"]:                                 # a page of ours, see build_pads()
             s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
             s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3),
@@ -363,7 +413,7 @@ def build():
             s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == ["INFO"] else 0)
             s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
         x += w + 3
-    menu_icon(s, (760, 0, W, 57))
+    menu_icon(s, (743, 0, W, 57))
     # ---- phase row. From here to the info row it is dark in both themes, as what the waveforms are drawn on
     s.night = True
     def call(looping):                                          # in a loop the same two buttons halve and double it
@@ -1083,7 +1133,7 @@ def glyphs(face, size, track, numbers, words):
     return heads, bits
 
 
-HEAD = 152
+HEAD = 164
 
 
 def shapes():
@@ -1161,8 +1211,8 @@ def pack_filter(p, at):
     return struct.pack("<2H2I", len(p.fields), len(p.lamps), at + 12, at + 12 + len(fields)) + fields + pack_lamps(p.lamps, at + 12 + len(fields))
 
 
-def pack(s, p, k, pads, v, t):
-    """the playing screen, the page of settings, that about the other players, those of pads, the lists, TRACK FILTER"""
+def pack(s, p, k, pads, v, t, m):
+    """the playing screen, the page of settings, that about the other players, those of pads, the lists, TRACK FILTER, the menu"""
     out, places = bytearray(HEAD), []
 
     def add(part):
@@ -1195,9 +1245,10 @@ def pack(s, p, k, pads, v, t):
     add(pages)
     at_lists = add(pack_lists(s.fonts, here()))
     at_filter, at_filters = add(pack_page(t, here(), FILTER_ROWS)), add(pack_filter(t, here()))
-    at_tones = add(tones())
-    out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h10I", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
-                             *at_each, at_tones, at_letters, at_lists, at_filter, at_filters)
+    at_tones, at_menu = add(tones()), add(pack_page(m, here(), DROP[3] + 1))
+    out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h11I4h", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
+                             *at_each, at_tones, at_letters, at_lists, at_filter, at_filters, at_menu,
+                             *DROP[:2], DROP[2] + 1, DROP[3] + 1)
     return bytes(out)
 
 
@@ -1207,8 +1258,8 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     scr, settings = build(), build_page()
     others = build_cards(scr)
-    pads, lists, conditions = (build_pads(0), build_pads(1), build_pads(2)), build_lists(scr), build_filter(scr)
-    data = pack(scr, settings, others, pads, lists, conditions)
+    pads, lists, conditions, menu = (build_pads(0), build_pads(1), build_pads(2)), build_lists(scr), build_filter(scr), build_menu()
+    data = pack(scr, settings, others, pads, lists, conditions, menu)
     with open(a[0], "wb") as out:
         out.write(data)
     if "--png" in a:
@@ -1218,6 +1269,11 @@ if __name__ == "__main__":
         others.img.save(name[:-4] + "-cards.png")
         lists.img.save(name[:-4] + "-lists.png")
         conditions.img.save(name[:-4] + "-filter.png")
+        for what, p in ("menu", scr), ("lists-menu", lists):
+            whole = p.img.copy()
+            for x0, y0, x1, y1 in (SQUARE, DROP):
+                whole.paste(menu.img.crop((x0, y0, x1 + 1, y1 + 1)), (x0, y0))
+            whole.save(f"{name[:-4]}-{what}.png")
         for what, p in zip(("loops", "jumps", "jumps2"), pads):           # as they are seen: over the rest of the screen
             whole = scr.img.copy()
             whole.paste(p.img.crop((0, PADS_TOP, W, ROWS)), (0, PADS_TOP))

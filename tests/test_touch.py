@@ -6,13 +6,13 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX, TAG_LIST
+from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX, TAG_LIST, UTILITY
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
 MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
-CLOSE = {1: (769, 26), 2: (110, 26), 3: (209, 26), 4: (694, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
+CLOSE = {1: (770, 26), 2: (110, 26), 3: (209, 26), 4: (694, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
 
 
 def mode(player):
@@ -62,16 +62,16 @@ def test_sources_open(player, spot):
     player.wait(lambda: mode(player) == 2, "the list", 4)
 
 
-def test_menu_short_and_long(player, layout, built):
-    player.touch(*MENU)
-    player.wait(lambda: player.bytes(POPUP, 1)[0] & 8, "its window", 4)
-    time.sleep(.5)
+def test_both_lines_of_the_menu(player, layout, built):
+    """see test_menu.py for the menu itself"""
+    player.previous()
     look = Layout(os.path.join(built, "ui.blob"), 1)
     rows, columns, title = look.list_title("LOAD PREVIOUS TRACK", 0x24)
     assert np.array_equal(player.screen()[rows, columns], title)
     home(player)
     player.wait(lambda: not (player.screen() != layout.background)[layout.still()].any(), "our screen again", 4)
-    player.touch(*MENU, 1500)
+    player.touch(*MENU)
+    player.touch(*UTILITY)
     player.wait(lambda: mode(player) == 6, "UTILITY", 4)
 
 

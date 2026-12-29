@@ -9,7 +9,7 @@
  *    Without a turn or a push TAG TRACK tags the track, when it is let go;
  *  - SHORTCUT opens our page, and the original's when it is held;
  *  - held while the player starts, it leaves the original's screens on, until the player is switched off;
- *  - BACK closes INFO of the loaded track, where it does nothing on the original, and a page of ours;
+ *  - BACK closes INFO of the loaded track, where it does nothing on the original, a page of ours and the menu;
  *  - under a page the list stands still: nobody sees what the selector would choose or load there;
  *  - the knob for the speed of VINYL touch and release is said to stand at
  *    "at once" while the track runs, if so chosen: for the stop it counts. */
@@ -30,6 +30,7 @@ static int loop_key(u32 now)         /* how far the selector was turned */
         knob.tag = UP;
     } else if (!knob.tag) { knob.tag = active() ? OURS : THEIRS; knob.used = 0; }
     int over = ui_page && screen() == 2u;
+    if (turn || (push && !knob.push)) { if (!menu.does) menu_want = 0; }
     if (!push) knob.push = UP;
     else if (!knob.push) { knob.push = knob.tag == OURS || over ? OURS : THEIRS; pushed = knob.tag == OURS; }
     if (over && knob.tag != OURS) { knob.kept = (u8)(knob.kept + turn); turn = 0; }
@@ -78,6 +79,7 @@ static void menu_key(u32 now)
 static void back_key(u32 now)       /* once it is up: the finger may be on the drawn one */
 {
     if (R8(AT_LIST) & KEY_BACK) {
+        if (!knob.back && screen() && menu_want) { knob.back = PAGES; menu_want = 0; }
         if (!knob.back && screen() && ui_page && !ARE_PADS(ui_page)) { knob.back = PAGES; page_want = beneath(); }
         if (!knob.back) knob.back = card_open() && screen() ? OURS : THEIRS;
         if (knob.back == PAGES) R8(AT_LIST) &= (u8)~KEY_BACK;
@@ -124,6 +126,7 @@ static void report(u32 now, u32 none)
     back_key(now);
     drive_all(now, loop_key(now));
     past_step(now);
+    menu_step(now);
     menu_key(now);
     vinyl_knob();
 }

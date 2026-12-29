@@ -12,11 +12,12 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS, ROOT, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LIGHT, LINK, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
+from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LIGHT, LINK, MENU, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
 from test_header import COVER, PLAYBPM, has_cover
 from test_keyshift import key_sync
+from test_menu import around, is_open
 from test_page import PAGE
 from test_screen import lamp, shows
 from test_wave import WAVEPOS, analysis, assert_drawn, assert_no_flash, choose, entries, pause, play
@@ -374,6 +375,14 @@ def test_the_other_players_waveform(linked, layout, other):
         one.wait(right, f"its waveform, look {value}", 6)
     s = one.screen()
     assert lamp(s, layout, "shows 2") == (one.u32(MASTER) != 2)
+    pause(one)                                              # the menu under the three lines goes over it
+    time.sleep(1)
+    s = one.screen()
+    one.touch(*MENU, 150)
+    one.wait(lambda: is_open(one, layout), "the menu", 3)
+    assert around(one, layout, s)
+    one.touch(*MENU, 150)
+    one.wait(lambda: not (one.screen() != s).any(), "no menu", 3)
 
 
 def test_the_other_player_plays(linked, layout, other):

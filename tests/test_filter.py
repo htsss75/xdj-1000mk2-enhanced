@@ -9,7 +9,7 @@ import demostick
 import pytest
 from conftest import LENMS, MODEW, POSMS, TRACK
 from layout import BROWSE, FUNNEL
-from test_lists import (ARTIST, KEYS, MENU, PLAYLIST, POPUP, SONGS, TOP, TOTAL, browse, category, cursor, first_level, line, look, name, shows, text, turn)      # noqa: F401
+from test_lists import (ARTIST, HELD, KEYS, MENU, PLAYLIST, POPUP, SONGS, TOP, TOTAL, browse, category, cursor, first_level, line, look, name, shows, text, turn)      # noqa: F401
 from test_page import CLOSE, is_up
 
 WANTED = 0x0DA76F68                                     # what the firmware's database was told
@@ -184,7 +184,7 @@ def test_where_the_button_is(browse, look):             # noqa: F811
         first_level(browse)
     open_tracks(browse)
     shows(browse, look.filter_button(False), look.list_title("TRACK", SONGS))
-    browse.touch(*MENU, 150)
+    browse.touch(*MENU, HELD)
     browse.wait(lambda: browse.u32(POPUP) & 8, "the window", 4)
     browse.wait(none, "no button beside it", 3)
     browse.touch(*MENU, 150)
@@ -312,7 +312,7 @@ def test_the_menu_over_a_filtered_list(page, look, stock):      # noqa: F811
     few = left(stock, agrees(page, look, stock, by={"key"}))
     close_page(page)
     for by in ("BPM", "DEFAULT"):
-        page.touch(*MENU, 150)
+        page.touch(*MENU, HELD)
         page.wait(lambda: page.u32(POPUP) & 8, "the window", 4)
         time.sleep(.5)
         r = next(r for r in range(1, 8) if text(page, r, 1).strip("\u3010\u3011") == by)

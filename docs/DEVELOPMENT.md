@@ -29,7 +29,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | TAG TRACK held and the rotary selector turned: a loop's length, 1/4 to 32 beats, shown in a frame where the loop's length always is. A push starts it or ends the one that runs; turned in a loop it changes that one. TAG TRACK alone still tags, but when it is let go; a tick stands in front of the title then, as on the original | |
 | VINYL release at once, for a choice on SHORTCUT: the knob VINYL SPEED ADJUST counts for the stops only | |
 | The SHORTCUT key opens our page, and the original's when it is held (My Settings are there) | |
-| The three lines at the top right are the original's MENU: the menu of the screen one is on, SORT in a list; held, UTILITY. Its windows are in the look of our lists, and one touch on a line does it. Two for OK where all is deleted. LOAD PREVIOUS TRACK, the one on the playing screen, is a list like the others, and closes once a track is being loaded from it: the original's stays | UTILITY keeps the original's look |
+| The three lines at the top right open a menu that hangs under them, on the playing screen and on the lists, with UTILITY and LOAD PREVIOUS TRACK. The original's own menu of a list (SORT, LIST DELETE, the stick's colour) comes when they are held there; its windows are in the look of our lists, and one touch on a line does it. Two for OK where all is deleted. LOAD PREVIOUS TRACK is a list like the others, and closes once a track is being loaded from it: the original's stays | UTILITY keeps the original's look |
 | The colour that was given to a stick, in rekordbox or in its menu (BACKGROUND COLOR), behind the title of its lists, and as a line under the top of the playing screen | |
 | The firmware's messages in a blue box ("Your settings have been saved to USB/SD.") are its own picture, over any screen. A finger closes them and does nothing else, as on the original | |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
@@ -77,6 +77,8 @@ For a track on another player the firmware does not ask for the cover by its nam
 [deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has seven settings of its own: the key's notation, the waveform's colours, the phase meter, the VINYL release, the columns for artist and time in lists, and the theme. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept, in one number; UTILITY writes it back as it was. That number is full with six of them: the theme is one of the four bits the firmware leaves unused in the byte before it, and it counts only when the last byte is ours.
 
 [deck/pads.c](../deck/pads.c) is PERFORM. Each pad presses the firmware's own key for that hot cue, loop or jump, so quantize, slip and what is saved to the stick stay the firmware's business. The picture has the hot cues' pads empty; one with a cue is painted over that, a grey button with its colour along the top. The page takes the lower rows of the waveform's box; the waveform is drawn in the rows above, two fifths as high. Pads are at least 14 x 13.5 mm on this screen (0.19 mm a pixel), and no place between them does nothing.
+
+[deck/menu.c](../deck/menu.c) is the menu under the three lines. Both of its lines are the firmware's MENU button, pressed as a finger would: held for UTILITY, touched for LOAD PREVIOUS TRACK, after a way back to the playing screen if a list is up. The waveforms are copied over our screen by the 2D engine, so while the menu is open they are copied in two parts that go around it. A lamp that lights up under it is painted over again before the picture goes out, and a list under it stands still.
 
 [deck/panel.c](../deck/panel.c) is for the player's own keys. The panel sends a report of all of them about 80 times a second; we change it before the firmware reads it. A rotary selector that chooses a loop is not to zoom as well, and the VINYL speed knob is said to stand at "at once" while the track runs.
 
@@ -155,7 +157,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 
 | | Original | This one | Of that, our code |
 |---|---|---|---|
-| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 58,000 to 68,000, depending on the music (3,000 more with another player above, less while SHORTCUT is open) |
+| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 58,000 to 68,000, depending on the music (3,000 more with another player above, 3,000 more while the menu is open, less while SHORTCUT is) |
 | PERFORM | 4.8 | 3.1 | 61,000 |
 | A list that stands still | 4.7 | 3.2 | 49,000 (41,000 under TRACK FILTER, 52,000 while the filter follows the master, some 80,000 while a name that is too long moves) |
 | A list, scrolled as fast as five lines a second | 5.4 | 4.6 | 530,000, most of it for letters |
