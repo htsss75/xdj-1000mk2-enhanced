@@ -181,7 +181,6 @@ static void mate_track(void)
 /* ------------------------------------------------------ where they both are -- */
 static u32 its_ms(u32 i) { return mate.grid[i].ms; }
 static u32 our_ms(u32 i) { return R32(TRACK + 16u + 8u * i); }
-static u32 our_beats(void) { u32 n = R32(TRACK + 12u); return n < 24000u ? n : 0; }
 
 /* its place, once per picture. *since, *length: of the beat it is in, ms of its track */
 static u32 mate_place(u32 *since, u32 *length)

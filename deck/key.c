@@ -6,12 +6,13 @@
 #define KEY_AUTO  0u                /* as on the stick */
 #define KEY_NOTE  1u                /* F#m */
 #define KEY_WHEEL 2u                /* 11A */
-#define TRACKID   0x0DA7B920u       /* the loaded track's number on its stick, 0 = none */
+#define TRACKID   0x0DA7B920u       /* the loaded track's length, 1/150 s: two hardly ever agree; 0 = none */
 
 /* another key than the track's, see shift.c */
 static struct {
     volatile int n;                 /* semitones */
-    volatile u32 track;             /* it is for this one: the next one starts with its own key */
+    volatile u32 track;             /* it is for this one, of this length: the next one starts with its own key */
+    u32 sum, since;                 /* and with this waveform, should the next one be as long; the picture it came up in */
     volatile u32 ask;
     u32 open;
     u32 can;                        /* KEY SYNC: 0 nothing to go by, 1 it can be pressed, 2 it is on */

@@ -20,7 +20,7 @@ typedef struct { u32 source, id, art, bpm, secs; u16 title[64], artist[64], key[
 /* the first card; the others are pitch further down. The last field is for when there is none */
 typedef struct { s16 top, high, art[2]; u16 pitch, nf, nl, pad; u32 fields, lamps; } cards_t;
 
-static struct { u32 source, id, asked, tries; volatile u32 fresh; detail_t *now; } about[5];       /* by player; 0 is for the lists, see facts.c */
+static struct { u32 source, id, asked, tries, news; volatile u32 fresh; detail_t *now; } about[5];       /* by player; 0 is for the lists, see facts.c */
 static struct { u32 who[CARDS], last[CARDS][8], lit[CARDS]; art_t art[CARDS]; u16 *small; } cards;
 #define ART_W    54
 #define ART_H    58
@@ -66,12 +66,12 @@ static const detail_t *cards_about(u32 n)
     u32 source = R32(SAID(n) + SOURCE) & 0xFFFFFFu, id = R32(SAID(n) + ID);
     if (about[n].source != source || about[n].id != id) {
         drop((u32)about[n].now);
-        about[n].now = 0; about[n].tries = 0;
+        about[n].now = 0; about[n].tries = 0; about[n].news++;
         about[n].source = source; about[n].id = id;
     }
     if (about[n].fresh) {
         detail_t *d = (detail_t *)swap(&about[n].fresh, 0);
-        if (d && id && d->id == id && d->source == source) { drop((u32)about[n].now); about[n].now = d; }
+        if (d && id && d->id == id && d->source == source) { drop((u32)about[n].now); about[n].now = d; about[n].news++; }
         else drop((u32)d);
     }
     if (id && !about[n].now && about[n].tries < 8u && (!about[n].tries || ui_count[0] - about[n].asked > 100u)) {
@@ -94,15 +94,15 @@ static void card_values(u32 slot, const cards_t *c)
     u32 n = cards.who[slot];
     const detail_t *t = cards_about(n);
     const field_t *d = (const field_t *)(BLOB + c->fields);
-    u32 bpm = cards_bpm(n), id = R32(SAID(n) + ID);
+    u32 bpm = cards_bpm(n), id = R32(SAID(n) + ID), news = about[n].news << 3 | 4u;
     for (u32 i = 0; i + 1u < c->nf && i < 8u; i++, d++) {
         u32 k = 2u * d->src;
         switch (d->src - 40u) {
         case 0: k = n; break;
-        case 1: k = !id ? 1u : (u32)t; break;
-        case 2: k = (u32)t; break;
+        case 1: k = !id ? 1u : news; break;             /* (not where it is in memory: the next one may be given the same place) */
+        case 2: k = news; break;
         case 3: case 4: k = bpm; break;
-        case 5: k = (u32)t ^ own(OWN_KEY); break;
+        case 5: k = news ^ own(OWN_KEY); break;
         }
         k = k << 1 | 1u;
         if (cards.last[slot][i] == k) continue;
@@ -158,7 +158,7 @@ static void cards_paint(u32 again)
 {
     const cards_t *c = (const cards_t *)(BLOB + B->cards);
     u32 who[CARDS] = {0, 0, 0}, n = 0, us = R32(PLAYERNO), new = again;
-    if (!cards.small && (cards.small = (u16 *)((u32 (*)(u32))MALLOC)(CARDS * ART_W * ART_H * 2u)))      /* once, and kept */
+    if (!cards.small && (cards.small = (u16 *)keep(CARDS * ART_W * ART_H * 2u)))      /* once, and kept */
         for (u32 i = 0; i < CARDS; i++) {
             art_t *a = &cards.art[i];
             a->w = ART_W; a->h = ART_H; a->by = 8;

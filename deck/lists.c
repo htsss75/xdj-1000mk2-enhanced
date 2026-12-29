@@ -177,12 +177,12 @@ static u32 small_cover(u32 r)       /* the cover of line r: which one + 1, 0 = n
         if (ui_count[0] - small[i].used > ui_count[0] - small[old].used) old = i;
     }
     if (small_done == ui_count[0]) return 0;
-    if (!small_at) small_at = (u16 *)((u32 (*)(u32))MALLOC)(SMALLS * SIDE * SIDE * 2u);        /* 150 KB, once */
+    if (!small_at) small_at = (u16 *)keep(SMALLS * SIDE * SIDE * 2u);        /* 150 KB, once */
     if (!small_at) return 0;
     small_done = ui_count[0];
     art_shrink(small_at + old * SIDE * SIDE, SIDE, SIDE, R32(TEXT(0, r) - COVERAT) + 2u * (2u * ACROSS + 2u), 2u * ACROSS, 109u * 256u / SIDE, 117u * 256u / SIDE);
-    small[old].sum = sum; small[old].used = ui_count[0];
-    return old + 1u;
+    small[old].sum = sum == cover_sum(r) ? sum : 0; small[old].used = ui_count[0];     /* the firmware may have put another one there meanwhile */
+    return small[old].sum ? old + 1u : 0;
 }
 
 static void cover_put(u32 r, u32 which, u32 back)

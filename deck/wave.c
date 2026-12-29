@@ -29,6 +29,15 @@
 #define NSMALL   600u
 #define SHADES   0x13BC984Cu        /* the overview's blues: u16 back[8], front[8] */
 #define MALLOC   0x093829F4u
+/* memory that is taken once and kept. If there is none, not asked for again in every picture */
+static u32 keep(u32 bytes)
+{
+    static u32 refused;
+    if (refused && ui_count[0] - refused < 120u) return 0;
+    u32 m = ((u32 (*)(u32))MALLOC)(bytes);
+    refused = m ? 0 : ui_count[0] | 1u;
+    return m;
+}
 
 #define RING 816                    /* columns; 16 more than the screen shows, so none in view is overwritten */
 #define PITCH 832                   /* the playhead waits in the columns behind */
@@ -51,6 +60,7 @@ static struct {
     u32 nsmall, smallkind;          /* smallkind: BLUE, RGB, 4 (PWV4) or 6 (PWV6) */
     u32 section, id, len, from;     /* what was looked at last */
     u32 serial;                     /* goes up with every track */
+    u32 sum;                        /* of its blue waveform, to tell two of one length apart; stays while there is none */
     u32 since;                      /* the picture it came up in */
     u32 looks;                      /* goes up when it is to look different */
     u16 *ring;
@@ -182,7 +192,10 @@ static void wave_track(void)
             if (want == AS_BLUE || ui_count[0] & 15u || ui_count[0] - wave.since > 240u) return;
         } else if (wave.kind && R32(wave.section) == (wave.kind == BANDS ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5'))) return;
     }
-    if (!same) { wave.serial++; wave.since = ui_count[0]; }
+    if (!same) {
+        wave.serial++; wave.since = ui_count[0];
+        if (id) { u32 sum = n; for (u32 i = 0; i < 64u; i++) sum = sum * 33u ^ R32((p + (n >> 6) * i) & ~3u); wave.sum = sum | 1u; }
+    }
     u32 kind = wave.kind, had = wave.section;
     wave.id = id; wave.len = len; wave.from = from; wave.want = want;
     wave.kind = 0;
@@ -251,26 +264,26 @@ static u32 solid(const data_t *w, u32 i, u32 e, u32 *h)
 }
 
 #define NEVER 0x3FFFFFFF         /* the column of a beat after the last one. Room to add to it: a sum that turned negative once kept tick() busy for ever */
+static u32 our_beats(void) { u32 n = R32(TRACK + 12u); return n <= 24000u ? n : 0; }       /* there is room for so many */
 static int beat_at(u32 i) { return (int)((R32(TRACK + 16u + 8u * i) * 3u / 20u << 8) / wave.step); }
 
 /* the first beat that shows in column c or after it */
 static void beat_seek(int c)
 {
-    u32 lo = 0, hi = R32(TRACK + 12u);
-    if (hi > 24000u) hi = 0;
+    u32 lo = 0, hi = our_beats();
     while (lo < hi) {
         u32 m = (lo + hi) >> 1;
         if (beat_at(m) + 1 < c) lo = m + 1u; else hi = m;
     }
     wave.beat = lo;
-    wave.beat_col = lo < R32(TRACK + 12u) ? beat_at(lo) : NEVER;
+    wave.beat_col = lo < our_beats() ? beat_at(lo) : NEVER;
 }
 
 static u32 tick(int c)                          /* columns in rising order: 0, or the colour of the beat here */
 {
     while (c > wave.beat_col + 1) {
         wave.beat++;
-        wave.beat_col = wave.beat < R32(TRACK + 12u) ? beat_at(wave.beat) : NEVER;
+        wave.beat_col = wave.beat < our_beats() ? beat_at(wave.beat) : NEVER;
     }
     if (c < wave.beat_col) return 0;
     return R32(TRACK + 20u + 8u * wave.beat) == 1u ? look()->bar : look()->beat;
@@ -518,7 +531,7 @@ static void stem_paint(void)
 void ui_wave(void)
 {
     if (active() && !wave.ring) {               /* once: 406 KB of the firmware's heap (it has 66 MB free) */
-        u32 m = ((u32 (*)(u32))MALLOC)(PITCH * (WH + SH) * 2 + 64);
+        u32 m = keep(PITCH * (WH + SH) * 2 + 64);
         if (m) {
             m = (m + 63u) & ~63u;
             for (u32 a = m & ~31u; a < m + PITCH * (WH + SH) * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
