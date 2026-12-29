@@ -53,6 +53,21 @@ def own(byte, name):
     return (byte - 20) // worth % few if 20 <= byte < 236 else 0
 
 
+INFO_END = 540                                              # INFO of the loaded track: where its lines end
+
+
+def twice(cover):
+    """a picture twice as large. What is between two points is made of both"""
+    def between(a, b):
+        return (a & b) + (((a ^ b) & 0xF7DE) >> 1)
+    a = cover.astype(np.uint32)
+    b, c = np.vstack([a[1:], a[-1:]]), np.hstack([a[:, 1:], a[:, -1:]])
+    d = np.vstack([c[1:], c[-1:]])
+    out = np.zeros((2 * a.shape[0], 2 * a.shape[1]), np.uint32)
+    out[::2, ::2], out[::2, 1::2], out[1::2, ::2], out[1::2, 1::2] = a, between(a, c), between(a, b), between(between(a, c), between(b, d))
+    return out.astype(np.uint16)
+
+
 class Layout:
     def __init__(self, path, view=0):
         """view: 0 the playing screen, 1 the lists"""
@@ -195,20 +210,24 @@ class Layout:
         x0, y0, x1, y1 = box
         out[y0:y1, x0:x1] = self._write(dict(font=font, align=align, x=x, y=base, box=box, col=colour), s, out, None, not align)
 
-    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False, short=False, time=None):
+    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False, short=False, time=None, card=False, stars=False, played=False):
         """line r, 1..7, of a list as the player has to paint it: (rows, columns, picture). With tracks, their cover's place is left black.
         dim: what is in the chosen category; bpm and key, or wide: the text on the right; time: how long it is, with those two; rolled: the end of a text that is too long;
-        short: the panel about the chosen track is beside it"""
+        short: the panel about the chosen track is beside it; card: it is one of INFO of the loaded track, the cover is beside it; stars: they are being changed; played: already, in a softer green"""
         g, _, f, c, marks = self.geometry()
         out = np.zeros((480, 800), np.uint16)
         y = g["y"] + (r - 1) * g["high"]
         e, base = y + g["high"], y + g["base"]
-        out[y:e, g["x"]:g["end"]] = c["lit"] if chosen else c["odd"] if r % 2 else c["even"]
-        ink = c["green"] if loaded else c["soft"] if dim else c["white"]
-        if text:
+        tracks &= not card
+        out[y:e, g["x"]:g["end"]] = c["open"] if stars else c["lit"] if chosen else c["odd"] if r % 2 else c["even"]
+        ink = c["green"] if loaded else 0x65CC if played else c["soft"] if dim else c["white"]
+        if text or card:
             less = 0 if tracks else g["icon"] - g["art"] - 12
             three = bpm is not None and wide is not None
-            right = g["less"] if three else g["time"] if time is not None else g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["sort"] - 2 if short else g["end"]
+            right = g["less"] if three else g["time"] if time is not None else g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["sort"] - 2 if short else INFO_END if card else g["end"]
+            if stars:
+                right -= 150
+                self._say(out, f["labels"], 2, right + 138, base - 2, (right, y, right + 150, e), c["white"], "TURN, THEN PUSH")
             icon = c["green"] if loaded or number == 0x34 else c["grey"] if dim else c["white"] if chosen else c["soft"]
             x, size = g["icon"] - less, self._glyph(f["small"], " ")[5] // 64
             self._say(out, f["small"], 0, x, y + 30, (x, y + 9, x + size, y + 31), icon, chr(marks[0x5A if loaded else number][0]))
@@ -230,8 +249,26 @@ class Layout:
                     out[y:e, x] = c["hair"]
             if tracks:
                 out[y:e, g["art"]:g["art"] + 40] = 0
-        place = slice(y, e), slice(g["x"], g["sort"] - 2 if short else g["end"])
+        place = slice(y, e), slice(g["x"], g["sort"] - 2 if short else INFO_END if card else g["end"])
         return (*place, out[place])
+
+    def info_head(self, text):
+        """the row over INFO of the loaded track. text: which one it is of how many"""
+        g, _, f, c, _ = self.geometry()
+        out = np.full((480, 800), c["panel"], np.uint16)
+        y, e, base = g["head"], g["head"] + g["head_high"], g["head"] + g["head_base"]
+        self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, INFO_END, e), c["white"], "INFO")
+        self._say(out, f["heads"], 2, g["end"] - 8, base, (INFO_END, y, g["end"], e), c["grey"], text)
+        place = slice(y, e), slice(g["x"], g["end"])
+        return (*place, out[place])
+
+    def info_art(self, cover):
+        """what is beside those lines. cover: 117 x 109 colours, or None"""
+        g, _, _, c, _ = self.geometry()
+        out = np.full((7 * g["high"], g["end"] - INFO_END), c["panel"], np.uint16)
+        y, x = (7 * g["high"] - 234) // 2, g["end"] - INFO_END - 218 - 8
+        out[y:y + 234, x:x + 218] = 0x2965 if cover is None else twice(cover)
+        return slice(g["y"], g["y"] + 7 * g["high"]), slice(INFO_END, g["end"]), out
 
     def info_row(self, r, text, number):
         """row r, 1..7, of the panel about the chosen track, where no cover is"""

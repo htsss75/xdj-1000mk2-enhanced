@@ -9,6 +9,8 @@
  *  - a finger that moves takes the list with it; on the bar at the right it goes
  *    through all of it;
  *  - a category leads there from anywhere: back to the first level, to its line, push;
+ *  - on INFO of the loaded track a second touch opens too: the artist's albums, the album, the keys that go with
+ *    it, as a push of the selector does. While the stars are changed with that one, a finger does nothing;
  *  - a stick that goes in while no track is loaded opens its lists by itself. Whoever has a track on the player is
  *    looking at something else: then nothing moves.
  *
@@ -29,6 +31,8 @@
 #define USB_Y     262
 #define MENU_X    567               /* and its MENU, for us the three lines: opens SORT, and closes it */
 #define MENU_Y    37
+#define INFO_X    433               /* and INFO, which closes it too. BACK does not on the original: here it does */
+#define INFO_Y    37
 #define SETTLED   130u              /* ms: so long after a step the cursor is where it is going */
 #define GIVE_UP   4000u             /* ms: a way to a category that takes longer has got lost */
 #define PLAIN_TAP 14                /* px: a finger that moves less has not moved */
@@ -36,7 +40,7 @@
 enum { UP, OURS, THEIRS };          /* a key, since it came down */
 static struct {                     /* see panel.c */
     u8 turn, kept;                  /* the selector's counter as it came last; how much of it the firmware has not seen */
-    u8 tag, menu, push;             /* UP, OURS or THEIRS */
+    u8 tag, menu, push, back;       /* UP, OURS or THEIRS */
     u8 used;                        /* TAG TRACK was for a loop, this time */
     u8 stops;                       /* PLAY or CUE came down while it played: it is to stop */
     u8 keys;
@@ -52,8 +56,10 @@ static struct {                     /* a finger on a list: ui_touch() writes, dr
     int x, y, y0;
     int top0;                       /* the first line when it came down */
     u8 moved, lifted;
-    u32 menu;                       /* MENU is pressed since */
 } tip;
+
+static struct { int x, y; u32 since; } press;                   /* a button of the original's that is touched for a moment */
+static void press_at(int x, int y, u32 now) { press.x = x; press.y = y; press.since = now; }
 
 static struct {
     int at, top;                    /* the line the cursor will be on when all steps are done, and the first that is seen then; from 0 */
@@ -71,7 +77,7 @@ static struct {
     u32 since, pressed;
 } way;
 
-static struct { u8 none; u32 since, pressed; } plug;           /* no stick; one is ready since; USB is pressed since */
+static struct { u8 none; u32 since; } plug;                    /* no stick; one is ready since */
 
 static void plug_step(u32 now)
 {
@@ -79,7 +85,7 @@ static void plug_step(u32 now)
     if (plug.none) { plug.none = 0; plug.since = now ? now : 1u; }
     if (!plug.since) return;
     if (R32(STATE) || screen() == 2u || ui_page == 1u || now - plug.since > 10000u) plug.since = 0;
-    else if (screen() == 1u && !pen) { plug.pressed = now; plug.since = 0; way.far = 0; }     /* not over a window of the firmware */
+    else if (screen() == 1u && !pen) { press_at(USB_X, USB_Y, now); plug.since = 0; way.far = 0; }     /* not over a window of the firmware */
 }
 
 static u32 driving(void) { return way.what && R32(CLOCK) - way.since < GIVE_UP; }
@@ -91,7 +97,7 @@ static u32 top_now(void) { return sorting() ? 0 : top_seen(); }      /* the firs
 static void drive_to(int line, u32 push)
 {
     int last = (int)line_count() - 1;
-    if (last < 0) return;
+    if (last < 0 || rating()) return;
     if (drive.to < 0) {
         drive.at = cursor(); drive.top = (int)top_now();
         if (drive.at < 0) return;
@@ -112,6 +118,7 @@ static void drive_top(int top)      /* the list moves so that this line is the f
 
 static void drive_step(u32 now)
 {
+    if (rating()) drive.to = -1;                                /* a turn would change it */
     if (drive.to < 0) return;
     int rows = (int)rows_seen(), left = drive.to - drive.at, much = left < 0 ? -left : left;
     if (much) {
@@ -172,8 +179,7 @@ static void way_from(const hit_t *h) { if (h->x == USB_X) way.far = h->y != USB_
 /* where the finger is said to be, for the way back to the first level: the original's button */
 static int way_touch(int *x, int *y)
 {
-    if (recent(tip.menu, R32(CLOCK))) { *x = MENU_X; *y = MENU_Y; return 1; }
-    if (recent(plug.pressed, R32(CLOCK))) { *x = USB_X; *y = USB_Y; return 1; }
+    if (recent(press.since, R32(CLOCK))) { *x = press.x; *y = press.y; return 1; }
     if (!way.what || way.open || way.far || !recent(way.pressed, R32(CLOCK)) || first_level()) return 0;
     *x = USB_X; *y = USB_Y;
     return 1;
@@ -199,7 +205,7 @@ static void tip_step(u32 now)
         if (!tip.lifted) return;
         tip.hit = 0;
         int r = (tip.y0 - g->y) / g->high;
-        if (tip.x < g->sort) tip.menu = now;
+        if (tip.x < g->sort) press_at(MENU_X, MENU_Y, now);
         else if (tip.y0 >= g->y && r < (int)line_count()) drive_to(r, 1);
         return;
     }
@@ -214,11 +220,11 @@ static void tip_step(u32 now)
     tip.hit = 0;
     if (tip.moved) return;
     if (h->byte == ROW) {
-        if (seen.info && tip.x >= g->sort) return;               /* what is told there is of the line that is chosen already */
+        if (tip.x >= (seen.info ? g->sort : seen.card ? CARD_END : g->end)) return;               /* what is told there is of the line that is chosen already */
         int r = (tip.y0 - g->y) / g->high;
         if (seen.first) { if (seen.chosen) way_start(seen.chosen, now); return; }     /* what is in the chosen category */
         if (tip.y0 < g->y || r >= (int)rows_seen() || (r += seen.from) >= (int)R32(TOTAL)) return;       /* one of the firmware's seven */
-        drive_to((int)R32(TOP) + r, !seen.tracks || !is_track(picture_no(0, (u32)r + 1u)) || chosen_line(0) == (u32)r + 1u);
+        drive_to((int)R32(TOP) + r, (!seen.card && (!seen.tracks || !is_track(picture_no(0, (u32)r + 1u)))) || chosen_line(0) == (u32)r + 1u);
     } else if (h->byte == CATEGORIES) {
         for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
     } else if (h->byte == JUMPTO) way_start(h->mask, now);

@@ -7,8 +7,8 @@ from conftest import BPM100, LENMS, MODEW, POSMS
 from layout import BROWSE, EYE, INFO, SOON
 from make_test_tracks import TRACKS
 
-# our button, the original one that closes the screen again, the screen
-NAV = {"browse": (BROWSE, (110, 26), 2), "info": (INFO, (433, 37), 4)}
+# our button, the one that closes the screen again, the screen
+NAV = {"browse": (BROWSE, (110, 26), 2), "info": (INFO, (694, 26), 4)}
 GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 

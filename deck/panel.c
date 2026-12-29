@@ -8,6 +8,7 @@
  *    The firmware gets to see none of it, only the loop's key, as from a pad.
  *    Without a turn or a push TAG TRACK tags the track, when it is let go;
  *  - SHORTCUT opens our page, and the original's when it is held;
+ *  - BACK closes INFO of the loaded track, where it does nothing on the original;
  *  - the knob for the speed of VINYL touch and release is said to stand at
  *    "at once" while the track runs, if so chosen: for the stop it counts. */
 #define KEYSDOWN  0x09542BE6u       /* (player): the last thing the decoder calls, when it has noted every key */
@@ -69,6 +70,13 @@ static void menu_key(u32 now)
     if (knob.menu == OURS) R8(AT_LIST) &= (u8)~0x10u;
 }
 
+static void back_key(u32 now)       /* once it is up: the finger may be on the drawn one */
+{
+    if (R8(AT_LIST) & KEY_BACK) { if (!knob.back) knob.back = card_open() && screen() ? OURS : THEIRS; return; }
+    if (knob.back == OURS && card_open()) press_at(INFO_X, INFO_Y, now);
+    knob.back = UP;
+}
+
 static void vinyl_knob(void)
 {
     u32 s = R32(STATE), runs = s == 3u || s == 4u || s == 8u;
@@ -86,6 +94,7 @@ u32 ui_panel(void)
     u32 now = R32(CLOCK);
     if (h && h->kind == KEY) R8(REPORT + h->byte) |= h->mask;
     plug_step(now);
+    back_key(now);
     drive_all(now, loop_key(now));
     menu_key(now);
     vinyl_knob();

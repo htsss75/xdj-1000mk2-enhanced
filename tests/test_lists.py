@@ -20,6 +20,7 @@ TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Ra
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
 LENGTH = {"Glass Harbour": "02:52", "Midnight Drive": "03:01", "Night Bus": "02:45", "Slow Burner With A Rather Long Title": "02:54"}
 STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (769, 26), (36, 74)
+OPEN_INFO = 574, 26                                     # on the playing screen
 
 
 def line(r):
@@ -103,7 +104,7 @@ def first_level(player):
     def there():
         if player.u32(MODEW) == 2 and name(player) == "USB" and player.u32(TOTAL) >= 5 and player.chosen():
             return True
-        player.touch(*(STICK if player.u32(MODEW) != 4 else (433, 37)), 150)
+        player.touch(*STICK, 150)
         time.sleep(1.5)
     player.wait(there, "the stick's first level", 30)
 
@@ -117,13 +118,17 @@ def goes(player, r):
     return player.bytes(o + table + 4 + 276 * (r - 1) + 0x11, 1) != b"\0"
 
 
+def played(player, r):
+    return player.u32(CELL + 0x220 * r - 0x18) == 3
+
+
 def tracks(player, look, chosen, loaded=None, titles=TITLES, key=lambda k: k, tagged=(), wide=None, short=False, time=False):
     """a list of tracks as it has to look, but for the covers: see test_covers(). wide: what else stands beside a title; short: the panel is beside it; time: with that column"""
     out, loaded = [], loaded or next((text(player, r) for r in range(1, 8) if player.u32(CELL + 0x220 * r - 0x18) == 2), None)
     for r in range(1, 8):
         t = titles[r - 1] if r <= len(titles) else ""
         bpm, k = ON_STICK[t] if t and not short else (None, "")
-        y, x, want = look.list_line(r, t, TICK if t in tagged else H_NOTE, r == chosen, t == loaded, bpm=bpm, key=key(k), goes=bool(t) and not short and goes(player, r),
+        y, x, want = look.list_line(r, t, TICK if t in tagged else H_NOTE, r == chosen, t == loaded, bpm=bpm, key=key(k), goes=bool(t) and not short and goes(player, r), played=bool(t) and played(player, r),
                                   wide=wide(t) if wide and t else None, short=short, time=LENGTH[t] if time and t else None)
         out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
     return out
@@ -208,6 +213,32 @@ def test_a_finger_chooses_and_then_loads(browse, look):
     browse.wait(lambda: browse.u32(MODEW) == 2, "the list again", 4)
     time.sleep(1.5)                                         # which keys go with this one is worked out anew
     shows(browse, *tracks(browse, look, 3, loaded=TITLES[2]))
+
+
+def test_tracks_played_already(browse, look):
+    """green, but softer than the loaded one, and tracks like the others. The firmware needs half a minute for that: here it is told so,
+    in the two places its list is copied from"""
+    open_tracks(browse)
+    r = next(r for r in (1, 2, 3) if browse.u32(CELL + 0x220 * r - 0x18) != 2 and r != 1)
+    for at in (0x0DA71884, 0x0DA74C60):
+        browse.d.write(at + 0x220 * r - 0x18, (3).to_bytes(4, "little"))
+        browse.d.write(at + 0x220 * r - 0x14, b"\x60\0")
+    browse.wait(lambda: played(browse, r), "it to be played", 3)
+    shows(browse, *tracks(browse, look, 1))
+    marks = look.geometry()[4]                              # what the firmware itself takes for a track: the list at 0x092BBB42
+    assert {marks[n][0] < 32 + 3 for n in (4, 0x5A, 0x5D, 0x5B, 0x5C, 0x0C, 0x2F, 0x60, 0x31, 0x61, 0x65, 0x66, 0x68, 0x69, 0x6B, 0x6C, 0x6E, 0x6F)} == {True}
+
+
+def test_a_track_key_over_a_list(browse, look):
+    """the firmware then opens the list that one is in, and says in another way where it is: BPM and key are there as ever"""
+    open_tracks(browse)
+    old = browse.u32(TRACK)
+    browse.key("0x12:0x02")
+    browse.wait(lambda: browse.u32(TRACK) not in (0, old) and browse.u32(MODEW) == 2, "another track", 8)
+    time.sleep(1.5)
+    n, at = browse.u32(TOTAL), next(r for r in range(1, 5) if browse.u32(CELL + 0x220 * r - 0x18) == 2)      # its album, or the list it was loaded from
+    shows(browse, look.list_head(f"Track   {cursor(browse) + 1} / {n}", "bpm"), *tracks(browse, look, cursor(browse) + 1, titles=[text(browse, r) for r in range(1, n + 1)]))
+    assert cursor(browse) + 1 == at
 
 
 def test_sorted_by_bpm_and_key(browse, look, layout):
@@ -319,6 +350,109 @@ def test_more_about_a_track(browse, look):
         if close == INFO:
             turn(browse, -3)
             shows(browse, look.list_head("Track   1 / 4", "bpm"), *tracks(browse, look, 1))
+
+
+@pytest.fixture
+def card(browse):
+    """INFO of the loaded track, opened from the playing screen"""
+    if browse.title() != "Midnight Drive":
+        open_tracks(browse)
+        turn(browse, 1 - cursor(browse))
+        browse.wait(lambda: cursor(browse) == 1, "its line", 3)
+        browse.key("0x11:0x01")
+        browse.wait(lambda: browse.title() == "Midnight Drive", "the track", 10)
+        time.sleep(1)
+    for _ in range(5):
+        if browse.u32(MODEW) == 1:
+            break
+        browse.touch(*WAVEFORM)
+        time.sleep(1)
+    open_card(browse)
+    return browse
+
+
+def open_card(player):
+    player.touch(*OPEN_INFO, 150)
+    player.wait(lambda: player.u32(MODEW) == 4 and text(player, 1), "INFO", 5)
+    time.sleep(.6)
+
+
+def card_lines(player, look, stars=False):
+    """its seven lines, as they have to look with what the firmware has there"""
+    at = [CELL + 0x220 * r for r in range(1, 8)]
+    return [look.list_line(r, written(text(player, r)), player.u16(t - 0x14), bool(player.u32(t - 0x1C) & 8), card=True, stars=stars and bool(player.u32(t - 0x1C) & 0x80))
+            for r, t in enumerate(at, 1)]
+
+
+def cover_there(player):
+    """the picture the firmware has for it, without its frame"""
+    if player.u32(CELL - 0x0C) != 1:
+        return None
+    return np.frombuffer(player.bytes(player.u32(CELL - 4), 2 * 113 * 121), "<u2").reshape(121, 113)[2:119, 2:111]
+
+
+def test_all_about_the_loaded_track(card, look):
+    assert [text(card, r) for r in range(1, 7)] == ["Midnight Drive", "Test Artist One", "Lab Tests", "03:01", "128.0 bpm", "F#m"]
+    shows(card, look.list_title("USB@PLAYER1", USB), look.info_head(text(card, 0, 1)), look.info_art(cover_there(card)), *card_lines(card, look),
+          look.list_bar(0, 10), look.categories(CATEGORIES))
+    s = card.screen()
+    assert lamp(s, look, "info") and not lamp(s, look, "browsing") and not lamp(s, look, "tag list")
+    if "sh7724.jpu-tables" in card.monitor("info mtree"):
+        assert cover_there(card) is not None
+    turn(card, 9)
+    card.wait(lambda: card.u32(TOP) == 3, "its end", 5)
+    time.sleep(.5)
+    shows(card, look.info_art(cover_there(card)), *card_lines(card, look), look.list_bar(3, 10))
+
+
+@pytest.mark.parametrize("how", ["info", "back", "key"])
+def test_it_closes(card, how):
+    """on the original only INFO does that, and BACK nothing"""
+    for _ in range(2):
+        card.touch(*(INFO if how == "info" else BACK), 400) if how != "key" else card.key("0x13:0x04")
+        card.wait(lambda: card.u32(MODEW) == 1, "the playing screen", 4)
+        time.sleep(1)
+        assert card.u32(MODEW) == 1
+        open_card(card)
+
+
+def test_a_finger_on_it(card):
+    """the first touch chooses, the second opens, as a push of the selector does"""
+    card.touch(*line(2), 120)
+    card.wait(lambda: cursor(card) == 1, "the artist's line", 3)
+    time.sleep(1)
+    card.touch(660, 260, 120)                               # the cover is no line
+    time.sleep(.8)
+    assert card.u32(MODEW) == 4 and cursor(card) == 1
+    card.touch(*line(2), 120)
+    card.wait(lambda: card.u32(MODEW) == 2 and name(card) == "Test Artist One", "the artist's albums", 5)
+
+
+def test_the_stars(card, look):
+    """the selector held changes them, as on the original. A finger does not get between"""
+    def stars():
+        return next(text(card, r) for r in range(1, 8) if card.u16(CELL + 0x220 * r - 0x14) == 0x0A)
+    before = stars()
+    turn(card, 6)
+    card.wait(lambda: cursor(card) == 6, "the stars", 4)
+    card.d.key("0x11:0x01:1500")
+    card.wait(lambda: any(card.u32(CELL + 0x220 * r - 0x1C) & 0x80 for r in range(1, 8)), "a pencil", 5)
+    time.sleep(1)
+    turn(card, 3 if before.count("\u2605") < 3 else -3)
+    card.wait(lambda: stars() != before, "other stars", 4)
+    time.sleep(.6)
+    now = stars()
+    shows(card, *card_lines(card, look, True))
+    card.touch(*line(2), 120)
+    time.sleep(1)
+    drag(card, line(6), line(3), line(1))
+    time.sleep(1)
+    assert stars() == now and cursor(card) == 6 and card.u32(MODEW) == 4
+    card.key("0x11:0x01")
+    card.wait(lambda: not card.u32(CELL + 0x220 * 7 - 0x1C) & 0x80, "done", 4)
+    time.sleep(.6)
+    assert stars() == now
+    shows(card, *card_lines(card, look))
 
 
 def test_a_long_list_follows_the_finger(browse, look):
@@ -443,7 +577,7 @@ def test_search(browse, look):
             r = next((r for r in range(1, 8) if text(browse, r) == t), 0) if t else 0
             y, x, want = look.list_line(i + 1, written(t), H_NOTE if t in ON_STICK else PERSON, t == at, bpm=bpm if t else None, key=k, goes=t in ON_STICK and goes(browse, r),
                                         wide=None if not t else "Test Artist One" if t in ON_STICK else "",
-                                        loaded=bool(r) and browse.u32(CELL + 0x220 * r - 0x18) == 2)
+                                        loaded=bool(r) and browse.u32(CELL + 0x220 * r - 0x18) == 2, played=bool(r) and played(browse, r))
             out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
         return out
 
@@ -558,6 +692,13 @@ def test_a_list_costs_little(start, tmp_path):
     turn(player, line_of(coverstick.ARTIST["Test Artist Three"]) - player.chosen()[0])
     time.sleep(2)
     measured(80_000, 1_600)
+    player.touch(*WAVEFORM, 150)
+    player.wait(lambda: player.u32(MODEW) == 1, "the playing screen", 5)
+    player.next_track()
+    open_card(player)
+    time.sleep(1.5)
+    measured(40_000, 1_200)
+    first_level(player)
     player.touch(407, 26, 150)                              # a search, with the original's keyboard drawing as it always did
     player.wait(lambda: player.u32(KEYBOARD) == 1, "the keyboard", 6)
     time.sleep(1)

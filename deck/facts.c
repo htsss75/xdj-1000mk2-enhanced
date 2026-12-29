@@ -11,7 +11,7 @@
 #define BROWSER  0x0B2158C8u        /* -> what that task keeps */
 #define WHICH    4u                 /* in it: which of its six lists is seen */
 #define DEVICE   0x6C4Cu            /* -> {there, 0 = this player, its number} */
-#define SLOT     0x6C7Cu            /* 1 SD, 2 USB */
+#define SLOT     0x6C7Cu            /* 1 SD, 2 USB. In the list the firmware opens itself when TRACK SEARCH is pressed over another one: 3, as the database counts */
 #define ITEMS    0x12498u           /* six times {count, nine times {track, picture, cover, .., 0x11: the key goes, 0x14: text}} */
 #define TAGGED   0x178D4u           /* and such a table for TAG LIST */
 #define ITEM     0x114u
@@ -32,7 +32,7 @@ static u32 facts_source(void)       /* where the list's tracks are, as in link.c
 {
     u32 o = R32(BROWSER);
     if (!in_ram(o)) return 0;
-    u32 d = R32(o + DEVICE), slot = R32(o + SLOT) + 1u;
+    u32 d = R32(o + DEVICE), slot = R32(o + SLOT) == 3u ? 3u : R32(o + SLOT) + 1u;
     if (!in_ram(d) || R32(d) != 1u || R32(d + 4u) > 1u || R32(d + 8u) - 1u > 3u || slot - 2u > 1u) return 0;
     return 0x10000u | slot << 8 | (R32(d + 4u) ? R32(d + 8u) : 0);
 }

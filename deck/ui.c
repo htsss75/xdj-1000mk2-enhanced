@@ -137,13 +137,13 @@ static u32 ending;                  /* 1: 30 s or less are left; 2: the same, an
 static u32 choosing(void);          /* a loop's length is being chosen with the rotary selector, see panel.c */
 static u32 link_player(void);       /* the other player the track is on, 0 = it is on this one */
 
-/* the firmware's screen that is to be ours: 0 none, 1 the playing one, 2 a list */
+/* the firmware's screen that is to be ours: 0 none, 1 the playing one, 2 a list, or INFO of the loaded track */
 static inline __attribute__((always_inline)) u32 screen_now(void)
 {
     u32 m = R32(MODEW);
     if (ui_on != 1 || B->magic != 0x31304B44u) return 0;
     if (R8(POPUP) & 8u) return m == 2u && R16(WINDOWIS) == 0xA6u ? 2u : 0;      /* of the windows only SORT in a list is ours */
-    return m == 1u ? 1u : m == 3u || m == 2u ? 2u : 0;
+    return m == 1u ? 1u : m - 2u < 3u ? 2u : 0;
 }
 static u32 screen(void) { return screen_now(); }
 static int typing(void) { return R32(KEYBOARD) == 1u && R32(MODEW) == 2u; }        /* SEARCH: the keyboard is the firmware's, what is above it ours */
@@ -440,7 +440,7 @@ static void stamp_lamp(const lamp_t *l, u32 down)
         }
 }
 
-static int info_open(void);         /* lists.c */
+static int info_open(void), card_open(void);        /* lists.c */
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
@@ -458,7 +458,7 @@ static u32 lit(u32 which)
     if (which == 44u) return pads != 0;                                 /* PERFORM */
     if (which == 45u) return choosing() != 0;
     if (which == 46u) return R16(TITLEICON) == 0x5Eu;                   /* in the tag list */
-    if (which == 49u) return (u32)info_open();
+    if (which == 49u) return (u32)(info_open() || card_open());
     if (which > 46u) return R32(MODEW) == which - 45u;                  /* 47 BROWSE, 48 TAG LIST */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
