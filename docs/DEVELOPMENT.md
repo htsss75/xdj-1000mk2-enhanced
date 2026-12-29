@@ -30,6 +30,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The SHORTCUT key opens our page, and the original's when it is held (My Settings are there) | |
 | The three lines at the top right are the original's MENU: the menu of the screen one is on, SORT in a list; held, UTILITY | The windows it opens on the playing screen, and UTILITY, keep the original's look |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
+| A stick with damaged analysis files: a track comes without what could not be read, and goes on playing (see below) | |
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
 | BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key, for artist and time if they are wanted, and one for what the list is sorted by if that is something else (in the artist's place), the bar at the right, the window SORT, and INFO's panel about the chosen track. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
@@ -91,6 +92,18 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 [tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
+
+### Damaged files
+
+The firmware believes the lengths and numbers in an analysis file. With a wrong one it writes over other things in memory, or clears all of it, and the player stops dead, sound included. That is so in the original too: a few wrong bytes on the stick are enough. `ui_section()` and `ui_beats()` in [deck/ui.c](../deck/ui.c) are called in place of what reads these numbers. They compare them with the size of the file, and say "cut short" otherwise, which the firmware handles.
+
+Our `.2EX` file brought a danger of its own. The loader keeps a lock while a track's files are open, and its caller gives the lock back only if `.DAT` or `.EXT` could be read. With the `.2EX` file alone (the others damaged, or the stick pulled out at that moment) nothing could be loaded any more until the player was switched off. `ui_load()` gives the lock back in that case.
+
+The original loses the same lock in its lists, without any file of ours: with a `.DAT` and an `.EXT` file that are both damaged, a list asks for the `.DAT` file of the track played before, and does not give the lock back when that fails. The next one to ask waits for ever. `ui_lend()` stands before the loader for these callers and gives it back.
+
+Left as it is: what was read of a file before the damaged place is not freed, some 85 KB for each load of such a track, in the original too. The player has 69 MB free, so that takes hundreds of loads. Healthy files lose nothing.
+
+[tests/test_analysis.py](../tests/test_analysis.py) has a test for each. Besides them, about a hundred sticks with random damage were played through, a few tracks and lists each: none stops the player or its lists any more.
 
 ### Cost
 

@@ -27,6 +27,9 @@ _ui_head:
         .long   _ui_tempo               /* plain C, in place of what sends the tempo to the sound processor */
         .long   _ui_pad                 /* plain C, in place of what the original's MEMORY button does */
         .long   _ui_keys                /* plain C, in place of the last call of the key decoder */
+        .long   _ui_section             /* plain C, in place of what reads the start of a section of an analysis file */
+        .long   _ui_beats               /* plain C, in place of what reads how many beats a grid has */
+        .long   _ui_lend                /* plain C, in place of the analysis loader for six other callers */
 
         .macro  hook name, func, stock, done
         .global \name

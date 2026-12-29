@@ -156,6 +156,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
 | Your own start-up picture | ⬜ | ⬜ |
 | WAV files the player normally refuses | ⬜ | ⬜ |
+| Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
 | **An update you can install** | ⬜ | ⬜ |
 

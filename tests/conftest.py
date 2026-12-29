@@ -220,7 +220,8 @@ class Deck:
                     time.sleep(.1)
             pytest.fail(f"no {name}: {self.title()!r}")
 
-        press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
+        if not (self.u32(MODEW) == 2 and self.title() == "USB"):        # a list was open: it is there already, BROWSE closes it
+            press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
         for _ in range(12):                                 # to ALBUM, the second one. While the list fills, turns are lost
             if self.chosen() == [2] and (time.sleep(.5) or self.chosen() == [2]):
                 break

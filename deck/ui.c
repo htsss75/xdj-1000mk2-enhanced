@@ -79,6 +79,9 @@ typedef unsigned int u32;
 
 #define LOADER   0x094537ECu        /* reads the analysis files: (base, id, {file, extension, 0}[n], n, who) */
 #define CLOSE    0x093847DEu        /* (file, who) */
+#define GIVEBACK 0x09454AF4u        /* (base, list, n, who): closes the files of the list that are open, and gives the loader's lock back */
+#define INMEMORY 0x0944ED94u        /* (base, id) -> the track's analysis if it is in memory, or 0 */
+#define LEAVES   0x0944C3DAu        /* where a loader call that ui_load() takes returns to: the only one of these whose caller leaves at an error */
 #define EXTNAME  0xA80D2810u        /* its own "EXT" string */
 
 /* what its interrupt does when the 2D engine has finished a list */
@@ -726,22 +729,80 @@ int ui_flush(u32 dev, u32 req)
  * In place of the loader for the track load and for the neighbour the deck reads
  * ahead; only requests for both .DAT and .EXT are widened. */
 typedef int load_t(u32 base, u32 id, u32 *list, u32 n, u32 who);
+#define READ_IT(base, file) (R32((base) + 0x434u + (file)) == 1u)       /* 3: it could not be, or makes no sense */
 static const u16 ext2ex[4] = {'2', 'E', 'X', 0};
+
+
+/* One file read is enough for the loader to keep its lock, until its caller has closed the files. But when it also says that
+ * something went wrong (damaged files, or gone), many callers think that nothing is open, and leave it at that. Nobody gives
+ * the lock back then: no track, no list, nothing any more until power-off. On the original too, by looking at a track with a
+ * damaged .DAT file in a list. So it is done here for them */
+static void give_back(u32 base, u32 *list, u32 n, u32 who)
+{
+    u32 open = 0;
+    for (u32 i = 0; i < n; i++) open |= list[3u * i];
+    if (!open) return;                  /* it was given back */
+    ((void (*)(u32, u32 *, u32, u32))GIVEBACK)(base, list, n, who);
+    for (u32 i = 0; i < n; i++) list[3u * i] = 0;
+}
 
 int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
 {
+    u32 l[9], left = ((u32)__builtin_return_address(0) & 0x1FFFFFFFu) == LEAVES;
+    int r;
     if (n == 2 && ui_on == 1 && list[4] == EXTNAME) {
-        u32 l[9];
         for (int i = 0; i < 6; i++) l[i] = list[i];
         l[6] = l[8] = 0;
         l[7] = (u32)ext2ex;
-        int r = ((load_t *)LOADER)(base, id, l, 3, who);
+        r = ((load_t *)LOADER)(base, id, l, 3, who);
+        if (left ? r != 0 : !READ_IT(base, 0x270u) && !READ_IT(base, 0xE10u)) give_back(base, l, 3, who);
+        else if (l[6]) ((int (*)(u32, u32))CLOSE)(l[6], who);
         for (int i = 0; i < 6; i++) list[i] = l[i];
-        if (l[6]) ((int (*)(u32, u32))CLOSE)(l[6], who);
         ui_count[6]++;
         return r;
     }
-    return ((load_t *)LOADER)(base, id, list, n, who);
+    r = ((load_t *)LOADER)(base, id, list, n, who);
+    if (left && r) give_back(base, list, n, who);
+    return r;
+}
+
+/* in place of the loader for callers that go away at once when it says that something went wrong. Those that ask for one file
+ * do close it if the track is not in memory at all */
+int ui_lend(u32 base, u32 id, u32 *list, u32 n, u32 who)
+{
+    int r = ((load_t *)LOADER)(base, id, list, n, who);
+    if (r && (n != 1u || ((u32 (*)(u32, u32))INMEMORY)(base, id))) give_back(base, list, n, who);
+    return r;
+}
+
+/* A damaged analysis file. The original believes the lengths and the numbers that are in it: with a wrong one it wrote
+ * over other things, or cleared "less than nothing" of the memory, that is all of it, and the player stopped dead,
+ * sound included. These two look first, and say what it says itself of a file that is cut short: the track then comes
+ * without what that file holds */
+#define CUTSHORT (-3)
+#define POSITION(file) R32((file) + 0x4010u)
+#define LEFT(file) (R32((file) + 0x4014u) - POSITION(file))
+
+/* in place of what reads the start of each section: name, length of its header, length of it all. The first one, around
+ * all the others, the original checks itself; and an error there would make it give up the track's other files too */
+#define READHEAD 0x09452B3Au
+#define PWAV 0x56415750u        /* the small waveforms are read into a place of this size */
+#define PWV2 0x32565750u
+int ui_section(u32 file, u32 *head)
+{
+    int r = ((int (*)(u32, u32 *))READHEAD)(file, head);
+    if (r || POSITION(file) == 14) return r;
+    u32 data = head[2] - head[1];
+    if (head[1] < 12 || head[2] < head[1] || head[2] > LEFT(file) + 14) return CUTSHORT;    /* 14: read already */
+    return (head[0] == PWAV && data > 400) || (head[0] == PWV2 && data > 100) ? CUTSHORT : 0;
+}
+
+/* in place of what reads how many beats the grid has, 8 bytes each */
+#define READWORD 0x09452D40u
+int ui_beats(u32 file, u32 *n)
+{
+    int r = ((int (*)(u32, u32 *))READWORD)(file, n);
+    return r ? r : *n > LEFT(file) / 8 ? CUTSHORT : 0;
 }
 
 /* t = the firmware's text job: +8 = size of the picture it draws into. Only the

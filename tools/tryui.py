@@ -30,9 +30,14 @@ LINK_PTR, LINK = 0x092BD1B8, 0x092CAA82
 BEAT_PTR, BEAT = 0x09584604, 0x0948E630
 TEMPO_PTR, TEMPO = 0x09316B08, 0x0931B392
 KEYS_PTR, KEYS = 0x0949D31C, 0x09542BE6
+LEND_PTRS = 0x0944AE40, 0x0944B660, 0x0944BE4C, 0x0944C6F8, 0x0944CB58, 0x0944CE14        # LOAD, for callers that leave at an error
+# one word in each of the six functions that read an analysis file
+SECTION_PTRS, SECTION = (0x09457B70, 0x09457EA4, 0x094581D4, 0x09458FD4, 0x094596C4, 0x0945A5E8), 0x09452B3A
+BEATS_PTR, BEATS = 0x09458510, 0x09452D40       # and one where they read how many beats there are
 PAD_PTR, PAD = 0x080FA760, 0x09550C36           # in the table of the playing screen's buttons: MEMORY's function
+# instructions that change: (where, before, after).
 # jumps of 32 beats: they are in the table already, but the numbers after the 16s are refused; and in a loop none over 4 is done
-JUMPS = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x20\xe2")
+PATCHES = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x20\xe2")
 
 # the exFAT layer (exfat/): its place, the end of the memory it uses, its hooks
 EXFAT, EXFAT_END = 0x0A050000, 0x0A080000
@@ -52,18 +57,20 @@ def install(out=deck.RUN, d=deck):
     code = open(os.path.join(out, "ui.bin"), "rb").read()
     blob = open(os.path.join(out, "ui.blob"), "rb").read()
     assert len(code) <= CODE_END - CODE and len(blob) <= BLOB_END - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys = struct.unpack_from("<16I", code)
+    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys, section, beats, lend = \
+        struct.unpack_from("<19I", code)
     assert magic == 0x31304B44
     g = d.Gdb()
     try:
         for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
                            (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER),
-                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO), (PAD_PTR, PAD), (KEYS_PTR, KEYS)):
+                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO), (PAD_PTR, PAD), (KEYS_PTR, KEYS),
+                           (BEATS_PTR, BEATS), *((ptr, SECTION) for ptr in SECTION_PTRS), *((ptr, LOAD) for ptr in LEND_PTRS)):
             old, = struct.unpack("<I", g.read(ptr, 4))
             assert old == stock, f"{ptr:#x} holds {old:#x}"
         assert not any(g.read(CODE, 256)), "memory in use"
-        for at, old, new in JUMPS:
-            assert g.read(at, 2) == old, f"{at:#x}"
+        for at, old, new in PATCHES:
+            assert g.read(at, len(old)) == old and len(new) == len(old), f"{at:#x}"
             g.write(at, new)
         g.write(CODE, code)
         g.write(BLOB, blob)
@@ -78,6 +85,11 @@ def install(out=deck.RUN, d=deck):
         g.write(TEMPO_PTR, struct.pack("<I", tempo))
         g.write(PAD_PTR, struct.pack("<I", pad))
         g.write(KEYS_PTR, struct.pack("<I", keys))
+        g.write(BEATS_PTR, struct.pack("<I", beats))
+        for ptr in SECTION_PTRS:
+            g.write(ptr, struct.pack("<I", section))
+        for ptr in LEND_PTRS:
+            g.write(ptr, struct.pack("<I", lend))
         g.write(TEXT_PTR, struct.pack("<I", text))
         g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:
