@@ -39,7 +39,11 @@ PAD_PTR, PAD = 0x080FA760, 0x09550C36           # in the table of the playing sc
 # jumps of 32 beats: they are in the table already, but the numbers after the 16s are refused; and in a loop none over 4 is done
 PATCHES = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x20\xe2"), \
     (0x09386DDE, bytes.fromhex("4ce0b71fe60f662f0fd209d30b43262f087f"),         # a WAV file whose format is not 1, plain samples:
-     bytes.fromhex("6f60fe88028b20e00eafcc064ce0b71fe60f"))
+     bytes.fromhex("6f60fe88028b20e00eafcc064ce0b71fe60f")), \
+    (0x0954B1F2, b"\x08\x88", b"\x02\x88"), (0x0954AC3C, b"\x08\x88", b"\x02\x88"), (0x0954D93A, b"\x08\x88", b"\x02\x88"), \
+    (0x0954AD14, bytes.fromhex("ba835109"), bytes.fromhex("9e875109"))
+#   TRACK FILTER, see deck/filter.c. What is to be looked for, "follow the master", and the database's answer when it is asked what it has
+#   kept were only heard on a screen this player has not (8): now in a list (2). And "follow the master" asks it that, for nothing else does
 #   exts.w r6,r0; cmp/eq #-2,r0; bf 1f; mov #32,r0; bra 09386C06; mov.b @(r0,r12),r6; 1: mov #76,r0; mov.l r11,@(28,r15); mov.l r14,@(r0,r15)
 #   "extensible", the newer way to say it: look again, at the format that is given further on. In the place of a message for the
 #   firmware's programmers; what follows refuses the file as before

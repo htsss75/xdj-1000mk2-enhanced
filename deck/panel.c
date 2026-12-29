@@ -8,7 +8,8 @@
  *    The firmware gets to see none of it, only the loop's key, as from a pad.
  *    Without a turn or a push TAG TRACK tags the track, when it is let go;
  *  - SHORTCUT opens our page, and the original's when it is held;
- *  - BACK closes INFO of the loaded track, where it does nothing on the original;
+ *  - BACK closes INFO of the loaded track, where it does nothing on the original, and a page of ours;
+ *  - under a page the list stands still: nobody sees what the selector would choose or load there;
  *  - the knob for the speed of VINYL touch and release is said to stand at
  *    "at once" while the track runs, if so chosen: for the stop it counts. */
 #define KEYSDOWN  0x09542BE6u       /* (player): the last thing the decoder calls, when it has noted every key */
@@ -22,12 +23,15 @@ static int loop_key(u32 now)         /* how far the selector was turned */
     u8 at = R8(AT_TURN), tag = R8(AT_LIST) & 8u, push = R8(AT_PUSH) & 1u, pushed = 0;
     int turn = (s8)(at - knob.turn);
     knob.turn = at;
+    if (turn) knob.moved = now;
     if (!tag) {
         if (knob.tag == OURS && !knob.used) knob.tapped = now;
         knob.tag = UP;
     } else if (!knob.tag) { knob.tag = active() ? OURS : THEIRS; knob.used = 0; }
+    int over = ui_page && screen() == 2u;
     if (!push) knob.push = UP;
-    else if (!knob.push) { knob.push = knob.tag == OURS ? OURS : THEIRS; pushed = knob.push == OURS; }
+    else if (!knob.push) { knob.push = knob.tag == OURS || over ? OURS : THEIRS; pushed = knob.tag == OURS; }
+    if (over && knob.tag != OURS) { knob.kept = (u8)(knob.kept + turn); turn = 0; }
     if (knob.push == OURS) R8(AT_PUSH) &= (u8)~1u;          /* until it is up, whatever TAG TRACK does */
     if (knob.tag == OURS) {
         int on = R8(LOOPON) == 1, was = (int)knob.pick, to;
@@ -72,7 +76,12 @@ static void menu_key(u32 now)
 
 static void back_key(u32 now)       /* once it is up: the finger may be on the drawn one */
 {
-    if (R8(AT_LIST) & KEY_BACK) { if (!knob.back) knob.back = card_open() && screen() ? OURS : THEIRS; return; }
+    if (R8(AT_LIST) & KEY_BACK) {
+        if (!knob.back && screen() && ui_page && !ARE_PADS(ui_page)) { knob.back = PAGES; page_want = beneath(); }
+        if (!knob.back) knob.back = card_open() && screen() ? OURS : THEIRS;
+        if (knob.back == PAGES) R8(AT_LIST) &= (u8)~KEY_BACK;
+        return;
+    }
     if (knob.back == OURS && card_open()) press_at(INFO_X, INFO_Y, now);
     knob.back = UP;
 }
@@ -106,5 +115,7 @@ u32 ui_panel(void)
 u32 ui_keys(u32 player)
 {
     if (recent(knob.pressed, R32(CLOCK))) ((void (*)(u32, u32, u32))KEYLOOP)(0, LENGTHKEY[knob.pick], 1);
-    return ((u32 (*)(u32))KEYSDOWN)(player);
+    u32 r = ((u32 (*)(u32))KEYSDOWN)(player);
+    filter_step(R32(CLOCK));
+    return r;
 }

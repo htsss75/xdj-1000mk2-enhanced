@@ -203,8 +203,8 @@ class Deck:
             time.sleep(.1)
         pytest.fail(f"waited {timeout} s for {name}")
 
-    def change_stick(self, image, keep=False):
-        """another stick in, and the first track of its first album. keep: what the player writes stays in the file"""
+    def change_stick(self, image, keep=False, first="Glass Harbour"):
+        """another stick in, and the first track of its first album, which has this name. keep: what the player writes stays in the file"""
         self.d.unplug()
         time.sleep(2)
         self.d.plug(image, keep)
@@ -232,7 +232,7 @@ class Deck:
         press("0x11:0x01", lambda: self.title() == "Lab Tests", "tracks")
         press("0x11:0x01", lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.u32(TRACK) and 100 < self.u32(POSMS) < 8000, "it to play", 12)       # the old one is further on
-        assert self.title() == "Glass Harbour"
+        assert self.title() == first
 
     def chosen(self):
         """the line of the list the cursor is on, 1..7"""

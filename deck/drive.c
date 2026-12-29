@@ -39,16 +39,17 @@
 #define GIVE_UP   4000u             /* ms: a way to a category that takes longer has got lost */
 #define PLAIN_TAP 14                /* px: a finger that moves less has not moved */
 
-enum { UP, OURS, THEIRS };          /* a key, since it came down */
+enum { UP, OURS, THEIRS, PAGES };   /* a key, since it came down. PAGES: it closed a page of ours */
 static struct {                     /* see panel.c */
     u8 turn, kept;                  /* the selector's counter as it came last; how much of it the firmware has not seen */
-    u8 tag, menu, push, back;       /* UP, OURS or THEIRS */
+    u8 tag, menu, push, back;       /* UP, OURS or THEIRS, or PAGES */
     u8 used;                        /* TAG TRACK was for a loop, this time */
     u8 stops;                       /* PLAY or CUE came down while it played: it is to stop */
     u8 keys;
     u32 pick, pressed;              /* the length chosen; since when its key is down */
     u32 tapped, left, since;        /* TAG TRACK for the firmware; RELOOP/EXIT; SHORTCUT is down */
     u32 seen;                       /* until then the length is on the screen */
+    u32 moved;                      /* the selector was turned */
 } knob = {.pick = 4};
 
 static int recent(u32 t, u32 now) { return t && now - t < AGAIN; }
@@ -79,11 +80,12 @@ static struct {
     u32 since, pressed;
 } way;
 
+static void filter_forget(void);
 static struct { u8 none; u32 since; } plug;                    /* no stick; one is ready since */
 
 static void plug_step(u32 now)
 {
-    if (R32(SAID(0) + MEDIA)) { plug.none = 1; plug.since = 0; return; }
+    if (R32(SAID(0) + MEDIA)) { plug.none = 1; plug.since = 0; filter_forget(); return; }
     if (plug.none) { plug.none = 0; plug.since = now ? now : 1u; }
     if (!plug.since) return;
     if (R32(STATE) || screen() == 2u || ui_page == 1u || now - plug.since > 10000u) plug.since = 0;

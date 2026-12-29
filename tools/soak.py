@@ -34,6 +34,7 @@ HEAP_FREE = 0x0C3697D0
 MODEW, POPUP, TRACK, TITLE, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA7B920, 0x0DA77E0E, 0x0DA77DB0
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
+FUNNEL = 757, 74
 QUIET = 600                             # so many actions without a new track: something has got stuck
 
 
@@ -129,9 +130,9 @@ class Set:
             self.key(r.choice((QUANTIZE, TIME, BACK, TAG, SHORTCUT, "0x14:0x01", "0x14:0x02", "0x14:0x04")), r.choice((80, 80, 1000)))
         elif what == "finger":
             self.finger()
-        elif what == "screen":          # its buttons, MEMORY twice, and the pads of PERFORM
-            spot = r.choice(((165, 37), (299, 37), (433, 37), (567, 37), (712, 37), (51, 262), (748, 190), (748, 190), (174, 184), (302, 184)))
-            tryui.original(*spot, 120) if self.ours else deck.touch(*spot, 120)
+        elif what == "screen":          # its buttons, MEMORY twice, and the pads of PERFORM; and the button of TRACK FILTER, which is only on ours
+            spot = r.choice(((165, 37), (299, 37), (433, 37), (567, 37), (712, 37), (51, 262), (748, 190), (748, 190), (174, 184), (302, 184), FUNNEL, FUNNEL))
+            deck.touch(*spot, r.choice((120, 1000))) if spot == FUNNEL else tryui.original(*spot, 120) if self.ours else deck.touch(*spot, 120)
         elif what == "slider":
             at = min(0x8000 + round(r.uniform(-1, 1) * 0x8000), 0xFFFF)
             for byte, v in ((6, 0x80), (7, 0), (4, at >> 8), (5, at & 255)):

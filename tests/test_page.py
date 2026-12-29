@@ -165,9 +165,22 @@ def test_what_is_under_the_page_is_dead(player, layout):
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot
 
 
+def test_back_closes_it(player, layout):
+    """and only the next press opens the list, as without the page"""
+    show(player, layout)
+    player.key("0x13:0x04")
+    player.wait(lambda: not is_up(player) and ours(player, layout), "the playing screen", 4)
+    time.sleep(1)
+    assert player.u32(MODEW) == 1
+    player.key("0x13:0x04")
+    player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
+    player.touch(*NAV["browse"][1])
+    player.wait(lambda: player.u32(MODEW) == 1, "the playing screen", 5)
+
+
 def test_another_screen_closes_it(player, layout):
     show(player, layout)
-    player.key("0x13:0x04")                                 # BROWSE, the key
+    player.original(165, 37)                                # BROWSE, where only the firmware has it
     player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
     player.touch(*NAV["browse"][1])
     player.wait(lambda: player.u32(MODEW) == 1 and not is_up(player) and ours(player, layout), "the playing screen", 5)

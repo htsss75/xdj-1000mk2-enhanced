@@ -13,7 +13,7 @@
  *  - a finger on one of our buttons is passed on to the original one;
  *  - the key can be another one than the track's, see shift.c;
  *  - a page of settings can take the place of all that is above the info row;
- *  - BROWSE and TAG LIST have a screen of their own, see lists.c.
+ *  - BROWSE and TAG LIST have a screen of their own, see lists.c, and a filter, see filter.c.
  * On every other screen nothing is touched, and coming back repaints.
  *
  * The method comes from XDJ Mod Studio (MIT, see THIRD-PARTY.md); this code and
@@ -102,7 +102,7 @@ typedef struct {
     s16 wave[4];
     u32 look, page;
     s16 mate[4];
-    u32 info, cards, pads[3], colours, letters, lists;
+    u32 info, cards, pads[3], colours, letters, lists, filter, filters;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
@@ -130,7 +130,9 @@ static u32 settled;                 /* until this picture the header's texts may
 #define TITLE_X 122                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 #define PADS 3u
-u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c; 3..5: the pads, see pads.c */
+#define FILTER 8u
+#define ARE_PADS(page) ((page) - PADS < 3u)
+u32 ui_page;                        /* 1: the page of settings is up, see page.c; 2: that about the other players, see cards.c; 3..5: the pads, see pads.c; 8: TRACK FILTER, see filter.c */
 static u32 page_want, page_ask;     /* what a finger asked for: the page to be up, 0 = none; a setting, 0x10000 | which << 8 | value */
 static u32 pads, pads_last = PADS, jumps_last = PADS + 1u;          /* the pads are up (3..5), or will be when the page over them closes; which was the last; and with jumps */
 static u32 hidden, hid;             /* the title and the cover are not to be seen, are not seen */
@@ -442,6 +444,7 @@ static void stamp_lamp(const lamp_t *l, u32 down)
 }
 
 static int info_open(void), card_open(void);        /* lists.c */
+static u32 filter_button(void);     /* filter.c */
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
@@ -460,6 +463,7 @@ static u32 lit(u32 which)
     if (which == 45u) return choosing() != 0;
     if (which == 46u) return R16(TITLEICON) == 0x5Eu;                   /* in the tag list */
     if (which == 49u) return (u32)(info_open() || card_open());
+    if (which > 49u) return filter_button() == which - 49u;             /* 50 TRACK FILTER can be used, 51 is on */
     if (which > 46u) return R32(MODEW) == which - 45u;                  /* 47 BROWSE, 48 TAG LIST */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
@@ -473,7 +477,7 @@ static void refresh(int x0, int y0, int x1, int y1)
     for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
 }
 
-static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : B->page)); }
+static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == FILTER ? B->filter : page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : B->page)); }
 
 /* a page covers these rows. Noted once a picture: what is asked for every value and lamp has to be quick */
 static int under, below;
@@ -513,6 +517,7 @@ static void lamps(void)
 #include "why.c"
 #include "page.c"
 #include "drive.c"
+#include "filter.c"
 #include "panel.c"
 
 /* 0.01 %. FADER is a picture behind FOLLOWS, so for one more picture after it, it may still be a BPM */
@@ -574,6 +579,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     }
     unglow();
     u32 turned = page_turn();
+    if (view) filter_look();
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
@@ -592,12 +598,13 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     glow();
     if (ui_page == 2u) cards_paint(turned);
     else if (ui_page == 1u) page_paint();
+    else if (ui_page == FILTER) filter_paint(turned);
     else if (view) lists_paint();
     else {
         if (ui_page) pads_paint(turned);
         cover_paint(); stem_paint(); tint_line();
     }
-    if (view || (ui_page && ui_page < PADS)) tinted = 0;
+    if (view || (ui_page && !ARE_PADS(ui_page))) tinted = 0;
     if (!keys) over_paint();
 }
 
@@ -668,7 +675,7 @@ static void list(u32 req)
         if (i + len > n) return;
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
-            if (w[i + 2] == 0x01F8008Fu && ui_page && ui_page < PADS) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
+            if (w[i + 2] == 0x01F8008Fu && ui_page && !ARE_PADS(ui_page)) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
             if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u && !boxed(&w[i])) {      /* covers and bars of the original's lists */
                 for (u32 k = 0; k < len; k++) w[i + k] = NOP;

@@ -44,6 +44,7 @@
 #define PIC_KEY      0x0Fu          /* one that does not */
 #define TYPED 41u                   /* a field_t's src for a text that may be cut */
 
+#define FUNNEL 716                  /* on the right of the list's name, from here on: TRACK FILTER, when it can be used */
 #define CARD_END 540                /* INFO of the loaded track: so far go the lines, then comes its cover */
 
 #include "facts.c"
@@ -403,6 +404,7 @@ static void head_paint(u32 columns, u32 line, u32 total)
     if (typing()) { if (total) o = add_text(o, total == 1u ? "Result" : "Results"); }
     else if (m && total) o = add_text(o, m->name);
     if (seen.past && !total) o = add_text(o, "No other track yet");
+    else if (!total && filter_button() == 2u) o = add_text(o, "No track matches the filter");
     if (total && !seen.first) { o = add_text(o, "   "); o = num(o, line); o = add_text(o, " / "); o = num(o, total); }
     *o = 0;
     say(g->heads, 0, g->x + 12, base, g->x, y, right, e, g->white, g->panel, s);
@@ -451,13 +453,13 @@ static void title_paint(void)
     if (keys) no = PIC_SEARCH;
     const mark_name_t *m = mark_name(no), *c = !seen.first && !keys && R32(MODEW) == 2 && !category(no) && !source_level() ? mark_name(seen.chosen) : 0;
     char s[100];
-    int x = g->title, y0 = 56, y1 = 94, base = c ? g->under_base : g->title_base, text = x + 28;
+    int x = g->title, y0 = 56, y1 = 94, base = c ? g->under_base : g->title_base, text = x + 28, button = filter_button() != 0, end = button ? FUNNEL - 4 : g->title_end;
     if (!m || !m->letter) m = 0, text = x;
-    fill(72, 54, 800, 95, back);
+    fill(72, 54, button ? FUNNEL : 800, 95, back);
     if (m) say_icon(g->small, no, x, base + 3, base - 17, y1, g->white, back);
     if (c) {
         *add_text(s, c->label) = 0;
-        say(g->labels, 0, text, g->crumb_base, text, y0, g->title_end, g->crumb_base + 3, grey, back, s);
+        say(g->labels, 0, text, g->crumb_base, text, y0, end, g->crumb_base + 3, grey, back, s);
     }
     if (R32(MODEW) == 3) *add_text(s, "TAG LIST") = 0;
     else {
@@ -468,16 +470,16 @@ static void title_paint(void)
     if (keys && !R16(TEXT(0, 0) + 2u)) {       /* nothing yet: what can be looked for */
         fill(text, y0 + 7, text + 2, y1 - 9, g->white);
         *add_text(s, "Track, artist, album...") = 0;
-        say(g->letters, 0, text + 8, base, text + 8, y0, g->title_end, y1, grey, back, s);
+        say(g->letters, 0, text + 8, base, text + 8, y0, end, y1, grey, back, s);
         return;
     }
-    say(g->letters, 0, text, base, text, c ? g->crumb_base + 3 : y0, g->title_end, y1, g->white, back, s);
+    say(g->letters, 0, text, base, text, c ? g->crumb_base + 3 : y0, end, y1, g->white, back, s);
 }
 
 static void title_step(void)
 {
     u32 h = sum_text(picture_no(0, 0) | (u32)typing() << 8 | (u32)seen.past << 9, TEXT(seen.past, 0));
-    h = ((h * 33u ^ seen.chosen) * 33u ^ R32(COLOUR)) << 2 | 2u | seen.first;
+    h = ((h * 33u ^ seen.chosen) * 33u ^ R32(COLOUR)) << 3 | 4u | (filter_button() != 0) << 1 | seen.first;
     if (seen.title != h) { seen.title = h; title_paint(); }
 }
 

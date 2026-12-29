@@ -41,6 +41,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
 | BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key, for artist and time if they are wanted, and one for what the list is sorted by if that is something else (in the artist's place), the bar at the right, the window SORT, and INFO's panel about the chosen track. The loaded track is green, those played already are in a softer green. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
 | A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere | |
+| TRACK FILTER in every list of tracks, by BPM (± 0 to 16 %), key with the three that go with it, rating (that many stars, not more) and colour. A touch on the button turns it on or off, held it opens the page. MASTER PLAYER takes BPM and key from the tempo master, or from this player if there is none, and follows them 1.5 s after a change, never while a finger or the selector is at work. The conditions are kept on the stick, in a file of the firmware's own (`RBFLTR.DAT`); the filter itself goes off when a list is left, which is the firmware's way | My Tags; two linked players: BPM and key of the other one were only tried with XDJ-1000MK2s |
 | SEARCH: what is found, in the same lines as every list, five of them, with artist, BPM and key, and the cover of a line once the cursor has been on it, which is when the firmware reads it | The keyboard under them is the original's |
 
 The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
@@ -91,6 +92,8 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 
 [deck/drive.c](../deck/drive.c) is the finger on a list. The original has no such thing, so we turn and push the rotary selector in the panel's report as a hand would. Nothing else in the firmware is touched, and LOAD LOCK holds. Steps can get lost while a list fills, so where the cursor ends up is looked at, and put right.
 
+[deck/filter.c](../deck/filter.c) is TRACK FILTER. The firmware shares its database with the CDJ-2000NXS2, filter included; what is missing on this player is the key for it and the screen. So the choosing is the firmware's, and only the button and the page are ours. Its commands work in one task only, the one that calls a function for each key that goes down. The keys of the 2000NXS2 are in that list too, and nothing on this player presses them: we say that one of them is down, and it calls our function. Three places that only answered for the other player's screen are patched, and one command now asks the database what the stick has kept.
+
 [deck/marks.py](../deck/marks.py) has the small pictures of the lists and the letters beyond ASCII: which are drawn, and which one stands in for another.
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
@@ -119,7 +122,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 |---|---|
 | Original playing screen | 5.3 to 6.0 million, depending on the track |
 | This one | 2.8 to 3.1 million, about 50,000 of them in our code, whichever colours the waveform has (less while SHORTCUT is open, no more with the pads up, 55,000 with another player above) |
-| A list, ours | 3.0 to 3.2 million, about 30,000 of them in our code (75,000 while a name that is too long moves; the firmware moves its own as well, unseen, for 600,000) |
+| A list, ours | 3.0 to 3.3 million, about 42,000 of them in our code (36,000 under TRACK FILTER, 44,000 while the filter follows the master, some 75,000 while a name that is too long moves; the firmware moves its own as well, unseen, for 600,000) |
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 

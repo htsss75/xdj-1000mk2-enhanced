@@ -55,7 +55,7 @@ static void shift_frame(void)
     if (ask == S_UP && n < FURTHEST) shift.n = n + 1;
     if (ask == S_ZERO) shift.n = 0;
     if (ask && ask != S_SYNC) shift.synced = 0;
-    const detail_t *t = who ? cards_about(who) : 0;
+    const detail_t *t = who ? about_track(who, who) : 0;
     shift.can = 0;
     if (!t) return;
     tone_t ours, theirs;

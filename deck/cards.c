@@ -60,10 +60,10 @@ static int cards_fetch(u32 server, u32 message)
     return 0;
 }
 
-/* what is known of its track; asks when there is nothing yet */
-static const detail_t *cards_about(u32 n)
+/* what is known of the track player n has; asks when there is nothing yet. said: n too, or 0 for this player */
+static const detail_t *about_track(u32 n, u32 said)
 {
-    u32 source = R32(SAID(n) + SOURCE) & 0xFFFFFFu, id = R32(SAID(n) + ID);
+    u32 source = R32(SAID(said) + SOURCE) & 0xFFFFFFu, id = R32(SAID(said) + ID);
     if (about[n].source != source || about[n].id != id) {
         drop((u32)about[n].now);
         about[n].now = 0; about[n].tries = 0; about[n].news++;
@@ -92,7 +92,7 @@ static u32 cards_bpm(u32 n)         /* as it plays, x10 */
 static void card_values(u32 slot, const cards_t *c)
 {
     u32 n = cards.who[slot];
-    const detail_t *t = cards_about(n);
+    const detail_t *t = about_track(n, n);
     const field_t *d = (const field_t *)(BLOB + c->fields);
     u32 bpm = cards_bpm(n), id = R32(SAID(n) + ID), news = about[n].news << 3 | 4u;
     for (u32 i = 0; i + 1u < c->nf && i < 8u; i++, d++) {

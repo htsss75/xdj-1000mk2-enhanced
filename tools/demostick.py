@@ -24,6 +24,7 @@ MADE_UP = (("Paper Lanterns", "Oda Verne", "8A", 124), ("Copper Rain", "Mira Hol
            ("After The Ferry", "Kestrel Row", "8A", 126), ("Glasshouse", "Ines Quill", "1A", 129), ("Second Sunrise", "Mira Holt", "8B", 128))
 THE_FOUR = {"Midnight Drive": "11A", "Glass Harbour": "8A", "Slow Burner With A Rather Long Title": "5B", "Night Bus": "12B"}
 COVERS = 9
+STARS, COLOURS = (4, 5, 3, 0, 4, 5, 3, 2, 5, 0, 4, 1, 3, 5, 0, 4, 2, 3), (7, 0, 2, 0, 5, 7, 0, 3, 2, 0, 5, 0, 8, 0, 7, 0, 4, 2)      # rekordbox's numbers: 1 pink .. 8 purple
 
 
 def cover(n, size):
@@ -90,6 +91,7 @@ def database(d):
         struct.pack_into("<2I", r, 0x1C, (i * 4 + 1) % COVERS + 1, names.index(key) + 1)
         struct.pack_into("<I", r, 0x38, round(bpm * 100))
         struct.pack_into("<2I", r, 0x44, artists.index(artist) + 4, count + 1 + i)
+        r[0x58:0x5A] = COLOURS[i], STARS[i]
         struct.pack_into("<H", r, 0x5E + 2 * 17, len(r))
         new.append(bytes(r) + text(name))
     for i in range(0, len(new), 9):

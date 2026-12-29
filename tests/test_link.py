@@ -604,6 +604,51 @@ def test_key_sync(linked, layout):
     one.wait(lambda: not lamp(one.screen(), layout, "keys"), "the row closed", 3)
 
 
+def test_track_filter_goes_by_the_master(linked, layout):
+    """our own stick's list, by the BPM and the key of the other player, and of the track it has next"""
+    from test_filter import MASTER as AS_MASTER, BUTTON, ON, number, on_page, relatives, wanted
+    one, two = linked, linked.other
+    one.load(USB, TITLES[1])
+    two.load_there(TITLES[0], again=False)
+    two.slider(0)
+    play(two)
+
+    def master():
+        if one.u32(MASTER) != 2:
+            two.touch(748, 353)
+            time.sleep(1.5)
+        return one.u32(MASTER) == 2
+    one.wait(master, "master", 10)
+    one.touch(*USB)
+    one.wait(lambda: one.u32(MODEW) == 2 and one.title() == TRACKS and one.chosen(), "the tracks", 12)
+    time.sleep(1)
+    try:
+        one.touch(*BUTTON, 1200)
+        one.wait(lambda: on_page(one), "the page", 6)
+        time.sleep(4)                                       # it has to hear first what the stick has kept
+        one.touch(*layout.filter_parts[AS_MASTER], 150)
+        one.wait(lambda: (wanted(one)["bpm"], wanted(one)["key"]) == (134, number("8A")), "134 BPM, 8A", 8)
+        two.load_there(TITLES[3])
+        play(two)
+        one.wait(master, "master", 10)
+        one.wait(lambda: (wanted(one)["bpm"], wanted(one)["key"]) == (122, number("5B")), "122 BPM, 5B", 12)
+        assert wanted(one)["by"] == {"bpm", "key", "master"}
+        time.sleep(1)
+        y, x, want = layout.filter_page(True, one.u32(0x0DA77DE8), 122, "5B", relatives(number("5B")), wanted(one)["spread"], by={"bpm", "key"}, master=True)
+        one.wait(lambda: near(one.screen()[y, x], want), "the page with them", 5)
+    finally:
+        if on_page(one):                                    # off again, for the tests that come after this one
+            one.touch(*layout.filter_parts[AS_MASTER], 150)
+            time.sleep(1.5)
+            one.touch(*layout.filter_parts[ON], 150)
+            one.wait(lambda: one.u32(0x0DA77DE8) == len(TITLES), "all tracks", 8)
+            one.touch(27, 26)
+            time.sleep(1.5)
+        one.touch(110, 26)
+        one.wait(lambda: one.u32(MODEW) == 1, "the playing screen", 6)
+    assert one.alive()
+
+
 # these two late: after them the sound processor of the emulated player 2 lags behind for some time
 def test_the_other_player_in_a_loop(linked, built):
     """back to its start at once, not a beat later: the packets of the beats say 1 to 4 all the same, in the loop or behind it"""

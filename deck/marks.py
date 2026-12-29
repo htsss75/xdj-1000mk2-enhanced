@@ -210,6 +210,10 @@ def back(p):
     p.line((12.6, 14.2), (6.4, 14.2), width=1.8)
 
 
+def funnel(p):
+    p.line((2.6, 3.4), (17.4, 3.4), (11.6, 10.6), (11.6, 16.8), (8.4, 14.6), (8.4, 10.6), (2.6, 3.4), width=1.7)
+
+
 ICONS = [note, play, tick, person, disc, sharp, playlist, history, folder, matching, search, star, calendar, clock, bpm, tag, label, colour,
          pencil, file, usb, *PLAYERS, cube, bank, quality, up, back]
 CATEGORY = 1                                            # a line of the first level of a stick
@@ -232,11 +236,15 @@ MARKS = {
 }
 
 
+def drawn(draw, size):
+    p = Pen(size)
+    draw(p)
+    return p.done()
+
+
 def icon(code, size):
     """letter 32 + n of the font of pictures is ICONS[n]"""
-    p = Pen(size)
-    ICONS[code - 32](p)
-    return p.done()
+    return drawn(ICONS[code - 32], size)
 
 
 # ---- letters. Those the lists' font has a shape for, by numbers from 128 on, and what stands for others

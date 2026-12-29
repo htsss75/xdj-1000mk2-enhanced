@@ -9,7 +9,7 @@ Each picture is taken at the same step of the same story: a stick with keys and 
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: INFO of the track; then a stick with more tracks, all of
-them, in the colour the stick is given, sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
+them, in the colour the stick is given, those that go with what is played (ours only), sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 trouble: the stick is pulled out while its track plays; then one without the file of the track that is to be loaded.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
@@ -58,7 +58,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "lists": ("info-du-morceau", "liste-premier-niveau", "couleur-choix", "couleur-message", "couleur-liste", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-colonnes", "liste-recherche"),
+         "lists": ("info-du-morceau", "liste-premier-niveau", "couleur-choix", "couleur-message", "couleur-liste", "liste-morceaux", "liste-plus-loin", "liste-info", "filtre-page", "filtre-liste", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-colonnes", "liste-recherche"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -68,7 +68,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
 LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
 SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur"),
-        "liste-colonnes": "liste-par-tonalite", "boucle-choisie": "lecture", "boucle-au-selecteur": "boucle", **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
+        "liste-colonnes": "liste-par-tonalite", "filtre-page": "liste-morceaux", "filtre-liste": "liste-morceaux", "boucle-choisie": "lecture", "boucle-au-selecteur": "boucle", **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -374,6 +374,17 @@ def run(build, out, folder, covers, exfat, demo, broken, parts):
         shot("liste-info")
         until(lambda: deck.touch(*info), lambda: deck.peek(KIND)[0] != 6, "no INFO")
         time.sleep(1.5)
+        if build:                               # what goes with the track that plays
+            deck.touch(757, 74, 1000)
+            time.sleep(3)
+            deck.touch(715, 140)                # MASTER PLAYER
+            time.sleep(3)
+            shot("filtre-page")
+            deck.touch(27, 26)
+            time.sleep(1.5)
+            shot("filtre-liste")
+            deck.touch(757, 74)
+            time.sleep(2)
         for by, step in (("ARTIST", "liste-par-artiste"), ("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
             until(lambda: deck.touch(769, 26) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
             time.sleep(1)

@@ -82,9 +82,10 @@ static u32 page_turn(void)
     if (ask) { u32 s = ask >> 8 & 255u, v = ask & 255u; page_ask = 0; set(s, v == OTHER ? !setting(s) : v); }
     if (shown_keys) page_want = 0;              /* no room for one over the keyboard */
     if (ui_page == page_want) return 0;
-    int high = sheet(1)->rows, old = ui_page ? sheet(ui_page)->top : high;      /* all end in the same row */
+    int high = sheet(1)->rows, old = ui_page ? sheet(ui_page)->top : high;      /* all end in the same row, but for one that is only over lists */
     ui_page = page_want;
-    int top = ui_page ? sheet(ui_page)->top : high, from = top < old ? top : old, much = ui_page >= PADS ? top - 3 - B->wave[1] : WH;
+    int top = ui_page ? sheet(ui_page)->top : high, from = top < old ? top : old, much = ARE_PADS(ui_page) ? top - 3 - B->wave[1] : WH;
+    if (ui_page) high = sheet(ui_page)->rows;
     if (from < top) picture(0, from, 800, top);
     if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, top, 800, high, 0); chosen[0] = chosen[1] = 0; }
     if (up) {                                   /* the lists go on under it */
@@ -92,7 +93,7 @@ static u32 page_turn(void)
         lists_renew();
     }
     if (tall != much) { tall = much; wave.valid = 0; }
-    if (ui_page >= PADS) shift.open = 0;
+    if (ARE_PADS(ui_page)) shift.open = 0;
     stem = 0xFFFF;
     if (!from) cover.drawn = !cover.there;
     refresh(0, from, 800, high);

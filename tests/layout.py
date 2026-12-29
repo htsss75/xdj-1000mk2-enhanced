@@ -20,13 +20,16 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, "shows 1": 32, "shows 2": 33, "shows 3": 34, "shows 4": 35,
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49, "filter off": 50, "filter on": 51,
+         "by bpm": 52, "by key": 53, "by rating": 54, "by colour": 55, "follows": 56, "filtering": 57, **{f"{i} stars": 57 + i for i in range(1, 6)}, **{f"colour {i}": 62 + i for i in range(1, 9)}}
 PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
 SMALL_STEM = [*range(59, 107), 110, 111, 112, 185, 186, 187], slice(399, 401)      # that line with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23}
 CARD = {"number": 40, "title": 41, "artist": 42, "bpm": 43, "bpm10": 44, "key": 45, "nobody": 46}       # the values of a card
+CONDITIONS = {"bpm": 50, "range": 51, "key": 52, "keys": 53, "count": 54}                                  # the values of TRACK FILTER
+FUNNEL = 716                                                                                             # its button starts at this column of the lists
 CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
 CARD_COVER = 54, 58                                                                                       # its cover, w and h
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14}
@@ -79,7 +82,7 @@ class Layout:
         self.over = tuple(over)                                        # x0, y0, x1, y1
         self.fonts, self.nfonts, *wave, self.look, page = struct.unpack_from("<2I4h2I", b, 80)
         self.wave, self.mate = tuple(wave), struct.unpack_from("<4h", b, 104)
-        info, cards, *pads, colours, letters, lists = struct.unpack_from("<8I", b, 112)
+        info, cards, *pads, colours, letters, lists, conditions, values = struct.unpack_from("<10I", b, 112)
         self.colours = struct.unpack_from("<256H", b, colours)
         n, npairs, at = struct.unpack_from("<2HI", b, letters)         # the letters beyond ASCII, which only the first font has
         self.more, self.plain = letters + 8, b[letters + 8 + 1024:letters + 8 + 1152]
@@ -99,6 +102,12 @@ class Layout:
             pic, hits, end, _, nh, self.pads_top = struct.unpack_from("<2I4H", b, at)
             assert end == self.rows
             self.pads[number] = (np.stack([self._row(pic, y) for y in range(end)]), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)])
+
+        pic, hits, high, _, nh, _ = struct.unpack_from("<2I4H", b, conditions)
+        self.filter = np.stack([self._row(pic, y) for y in range(high)])
+        self.filter_parts = {tuple(h[12:14]): ((h[4] + h[6]) // 2, (h[5] + h[7]) // 2) for h in (struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh))}      # (what, which): its centre
+        nf, nl, fields, lamps = struct.unpack_from("<2H2I", b, values)
+        self.filter_fields, self.filter_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
 
     def _fields(self, at, n):
         out = {}
@@ -306,8 +315,27 @@ class Layout:
         place = slice(y, e), slice(x - 2, end)
         return (*place, out[place])
 
+    def filter_page(self, on, count, bpm, key, keys, spread=6, rating=0, colours=(), by=(), master=False):
+        """TRACK FILTER, the upper 400 rows. on: it does; key, and keys that go with it: as they are written; spread: +- %; by: "bpm", "key", "rating", "colour", what counts"""
+        out = self.filter.copy()
+        lit = [f"by {n}" for n in by] + ["filtering"] * on + ["follows"] * master
+        lit += [f"{i} stars" for i in range(1, rating + 1) if "rating" in by] + [f"colour {i}" for i in colours if "colour" in by]
+        for name in lit:
+            x, y, w, h, picture = self.filter_lamps[LAMPS[name]]
+            out[y:y + h, x:x + w] = picture
+        for name, s in (("bpm", str(bpm)), ("range", f"`{spread} %"), ("key", key), ("keys", "   ".join(keys)), ("count", f"{count} track" + "s" * (count != 1))):
+            f = self.filter_fields[CONDITIONS[name]][0]
+            x0, y0, x1, y1 = f["box"]
+            out[y0:y1, x0:x1] = self._write(f, s, out)
+        return slice(0, len(out)), slice(0, 800), out
+
+    def filter_button(self, on):
+        """on the right of a list's name"""
+        x, y, w, h, picture = self.lamps[LAMPS["filter on" if on else "filter off"]]
+        return slice(y, y + h), slice(x, x + w), picture
+
     def list_title(self, text, number, above=None, colour=0):
-        """the list's name. above: that of the category it is in, over it; colour: the stick's, 1..8"""
+        """the list's name, as far as TRACK FILTER's button may be. above: that of the category it is in, over it; colour: the stick's, 1..8"""
         g, _, f, c, marks = self.geometry()
         c = {**c, "panel": TINT[colour], "grey": c["white"]} if colour else c
         out = np.full((480, 800), c["panel"], np.uint16)
@@ -318,7 +346,7 @@ class Layout:
         if above:
             self._say(out, f["labels"], 0, x, g["crumb_base"], (x, 56, g["title_end"], g["crumb_base"] + 3), c["grey"], above)
         self._say(out, f["letters"], 0, x, base, (x, g["crumb_base"] + 3 if above else 56, g["title_end"], 94), c["white"], text)
-        place = slice(56, 94), slice(g["title"], g["title_end"])
+        place = slice(56, 94), slice(g["title"], FUNNEL - 4)
         return (*place, out[place])
 
     def list_head(self, text, right=None, names=("BPM", "Key"), by=None, time=False):
