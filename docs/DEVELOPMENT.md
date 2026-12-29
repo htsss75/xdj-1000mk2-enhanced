@@ -157,6 +157,8 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
+In memory, three things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (406,080 bytes), 48 small covers for the lists (153,600) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory every five minutes.
+
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 
 Two things pay for this: the original draws its whole waveform again for every picture, and sends 70 buttons and labels to the 2D engine one by one even when none has changed. These are instruction counts, not times: the emulator does not simulate the processor's cache or the speed of its memory.

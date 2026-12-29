@@ -176,6 +176,29 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 
 The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
+## Performance
+
+The XDJ-1000MK2 dates from 2016, and a player has to last a whole night. So the new screens have to be lighter than the ones they replace, and every feature is measured before it stays.
+
+This is how much work the player's processor has to do, compared with the original firmware on the same tracks:
+
+| What you are doing | Original | Enhanced | |
+|---|:---:|:---:|:---:|
+| Playing a track | 100 % | 56 % | **44 % less** |
+| PERFORM page | 100 % | 64 % | **36 % less** |
+| Loading the next track | 100 % | 68 % | **32 % less** |
+| Looking at a list | 100 % | 69 % | **31 % less** |
+| Scrolling fast through a list | 100 % | 81 % | **19 % less** |
+| Reading the details of a track in a list | 100 % | 60 % | **40 % less** |
+
+**Why it is lighter.** The original draws its whole waveform again for every picture, and all its buttons and labels too, even when nothing has moved. This one only draws what has changed. That pays for the three colours, the covers and the second waveform.
+
+**What costs the most.** Scrolling fast through a list, because every new line brings its cover and its texts. Then opening a list, and loading a track. All three last only a moment.
+
+**Memory.** The new screens take a little over half a megabyte, once, of the 69 MB the player has free. Changing tracks, lists, pages or theme over and over takes no more after that.
+
+These numbers come from the emulator. It counts the work precisely, but it cannot say how fast a real player gets through it: that is one of the first things to check on a real one. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#cost).
+
 ## Questions
 
 **Can I install it?**<br>
@@ -191,7 +214,7 @@ No. A player with this screen shows the 3-band waveform of a track on another li
 Only if you ask for another key. Then the player works as it does with MASTER TEMPO on: the tempo slider no longer moves the key. Without a key shift the sound is left as it is; the rest is the screen, and which USB sticks the player can read.
 
 **Will it slow down my player?**<br>
-It shouldn't. In the emulator, the new deck screen takes about half the work of the original one. The player dates from 2016, so every new feature is measured.
+It shouldn't. In the emulator, every screen measured takes less work than the original one, and the deck screen 44 % less: see [Performance](#performance).
 
 **Does it work on other players?**<br>
 No, only on the XDJ-1000MK2 with firmware 1.45.
