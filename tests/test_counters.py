@@ -101,6 +101,7 @@ def test_bars_to_the_finger(player, layout):
     time.sleep(.5)
     player.touch(700, 440, 300)
     player.wait(lambda: player.u32(NEEDLED) == 1, "the needle", 4)
+    time.sleep(.3)                                          # PLAY at the very moment the finger goes up: the firmware drops the count
     pause(player)
     n = player.u32(COUNT)
     assert 16 < n < 1000

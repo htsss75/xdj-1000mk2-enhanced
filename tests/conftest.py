@@ -129,6 +129,10 @@ class Deck:
         self.d.key(spec + ":150")
         time.sleep(.4)
 
+    def shortcut(self):
+        """the key that opens our page of settings, and closes it"""
+        self.key("0x13:0x10")
+
     def touch(self, x, y, ms=250):
         self.d.touch(x, y, ms)
 

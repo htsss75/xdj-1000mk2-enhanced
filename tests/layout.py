@@ -29,14 +29,15 @@ SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, 
 CARD = {"number": 40, "title": 41, "artist": 42, "bpm": 43, "bpm10": 44, "key": 45, "nobody": 46}       # the values of a card
 CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
 CARD_COVER = 54, 58                                                                                       # its cover, w and h
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14}
+OWN = {"key": (1, 3), "wave": (3, 3), "phase": (9, 3), "vinyl": (27, 2), "times": (54, 2), "artists": (108, 2)}      # ours, in one byte of the player's settings: worth, how many values
 BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
 # the firmware's own shades: the waveform's, and those of the back and the front of its overview
 BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
 BACKS = (0x0A4E, 0x0B11, 0x0377, 0x0C55, 0x5C95, 0x6C97, 0x6C97, 0x9D77)
 FRONTS = (0x1313, 0x1417, 0x0C9F, 0x15DD, 0x7E1C, 0x961F, 0x961F, 0xD75F)
 # the buttons at the top
-BROWSE, TAG_LIST, INFO, MENU, PERFORM, LINK, REKORDBOX, SHORTCUT = [(x, 26) for x in (421, 474, 523, 572, 629, 684, 736, 779)]
+BROWSE, TAG_LIST, INFO, PERFORM, LINK, REKORDBOX, MENU = [(x, 26) for x in (472, 525, 574, 629, 684, 736, 779)]
 
 
 def written(s):
@@ -44,6 +45,12 @@ def written(s):
     for a, b in (("e\u0301", "\u00e9"), ("\u2019", "'"), ("\u2013", "-"), ("\u65e5\u672c", "??")):
         s = s.replace(a, b)
     return s
+
+
+def own(byte, name):
+    """what that byte says about a setting of ours. A byte that is none of ours: as the player comes"""
+    worth, few = OWN[name]
+    return (byte - 20) // worth % few if 20 <= byte < 236 else 0
 
 
 class Layout:
@@ -172,7 +179,7 @@ class Layout:
     # ---- the lists
     def geometry(self):
         """(sizes and places by name, fonts, colours, {number of a kind of line: (letter of the pictures, category?, name, label)})"""
-        names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text less less_text bar bar_wide head head_high head_base "
+        names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text less less_text time time_end bar bar_wide head head_high head_base "
                  "title title_base title_end crumb_base under_base cats_end sort").split()
         v = struct.unpack_from(f"<{len(names) + 8}h8B12HI", self.b, self.lists)
         n = len(names) + 8
@@ -188,9 +195,9 @@ class Layout:
         x0, y0, x1, y1 = box
         out[y0:y1, x0:x1] = self._write(dict(font=font, align=align, x=x, y=base, box=box, col=colour), s, out, None, not align)
 
-    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False, short=False):
+    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False, short=False, time=None):
         """line r, 1..7, of a list as the player has to paint it: (rows, columns, picture). With tracks, their cover's place is left black.
-        dim: what is in the chosen category; bpm and key, or wide: the text on the right; rolled: the end of a text that is too long;
+        dim: what is in the chosen category; bpm and key, or wide: the text on the right; time: how long it is, with those two; rolled: the end of a text that is too long;
         short: the panel about the chosen track is beside it"""
         g, _, f, c, marks = self.geometry()
         out = np.zeros((480, 800), np.uint16)
@@ -201,7 +208,7 @@ class Layout:
         if text:
             less = 0 if tracks else g["icon"] - g["art"] - 12
             three = bpm is not None and wide is not None
-            right = g["less"] if three else g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["sort"] - 2 if short else g["end"]
+            right = g["less"] if three else g["time"] if time is not None else g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["sort"] - 2 if short else g["end"]
             icon = c["green"] if loaded or number == 0x34 else c["grey"] if dim else c["white"] if chosen else c["soft"]
             x, size = g["icon"] - less, self._glyph(f["small"], " ")[5] // 64
             self._say(out, f["small"], 0, x, y + 30, (x, y + 9, x + size, y + 31), icon, chr(marks[0x5A if loaded else number][0]))
@@ -215,9 +222,11 @@ class Layout:
                 self._say(out, f["letters"], 2, g["bpm_end"], base, (g["bpm"] + 2, y, g["key"] - 2, e), ink, bpm)
                 self._say(out, f["letters"], 0, g["key_text"], base, (g["key_text"], y, g["end"], e), c["green"] if goes else ink, key)
             if wide is not None:
-                self._say(out, f["letters"], 0, g["less_text" if three else "wide_text"], base, (g["less_text" if three else "wide_text"], y, g["bpm"] - 2 if three else g["end"], e), ink, wide)
+                self._say(out, f["letters"], 0, g["less_text" if three else "wide_text"], base, (g["less_text" if three else "wide_text"], y, g["bpm" if time is None else "time"] - 2 if three else g["end"], e), ink, wide)
+            if time is not None:
+                self._say(out, f["letters"], 2, g["time_end"], base, (g["time"] + 2, y, g["bpm"], e), ink, time)
             if not chosen:
-                for x in ([g["bpm"], g["key"]] if bpm is not None else []) + ([g["less" if three else "wide"]] if wide is not None else []):
+                for x in ([g["bpm"], g["key"]] if bpm is not None else []) + ([g["less" if three else "wide"]] if wide is not None else []) + ([g["time"]] if time is not None else []):
                     out[y:e, x] = c["hair"]
             if tracks:
                 out[y:e, g["art"]:g["art"] + 40] = 0
@@ -251,17 +260,20 @@ class Layout:
         place = slice(56, 94), slice(g["title"], g["title_end"])
         return (*place, out[place])
 
-    def list_head(self, text, right=None, names=("BPM", "Key"), by=None):
-        """the row with the columns' names. right: None, "bpm", "wide", "info" (that panel is there) or "all" (names: three); by: which of the names the list is sorted by"""
+    def list_head(self, text, right=None, names=("BPM", "Key"), by=None, time=False):
+        """the row with the columns' names. right: None, "bpm", "wide", "info" (that panel is there) or "all" (names: three); by: which of the names the list is sorted by; time: that column is there too"""
         g, _, f, c, _ = self.geometry()
         out = np.full((480, 800), c["panel"], np.uint16)
         y, e, base = g["head"], g["head"] + g["head_high"], g["head"] + g["head_base"]
         blue = lambda n: 0x4D7F if n == by else c["white"]
-        self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, {None: g["end"], "bpm": g["bpm"], "wide": g["wide"], "all": g["less"], "info": g["sort"] - 2}[right], e), c["white"], text)
+        self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, {None: g["end"], "bpm": g["time" if time else "bpm"], "wide": g["wide"], "all": g["less"], "info": g["sort"] - 2}[right], e), c["white"], text)
         if right == "all":
-            self._say(out, f["heads"], 0, g["less_text"], base, (g["less"] + 2, y, g["bpm"], e), 0x4D7F, names[0])
+            self._say(out, f["heads"], 0, g["less_text"], base, (g["less"] + 2, y, g["time" if time else "bpm"], e), blue(names[0]), names[0])
             out[y:e, g["less"]:g["less"] + 2] = c["hair"]
             names = names[1:]
+        if time:
+            self._say(out, f["heads"], 2, g["time_end"], base, (g["time"] + 2, y, g["bpm"], e), c["white"], "Time")
+            out[y:e, g["time"]:g["time"] + 2] = c["hair"]
         if right in ("bpm", "all"):
             self._say(out, f["heads"], 2, g["bpm_end"], base, (g["bpm"] + 2, y, g["key"], e), blue(names[0]), names[0])
             self._say(out, f["heads"], 0, g["key_text"], base, (g["key"] + 2, y, g["end"], e), blue(names[1]), names[1])

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import LENMS, POSMS, STICK
-from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, RGB, SHORTCUT, SOON, SPLIT, STEM
+from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, RGB, SOON, SPLIT, STEM, own
 from test_screen import clock, shows
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
@@ -16,6 +16,7 @@ PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x0
 MEMORY, DELETE = (748, 190), (675, 190)                     # on the original screen
 HOT_A, HOT_B, CALL_BACK, CUE = (113, 223), (194, 223), (24, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
+STATE = 0x0D5B0E34                                      # 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point
 CLOSE, PACKED, SMALL = (27, 26), 0x0D737C88, 0x0DA7AB10     # the page's cross; the settings; the firmware's overview
 
 
@@ -75,11 +76,10 @@ def assert_drawn(player, layout, stick, kind=BANDS, timeout=5, needle=None):
 
 def choose(player, layout, value, setting="wave"):
     """on the page of settings. Waveform: 3BAND 0, RGB 1, BLUE 2"""
-    bit, few = {"key": (0, 3), "wave": (2, 3), "phase": (4, 3), "vinyl": (7, 1)}[setting]
     def up():
         return player.u32(player.u32(0x0A000028))
-    for spot, done in ((SHORTCUT, up), (layout.spot(setting, value), lambda: player.bytes(PACKED + 7, 1)[0] >> bit & few == value), (CLOSE, lambda: not up())):
-        player.touch(*spot, 150)
+    for spot, done in ((None, up), (layout.spot(setting, value), lambda: own(player.bytes(PACKED + 7, 1)[0], setting) == value), (CLOSE, lambda: not up())):
+        player.touch(*spot, 150) if spot else player.shortcut()
         player.wait(done, f"the page, for {setting} {value}", 4)
         time.sleep(.3)
 
@@ -120,11 +120,12 @@ def moves(player):
 
 
 def pause(player):
+    """stopped, and not only slow: with other emulators beside it, it may stand still for a moment while it plays"""
     for _ in range(4):                                      # a key may be missed
-        if not moves(player):
-            return
+        if player.u32(STATE) not in (3, 4) and not moves(player):
+            return time.sleep(.3)
         player.key(PLAY)
-        time.sleep(.3)
+        time.sleep(.5)
     assert not moves(player), "it does not stop"
 
 
@@ -134,6 +135,21 @@ def play(player):
             return
         player.key(PLAY)
     assert moves(player), "it does not play"
+
+
+def jump(player, part):
+    """a finger on the overview of a stopped track. The emulated deck, when it is slow, loses a touch, or a jump a moment later"""
+    there = lambda: abs(player.u32(WAVEPOS) / player.u32(TRACK) - part) < .015
+    for _ in range(4):
+        player.touch(round(OVER + OVER_WIDTH * part), 440, 400)
+        t = time.time()
+        while time.time() - t < 3 and not there():
+            time.sleep(.1)
+        time.sleep(.8)
+        if there():
+            return
+        pause(player)
+    pytest.fail(f"no jump to {part:.0%} of the track")
 
 
 def remember(player):
@@ -278,8 +294,7 @@ def test_overview_follows_a_jump(track, layout, stick):
     time.sleep(.5)
     pause(track)
     for part in (.8, .3):
-        track.touch(round(OVER + OVER_WIDTH * part), 440, 400)
-        track.wait(lambda: abs(track.u32(WAVEPOS) / track.u32(TRACK) - part) < .015, f"{part:.0%} of the track", 4)
+        jump(track, part)
         assert_drawn(track, layout, stick)
 
 
@@ -429,7 +444,7 @@ def test_another_look_at_once(track, layout, stick):
         return s[BOTTOM[1] + 1:BOTTOM[1] + 13, OVER:OVER + OVER_WIDTH]      # above the track itself
     old = marks(track.screen())
     assert old.any()
-    track.touch(*SHORTCUT, 150)
+    track.shortcut()
     time.sleep(.8)
     for value in (1, 2, 0):
         track.touch(*layout.spot("wave", value), 150)

@@ -1,6 +1,6 @@
-/* facts.c -- BPM and key of the tracks in a list (part of lists.c).
+/* facts.c -- BPM, key, length and artist of the tracks in a list (part of lists.c).
  *
- * The firmware's lists have one text beside the title at most, and these two only when
+ * The firmware's lists have one text beside the title at most, and BPM and key only when
  * the list is sorted by one of them. But the task that reads the lists knows which track
  * each line is, and whether its key goes with that of the track that is loaded. So we ask
  * the database for the rest, with the question of cards.c: one track at a time, only for
@@ -19,7 +19,7 @@
 #define ALIKE    24u                /* so many letters of a title are compared */
 #define NO_REPLY 300u               /* pictures, for an answer */
 
-typedef struct { u32 source, id, sum, used; u16 bpm, key[9]; } fact_t;      /* bpm x10. Both empty: there is nothing to know */
+typedef struct { u32 source, id, sum, used; u16 bpm, secs, key[9], artist[33]; } fact_t;      /* bpm x10. All empty: there is nothing to know */
 static int is_track(u32 number);    /* lists.c. What SEARCH finds is mixed */
 static fact_t fact[FACTS];
 static struct {
@@ -68,8 +68,9 @@ static void facts_keep(const detail_t *d)       /* d 0: no answer has come */
     int right = d && d->id == facts.id && d->source == facts.source && title_sum((u32)d->title) == facts.sum;
     f->source = facts.source; f->id = facts.id; f->sum = facts.sum; f->used = ui_count[0];
     f->bpm = right && d->bpm < 65536u * 10u ? (u16)(d->bpm / 10u) : 0;
-    f->key[0] = 0;
-    if (right) copy_text(f->key, d->key, 9);
+    f->secs = right && d->secs < 6000u ? (u16)d->secs : 0;
+    f->key[0] = f->artist[0] = 0;
+    if (right) { copy_text(f->key, d->key, 9); copy_text(f->artist, d->artist, 33); }
     facts.id = 0; facts.count++;
 }
 

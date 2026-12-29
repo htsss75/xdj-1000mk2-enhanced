@@ -37,9 +37,11 @@ Same player, same buttons, same rekordbox sticks.
 | ![Original PERFORM screen](docs/before-perform.png) | ![New page of pads under the waveform](docs/after-perform.png) |
 | *PERFORM* | *All eight hot cues, with loops from 1/4 to 32 beats* |
 | ![Original track list](docs/before-browse.png) | ![New track list](docs/after-browse.png) |
-| *Tracks sorted by key* | *The same list, with the matching keys in green* |
+| *Tracks sorted by key* | *The same list, matching keys in green. Artist and time are optional* |
+| ![Original search](docs/before-search.png) | ![New search](docs/after-search.png) |
+| *A search* | *The same search: artist, BPM and key of every result at a glance* |
 | ![Original settings, in the UTILITY menu](docs/before-settings.png) | ![New settings page](docs/after-settings.png) |
-| *Settings, in the UTILITY menu* | *Settings, one tap away* |
+| *Settings, in the UTILITY menu* | *Settings, on the SHORTCUT button* |
 
 Same track, same moment, same cues on both sides.
 
@@ -64,9 +66,9 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Mix in key.** Touch the key to move your track by semitones, without touching its tempo. Or tap KEY SYNC, and it takes the smallest step that fits the track on the other player.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
 - **Pads made for fingers.** Tap PERFORM for all eight hot cues in their rekordbox colours, with loops or beat jumps below. The waveform, the time and the tempo stay where they are, and the pads are bigger than the original buttons.
-- **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are.
+- **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Search results look the same, right above the keyboard.
 - **Loops without looking for a pad.** Hold TAG TRACK and turn the rotary selector: the length changes, even while the loop runs. A push starts it, another one ends it.
-- **Your settings, one tap away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, brightness and more on one page, while the track keeps playing below. The player remembers them.
+- **Your settings, one press away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, columns of the lists, brightness and more on one page, on the player's SHORTCUT button, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are on the PERFORM page, one tap away.
 
 ## What works today
@@ -128,9 +130,8 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Whole covers next to the tracks, instead of a slice | ✅ | ⏳ |
 | BPM and key in columns of their own, in every list of tracks | ✅ | ⏳ |
 | Keys that match the track you are playing, in green | ✅ | ⏳ |
-| Search results in the same look, BPM and key included | ✅ | ⏳ |
-| Length of the tracks in the lists | ⬜ | ⬜ |
-| Choice of columns | ⬜ | ⬜ |
+| Artist and length of the tracks as extra columns, if you want them | ✅ | ⏳ |
+| Search results in the same look, with artist, BPM and key | ✅ | ⏳ |
 | Full-screen lists | ⬜ | ⬜ |
 | Covers in the album list | ⬜ | ⬜ |
 | More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⏳ |
@@ -147,6 +148,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Touch buttons that light up under your finger | ✅ | ⏳ |
 | exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
+| One menu button, the three lines at the top right, for the menu of each screen | ✅ | ⏳ |
 | Light theme | ⬜ | ⬜ |
 | Coloured title bar and headers | ⬜ | ⬜ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
@@ -157,7 +159,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
 | **An update you can install** | ⬜ | ⬜ |
 
-The search keyboard, the INFO screen of the loaded track and the UTILITY menu are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. The search keyboard, the INFO screen of the loaded track, that track's menu and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Questions
 

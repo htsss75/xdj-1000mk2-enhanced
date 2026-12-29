@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, MODEW, POSMS, STICK
-from layout import BOTTOM, BROWSE, KEY, MENU, PERFORM, SHORTCUT, SMALL_STEM, near
+from layout import BOTTOM, BROWSE, KEY, MENU, PERFORM, SMALL_STEM, near
 from test_page import CLOSE, PAGE, ours
 from test_screen import lamp, shows
 from test_wave import CUE, EXIT, MARKS, TRACK, flags, pause, play, wave_state
@@ -249,9 +249,9 @@ def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
     for spot, back, there in ((BROWSE, (110, 26), lambda: track.u32(MODEW) == 2), (MENU, (567, 37), lambda: track.bytes(POPUP, 1)[0] & 8),
-                              (SHORTCUT, CLOSE, lambda: page(track) == 1)):
-        track.touch(*spot)
-        track.wait(there, f"what {spot} opens", 4)
+                              (None, CLOSE, lambda: page(track) == 1)):
+        track.touch(*spot) if spot else track.shortcut()
+        track.wait(there, f"what {spot or 'the key'} opens", 4)
         time.sleep(.8)
         track.touch(*back)
         track.wait(lambda: page(track) == 5 and shown(track, layout), "the pads", 5)
@@ -277,7 +277,7 @@ def test_call(player, layout, tmp_path):
     for k in (1, 4):
         tap(player, layout, "hot", k, lambda: k in hots(player), f"hot cue {k}")
         time.sleep(1)
-    player.touch(*SHORTCUT)
+    player.shortcut()
     time.sleep(.8)
     player.touch(*layout.spot("hotload", 0))
     time.sleep(.6)

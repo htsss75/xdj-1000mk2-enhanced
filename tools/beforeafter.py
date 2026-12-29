@@ -9,7 +9,7 @@ Each picture is taken at the same step of the same story: a stick with keys and 
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: a stick with more tracks, all of
-them, sorted by artist, BPM and key, the window for that, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
+them, sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
@@ -56,7 +56,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-recherche"),
+         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-colonnes", "liste-recherche"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -66,7 +66,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
 LINKED = "link", "sync", "other", "cards", "shift"
 # the original's picture for a step it does not have
 SAME = {**dict.fromkeys(STEPS["colours"] + STEPS["title"], "pause"), **dict.fromkeys(STEPS["other"] + STEPS["shift"], "autre-lecteur"),
-        "boucle-choisie": "lecture", "boucle-au-selecteur": "boucle", **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
+        "liste-colonnes": "liste-par-tonalite", "boucle-choisie": "lecture", "boucle-au-selecteur": "boucle", **dict.fromkeys(STEPS["pads"], "perform"), "pads-beat-jump": "perform-beat-jump"}
 DETAIL, WHOLE = (b"PWV3", b"PWV5", b"PWV7"), (b"PWAV", b"PWV2", b"PWV4", b"PWV6")     # waveforms: 150 columns a second; a fixed number
 
 
@@ -188,8 +188,7 @@ def run(build, out, folder, covers, exfat, demo, parts):
         """on our page of settings; page: its picture, before and after"""
         sys.path.append(os.path.join(ROOT, "deck"))
         import design
-        deck.touch(779, 26)
-        time.sleep(1)
+        key("0x13:0x10", 1)                     # SHORTCUT
         if page:
             shot(page)
         for name, value in settings:
@@ -353,13 +352,18 @@ def run(build, out, folder, covers, exfat, demo, parts):
         until(lambda: deck.touch(*info), lambda: deck.peek(KIND)[0] != 6, "no INFO")
         time.sleep(1.5)
         for by, step in (("ARTIST", "liste-par-artiste"), ("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
-            until(lambda: deck.touch(746, 74) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
+            until(lambda: deck.touch(769, 26) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
             time.sleep(1)
             if by == "ARTIST":
                 shot("liste-tri")
             turn(SORT_LINE[by] - line(1))
             key("0x11:0x01", 3, 300)
             shot(step)
+        if build:
+            choose(("artists", 1), ("times", 1))
+            time.sleep(4)
+            shot("liste-colonnes")
+            choose(("artists", 0), ("times", 0))
         key("0x13:0x04", 3)
         while deck.peek(cell + 0x220 * line() - 0x14)[0] & 255 != SEARCH:
             turn(1)
@@ -532,7 +536,9 @@ def linked(build, out, folder, covers, parts):
             sys.path.append(os.path.join(ROOT, "deck"))
             import design
             for value, name in ((1, "-type-1"), (2, "-type-2"), (0, None)):
-                for x, y, w, h in ((779, 26, 0, 0), next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS["phase"], value)), (27, 26, 0, 0)):
+                one.key("0x13:0x10:150")
+                time.sleep(1)
+                for x, y, w, h in (next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS["phase"], value)), (27, 26, 0, 0)):
                     one.touch(x + w // 2, y + h // 2)
                     time.sleep(1)
                 if name:
@@ -541,7 +547,7 @@ def linked(build, out, folder, covers, parts):
 
     def cards():
         together(0)
-        one.touch(*((523, 26, 1500) if build else (433, 37, 1500)))
+        one.touch(*((574, 26, 1500) if build else (433, 37, 1500)))       # INFO, held
         time.sleep(6)
         one.shot(os.path.join(out, "page-link-info.png"))
         one.touch(*((27, 26) if build else (433, 37)))

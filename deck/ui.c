@@ -208,8 +208,8 @@ static int step(u32 f, const char *s)       /* from this letter to the next */
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
-enum { OWN_KEY = 0, OWN_WAVE = 2, OWN_PHASE = 4 };
-static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours, how the other player is shown */
+enum { OWN_KEY, OWN_WAVE, OWN_PHASE, OWN_VINYL, OWN_TIMES, OWN_ARTISTS };
+static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours, how the other player is shown, the instant release, two more columns in lists */
 static struct { u32 who, known; int ms; } partner;     /* see mate.c. Whose waveform or beats are seen, 0: nobody's; our beat so much after its beat, known for so many pictures */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }

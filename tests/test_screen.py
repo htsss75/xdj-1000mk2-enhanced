@@ -132,7 +132,7 @@ def test_the_eye_hides_the_title(player, layout):
     def state(is_hidden):
         s = player.screen()
         return lamp(s, layout, "title hidden") == is_hidden and shows(s, layout, "title", "" if is_hidden else player.title())
-    assert state(False)
+    player.wait(lambda: state(False), "the title", 4)
     player.touch(*EYE, 150)
     player.wait(lambda: state(True), "no title", 3)
     assert np.array_equal(cover(), layout.background[6:47, 62:102])

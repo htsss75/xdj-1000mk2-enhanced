@@ -106,7 +106,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "plays": 40, "stands": 41, "is master": 42, "is synced": 43,                       # on a card
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
          "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14}
 OTHER = 255         # as a value: the other one of two
 
 
@@ -237,8 +237,9 @@ class Screen:
         self.touch((x, y, x + w - 1, y + h - 1), choice=(SETTINGS[setting], value), area=area)
 
 
-def menu_icon(s):
-    """opens the page of settings, and closes it"""
+def menu_icon(s, area):
+    """as on the 1500X, the menu of the screen one is on: the firmware's own button for that, and UTILITY when it is held"""
+    s.touch((763, 0, 799, 52), (567, 37), area=area)
     for y in (16, 26, 36):
         s.box(767, y, 791, y + 1, (190, 190, 190))
 
@@ -306,17 +307,17 @@ def build():
     s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
     note(s, 77, 34, (160, 160, 160))
     s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-    s.live("title", 124, 26, (122, 4, 388, 32), *LETTERS[:2], track=LETTERS[2])
+    s.live("title", 124, 26, (122, 4, 439, 32), *LETTERS[:2], track=LETTERS[2])
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE_GREY)
     s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
     s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    s.lamp("title hidden", (368, 35, 387, 48), lambda: eye(s, 378, 42, True), lambda: eye(s, 378, 42, False))
-    s.touch((368, 35, 387, 48), eye=True, area=(332, 14, 392, 57))
-    x = 394
-    for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)), (["MENU"], 48, (567, 37)),
+    s.lamp("title hidden", (419, 35, 438, 48), lambda: eye(s, 429, 42, True), lambda: eye(s, 429, 42, False))
+    s.touch((419, 35, 438, 48), eye=True, area=(375, 14, 443, 57))
+    x = 445
+    for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)),
                         (["PERFORM"], 60, (712, 37)), (["LINK"], 44, (51, 161)), (["REKORD", "BOX"], 53, (51, 60))):
         area = x - 2, 0, min(x + w + 1, 760), 57
         if name == ["PERFORM"]:                                 # a page of ours, see build_pads()
@@ -327,8 +328,7 @@ def build():
             s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == ["INFO"] else 0)
             s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
         x += w + 3
-    menu_icon(s)
-    s.touch((763, 0, 799, 52), page=1, area=(760, 0, W, 57))
+    menu_icon(s, (760, 0, W, 57))
     # ---- phase row
     def call(looping):                                          # in a loop the same two buttons halve and double it
         s.text(44.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
@@ -392,7 +392,7 @@ def build():
     s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
     for name, look in (("none", dict(fill=(34, 34, 34), col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
         s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
-    s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 332, 57))
+    s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
     for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
         s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
     # ---- info row
@@ -463,10 +463,11 @@ LISTS = dict(y=120, high=40, x=64, end=784,     # the lines: first row, how high
              art=64, icon=110, text=136, base=27,                       # in a line: cover (40 x 40), small picture, text, baseline
              bpm=612, bpm_end=684, key=696, key_text=708,               # the lines left of the BPM and of the key, where one ends and the other starts
              wide=528, wide_text=540,                                   # the same for another second column,
-             less=404, less_text=416,                                   # and when BPM and key come after it
+             less=404, less_text=416,                                   # and when BPM and key come after it: there, or left of the time, if that is wanted
+             time=538, time_end=602,
              bar=789, bar_wide=6,                                       # where in the list it is
              head=96, head_high=24, head_base=17,                       # the names of the columns
-             title=78, title_base=81, title_end=680, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
+             title=78, title_base=81, title_end=792, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
              cats=60, sort=440)                                                   # the left column: how wide
 CATS = [96 + 304 * k // 7 for k in range(8)]    # its seven places
 HEADS, LABELS, SMALL, LARGE = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 26, 0)
@@ -496,8 +497,7 @@ def build_lists(s):
     info = lambda on: lambda: p.button(652, 6, 735, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
     p.lamp("info", (652, 6, 735, 46), info(False), info(True))
     p.touch((652, 6, 735, 46), (433, 37), area=(650, 0, 738, 57), hold=2)
-    menu_icon(p)
-    p.touch((763, 0, 799, 52), page=1, area=(740, 0, W, 57))
+    menu_icon(p, (738, 0, W, 57))
     # ---- the list's name, and back
     p.box(0, 54, 799, 94, PANEL)
     p.box(6, 58, 66, 90, BUTTON, None, 14)
@@ -505,8 +505,6 @@ def build_lists(s):
     p.img.paste(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
     p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
     p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
-    p.button(700, 59, 792, 89, ["MENU"], 10.5, track=0.3)
-    p.touch((700, 59, 792, 89), (567, 37), area=(686, 57, W, 96))
     p.box(g["x"], g["head"], 799, g["y"] - 2, PANEL)
     p.touch((0, CATS[0], g["cats"], CATS[7] - 1), lines=(CATEGORIES, 0), area=(0, CATS[0], g["x"], CATS[7]))
     p.touch((g["bar"], g["y"], W - 1, CATS[7] - 1), lines=(SCROLL, 0), area=(g["end"] - 14, g["y"] - 8, W, CATS[7]))
@@ -572,16 +570,14 @@ RAINBOW = [(231, 30, 30), (243, 112, 33), (222, 222, 50), (108, 186, 69), (40, 1
 ROWS = 337                                      # of the page of settings: down to the info row
 
 
-def head(p, name, menu):
-    """a page's title, and what closes it. menu: the page the lines on the right open"""
+def head(p, name):
+    """a page's title, and what closes it"""
     p.box(0, 0, 799, 52, PANEL)
     p.box(14, 13, 40, 39, (58, 58, 58), None, 13)
     for d in (-1, 1):
         p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
     p.touch((0, 0, 53, 52), page=0, grow=0)
     p.text(57, 33, name, "medium", 19, WHITE)
-    menu_icon(p)
-    p.touch((763, 0, 799, 52), page=menu, grow=0)
 
 
 CARD_TOP, CARD_HIGH, CARD_PITCH, CARDS = 59, 88, 93, 3
@@ -592,7 +588,7 @@ def build_cards(s):
     """the page about the other players: three cards that look alike. s: the screen, for its fonts"""
     p = Screen()
     p.fonts = s.fonts
-    head(p, "LINK INFO", 1)
+    head(p, "LINK INFO")
     template = p.fields, p.lamps
     for i in range(CARDS):
         y = CARD_TOP + i * CARD_PITCH
@@ -633,7 +629,7 @@ def build_cards(s):
 
 def build_page():
     p = Screen()
-    head(p, "SHORTCUT", 0)
+    head(p, "SHORTCUT")
     p.box(452, 64, 789, 325, PANEL)
     one, two, three = 80, 168, 256
     p.switch(20, one, "Time Mode", "time", (("REMAIN", 1), ("TIME", 0)))
@@ -648,6 +644,8 @@ def build_page():
     p.switch(472, 141, "Phase Meter", "phase", (("WAVE", 0), ("TYPE 1", 1), ("TYPE 2", 2)), PANEL, high=38)
     p.switch(472, 205, "Key", "key", (("AUTO", 0), ("Am", 1), ("8A", 2)), PANEL, high=38)
     p.switch(664, 205, "Vinyl Release", "vinyl", (("KNOB", 0), ("INSTANT", 1)), PANEL, high=38)
+    p.switch(664, 77, "Artist in Lists", "artists", (("OFF", 0), ("ON", 1)), PANEL, high=38)
+    p.switch(664, 141, "Time in Lists", "times", (("OFF", 0), ("ON", 1)), PANEL, high=38)
     p.text(473, 270, "LCD Brightness", "regular", 11, SOFT)
     for x, k in ((478, 0), (762, 1)):                           # a small sun and a large one
         r = 2 + k

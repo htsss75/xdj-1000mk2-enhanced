@@ -27,6 +27,7 @@
 #define PIC_SOURCES  0x63u          /* the level above: which player or stick */
 #define PIC_LOADED   0x5Au
 #define PIC_BPMS     0x85u          /* sorted by them */
+#define PIC_TIMES    0x92u
 #define PIC_KEYS     0x8Bu
 #define SORTED       0x4D7Fu        /* a lighter blue, for the name of that column */
 #define PIC_SEARCH   0x91u
@@ -35,7 +36,7 @@
 
 #include "facts.c"
 
-typedef struct { s16 y, high, x, end, art, icon, text, base, bpm, bpm_end, key, key_text, wide, wide_text, less, less_text, bar, bar_wide, head, head_high, head_base,
+typedef struct { s16 y, high, x, end, art, icon, text, base, bpm, bpm_end, key, key_text, wide, wide_text, less, less_text, time, time_end, bar, bar_wide, head, head_high, head_base,
                  title, title_base, title_end, crumb_base, under_base, cats_end, sort, cats[8];
                  u8 letters, heads, labels, small, large, pad[3];
                  u16 odd, even, lit, open, white, green, grey, hair, panel, thumb, soft, nmarks;
@@ -58,7 +59,8 @@ static struct {
     u8 info;                        /* the panel about the chosen track is there; its lines are in sort[] */
     u32 art;                        /* the cover in it */
     u32 facts;                      /* how many answers there were when the columns were painted */
-    u8 cells[LINES + 1u];           /* 1 its key goes, 2 BPM and key are there */
+    u8 cells[LINES + 1u];           /* 1 its key goes, 2 what we ask for is there */
+    u32 all;                        /* what every line depends on: if that is another, all are painted */
 } seen;
 
 /* The chosen line's text, if it is too long for its column, goes to and fro as on the original: it waits, moves on
@@ -219,22 +221,28 @@ static int bpm_and_key(u32 at, char *bpm, u16 *key)
     return 1;
 }
 
-enum { NO_COLUMN, BPM_KEY, WIDE, ALL };         /* ALL: a text, and these two */
+enum { NO_COLUMN = 0, BPM_KEY = 1, WORDS = 2, TIMES = 4, ARTISTS = 8 };       /* WORDS: the firmware's text, what the list is sorted by. The last two if they are wanted, see page.c */
 static u32 right_column(void)       /* what stands on the right in this list */
 {
     u32 kind = typing() ? 3u : R32(KIND);       /* there the firmware tells about the chosen line instead */
     if (kind != 3u && kind != 4u) return NO_COLUMN;
-    if (kind == 3u) return facts_source() ? BPM_KEY : NO_COLUMN;
+    u32 ask = facts_source(), more = !ask ? 0 : (own(OWN_TIMES) ? TIMES : 0) | (own(OWN_ARTISTS) || typing() ? ARTISTS : 0);     /* in SEARCH the firmware tells the artist too */
+    if (kind == 3u) return ask ? BPM_KEY | more : NO_COLUMN;
     char bpm[8];
     u16 key[24];
-    for (u32 r = 1; r <= LINES; r++) if (R16(TEXT(1, r) + 2u)) return bpm_and_key(TEXT(1, r), bpm, key) ? BPM_KEY : facts_source() ? ALL : WIDE;
-    return BPM_KEY;
+    for (u32 r = 1; r <= LINES; r++) if (R16(TEXT(1, r) + 2u)) {
+        if (bpm_and_key(TEXT(1, r), bpm, key)) return BPM_KEY | more;
+        return !ask ? WORDS : BPM_KEY | WORDS | (picture_no(1, 0) == PIC_TIMES ? 0 : more & TIMES);        /* in the artist's place */
+    }
+    return BPM_KEY | more;
 }
-static int from_facts(u32 columns) { return columns == ALL || (columns == BPM_KEY && (R32(KIND) == 3u || typing())); }
+static int asked_for(u32 columns) { return R32(KIND) != 4u || typing() || columns & WORDS; }      /* BPM and key, not as the firmware's text */
+static int from_facts(u32 columns) { return columns & (TIMES | ARTISTS) || (columns & BPM_KEY && asked_for(columns)); }
 static int column_at(u32 columns)   /* where the first one starts */
 {
     const lists_t *g = lists();
-    return columns == BPM_KEY ? g->bpm : columns == WIDE ? g->wide : columns == ALL ? g->less : g->end;
+    if (!(columns & BPM_KEY)) return columns ? g->wide : g->end;
+    return columns & (WORDS | ARTISTS) ? g->less : columns & TIMES ? g->time : g->bpm;
 }
 
 static u32 cell_state(u32 r)        /* of seen.cells[] */
@@ -243,18 +251,36 @@ static u32 cell_state(u32 r)        /* of seen.cells[] */
     return at ? (R8(at + 0x11u) != 0) | (u32)(fact_of(facts_source(), R32(at), title_sum(at + 0x14u)) != 0) << 1 : 0;
 }
 
-/* BPM and key of a line */
+/* artist, length, BPM and key of a line */
 static void cells_paint(u32 r, u32 columns, u32 ink, u32 back)
 {
     const lists_t *g = lists();
     int y = line_y(r), e = y + g->high, base = y + g->base, goes;
     char bpm[8], s[40];
     u16 key[24];
+    const fact_t *f = 0;
+    u32 hair = back == g->lit ? back : g->hair;
     bpm[0] = 0; key[0] = 0;
     if (from_facts(columns)) {
         u32 at = item(r);
-        const fact_t *f = at ? fact_of(facts_source(), R32(at), title_sum(at + 0x14u)) : 0;
+        f = at ? fact_of(facts_source(), R32(at), title_sum(at + 0x14u)) : 0;
         seen.cells[r] = (u8)cell_state(r);
+    }
+    if (columns & ARTISTS) {
+        int to = columns & TIMES ? g->time : g->bpm;
+        *letters(f ? f->artist : 0, f ? 32 : 0, s) = 0;
+        fill(g->less, y, g->less + 1, e, hair); fill(g->less + 1, y, g->less_text, e, back);
+        say(g->letters, 0, g->less_text, base, g->less_text, y, to - 2, e, ink, back, s);
+        fill(to - 2, y, to, e, back);
+    }
+    if (columns & TIMES) {
+        char *o = s;
+        if (f && f->secs) { if (f->secs < 600u) *o++ = '0'; o = num(o, f->secs / 60u); *o++ = ':'; *o++ = (char)('0' + f->secs % 60u / 10u); *o++ = (char)('0' + f->secs % 10u); }
+        *o = 0;
+        fill(g->time, y, g->time + 1, e, hair); fill(g->time + 1, y, g->time + 2, e, back);
+        say(g->letters, 2, g->time_end, base, g->time + 2, y, g->bpm, e, ink, back, s);
+    }
+    if (asked_for(columns)) {
         goes = seen.cells[r] & 1u;
         if (f) {
             char *o = bpm;
@@ -265,7 +291,6 @@ static void cells_paint(u32 r, u32 columns, u32 ink, u32 back)
         if (!bpm_and_key(TEXT(1, r), bpm, key)) bpm[0] = 0, key[0] = 0;
         goes = picture_no(1, r) == PIC_GOES;
     }
-    u32 hair = back == g->lit ? back : g->hair;
     fill(g->bpm, y, g->bpm + 1, e, hair); fill(g->bpm + 1, y, g->bpm + 2, e, back);
     say(g->letters, 2, g->bpm_end, base, g->bpm + 2, y, g->key - 2, e, ink, back, bpm);
     fill(g->key - 2, y, g->key, e, back);
@@ -329,12 +354,12 @@ static void line_paint(u32 r, u32 side, u32 columns)
     say(g->letters, 0, text, base, text, y, right - 2, e, ink, back, s);
     fill(right - 2, y, right, e, back);
     if (!columns) return;
-    if (columns != BPM_KEY) {
-        int to = columns == ALL ? g->bpm : g->end, from = columns == ALL ? g->less_text : g->wide_text;
+    if (columns & WORDS) {
+        int all = columns & BPM_KEY, to = !all ? g->end : columns & TIMES ? g->time : g->bpm, from = all ? g->less_text : g->wide_text;
         fill(right, y, right + 1, e, chosen ? back : g->hair); fill(right + 1, y, from, e, back);
         *letters((const volatile u16 *)(TEXT(1, r) + 2u), 60, s) = 0;
-        say(g->letters, 0, from, base, from, y, to - (columns == ALL ? 2 : 0), e, ink, back, s);
-        if (columns == WIDE) return;
+        say(g->letters, 0, from, base, from, y, to - (all ? 2 : 0), e, ink, back, s);
+        if (!all) return;
         fill(to - 2, y, to, e, back);
     }
     cells_paint(r, columns, ink, back);
@@ -354,13 +379,18 @@ static void head_paint(u32 columns, u32 line, u32 total)
     say(g->heads, 0, g->x + 12, base, g->x, y, right, e, g->white, g->panel, s);
     if (columns == NO_COLUMN) return;
     u32 by = R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0;       /* what the list is sorted by, if that was chosen */
-    if (columns != BPM_KEY) {
-        int from = columns == ALL ? g->less_text : g->wide_text;
+    if (columns & (WORDS | ARTISTS)) {
+        int all = columns & BPM_KEY, to = !all ? g->end : columns & TIMES ? g->time : g->bpm;
         fill(right, y, right + 2, e, g->hair);
-        m = mark_name(by);
-        *add_text(s, m ? m->name : "") = 0;
-        say(g->heads, 0, from, base, right + 2, y, columns == ALL ? g->bpm : g->end, e, SORTED, g->panel, s);
-        if (columns == WIDE) return;
+        m = columns & WORDS ? mark_name(by) : 0;
+        *add_text(s, m ? m->name : columns & WORDS ? "" : "Artist") = 0;
+        say(g->heads, 0, all ? g->less_text : g->wide_text, base, right + 2, y, to, e, columns & WORDS ? SORTED : g->white, g->panel, s);
+        if (!all) return;
+    }
+    if (columns & TIMES) {
+        fill(g->time, y, g->time + 2, e, g->hair);
+        *add_text(s, "Time") = 0;
+        say(g->heads, 2, g->time_end, base, g->time + 2, y, g->bpm, e, g->white, g->panel, s);
     }
     fill(g->bpm, y, g->bpm + 2, e, g->hair);
     *add_text(s, "BPM") = 0;
@@ -526,13 +556,13 @@ static void lists_paint(void)
         if (from != seen.from) { seen.from = (u8)from; roll.line = 0; for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0; }
     }
     if (driving()) return;
-    u32 tracks = !first && (R32(KIND) == 3u || R32(KIND) == 4u || info || keys), all = first | tracks << 1 | columns << 2 | how << 4 | info << 6;
-    if (first != seen.first || tracks != seen.tracks) for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0;
+    u32 tracks = !first && (R32(KIND) == 3u || R32(KIND) == 4u || info || keys), all = first | tracks << 1 | info << 2 | how << 3 | columns << 5;
+    if (all != seen.all) { seen.all = all; seen.head = 0; for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0; }
     seen.first = (u8)first; seen.tracks = (u8)tracks;
     if (info && !seen.info) info_paint(line);           /* first: the lines are shorter then */
     u32 h = (sum_text(picture_no(0, 0) | keys << 8, TEXT(0, 0)) * 33u ^ seen.chosen) << 2 | 2u | first;
     if (seen.title != h) { seen.title = h; title_paint(); }
-    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ (R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0)) << 8 | 0x80u | all;
+    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ (R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0)) << 1 | 1u;
     if (seen.head != h) { seen.head = h; head_paint(columns, top + line, total); }
     h = first ? 1u : ((top + seen.from) * 4099u ^ total) << 1 | 1u;
     if (seen.bar != h) { seen.bar = h; bar_place(first ? 0 : top + seen.from, first ? 0 : total); }
@@ -540,8 +570,7 @@ static void lists_paint(void)
         u32 t = TEXT(first, r);
         h = sum_text(R32(t - PICTURENO) << 8 ^ (first ? 0 : (R32(t - CHOSENAT) & 8u) << 4 | R32(t - ISLOADED)), t);
         if (R32(KIND) == 4u) h = sum_text(h * 33u ^ picture_no(1, r), TEXT(1, r));
-        h = (h ^ h >> 8) << 8 | 0x80u | all;
-        if (r > total && !first) h = 0x81u;
+        h = r > total && !first ? 2u : (h ^ h >> 16) << 1 | 1u;
         if (tracks && (seen.line[r] != h || !seen.sum[r] != (R32(t - HASCOVER) != 1u) || ui_count[0] % LINES + 1u == r)) seen.sum[r] = cover_sum(r);
         if (seen.line[r] != h) { seen.line[r] = h; line_paint(r, first, columns); continue; }
         if (!tracks || r > total) continue;

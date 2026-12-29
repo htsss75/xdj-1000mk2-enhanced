@@ -23,7 +23,7 @@
 #define KEY_BACK  4u                /* in AT_LIST */
 #define USB_X     51                /* the original's USB button: at once to the first level of this player's stick */
 #define USB_Y     262
-#define MENU_X    567               /* and its MENU: opens SORT, and closes it */
+#define MENU_X    567               /* and its MENU, for us the three lines: opens SORT, and closes it */
 #define MENU_Y    37
 #define SETTLED   130u              /* ms: so long after a step the cursor is where it is going */
 #define GIVE_UP   4000u             /* ms: a way to a category that takes longer has got lost */

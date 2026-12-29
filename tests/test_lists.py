@@ -18,7 +18,8 @@ CATEGORIES = [ARTIST, ALBUM, SONGS, KEYS, PLAYLIST, HISTORY, SEARCH]
 H_NOTE, FOLDER, KEY, PERSON, USB, TICK = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0x5E
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
-STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK, SHORTCUT = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (746, 74), (36, 74), (780, 26)
+LENGTH = {"Glass Harbour": "02:52", "Midnight Drive": "03:01", "Night Bus": "02:45", "Slow Burner With A Rather Long Title": "02:54"}
+STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (769, 26), (36, 74)
 
 
 def line(r):
@@ -116,14 +117,14 @@ def goes(player, r):
     return player.bytes(o + table + 4 + 276 * (r - 1) + 0x11, 1) != b"\0"
 
 
-def tracks(player, look, chosen, loaded=None, titles=TITLES, key=lambda k: k, tagged=(), wide=None, short=False):
-    """a list of tracks as it has to look, but for the covers: see test_covers(). wide: what else stands beside a title; short: the panel is beside it"""
+def tracks(player, look, chosen, loaded=None, titles=TITLES, key=lambda k: k, tagged=(), wide=None, short=False, time=False):
+    """a list of tracks as it has to look, but for the covers: see test_covers(). wide: what else stands beside a title; short: the panel is beside it; time: with that column"""
     out, loaded = [], loaded or next((text(player, r) for r in range(1, 8) if player.u32(CELL + 0x220 * r - 0x18) == 2), None)
     for r in range(1, 8):
         t = titles[r - 1] if r <= len(titles) else ""
         bpm, k = ON_STICK[t] if t and not short else (None, "")
         y, x, want = look.list_line(r, t, TICK if t in tagged else H_NOTE, r == chosen, t == loaded, bpm=bpm, key=key(k), goes=bool(t) and not short and goes(player, r),
-                                  wide=wide(t) if wide and t else None, short=short)
+                                  wide=wide(t) if wide and t else None, short=short, time=LENGTH[t] if time and t else None)
         out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
     return out
 
@@ -167,7 +168,7 @@ def test_the_first_level(browse, look):
     s = browse.screen()
     m = look.still()
     m[56:400, :] = False                                    # the lists' own part
-    m[56:96, :78] = m[56:96, 680:] = True
+    m[56:96, :78] = m[56:96, 792:] = True
     assert not (s != look.background)[m].any()
     assert lamp(s, look, "browsing") and not lamp(s, look, "tag list")
 
@@ -205,11 +206,12 @@ def test_a_finger_chooses_and_then_loads(browse, look):
     browse.wait(lambda: 0 < browse.u32(LENMS) < 6000000 and browse.u32(POSMS) > 0, "it to play", 8)
     browse.touch(*BROWSE)
     browse.wait(lambda: browse.u32(MODEW) == 2, "the list again", 4)
+    time.sleep(1.5)                                         # which keys go with this one is worked out anew
     shows(browse, *tracks(browse, look, 3, loaded=TITLES[2]))
 
 
 def test_sorted_by_bpm_and_key(browse, look, layout):
-    """MENU opens the window, a finger beside it closes it, one in it chooses. Keys are written as set"""
+    """the menu opens the window, a finger beside it closes it, one in it chooses. Keys are written as set"""
     open_tracks(browse)
     for close in (MENU, line(2)):
         browse.touch(*MENU, 150)
@@ -261,6 +263,34 @@ def test_sorted_by_artist(browse, look):
         shows(browse, look.list_head(f"Track   {at} / 4", "all", names=("Artist", "BPM", "Key"), by="Artist"), *tracks(browse, look, at, titles=titles, wide=artist.get))
     finally:
         sort_by(browse, "DEFAULT")
+
+
+def test_artist_and_time(browse, look, layout):
+    """two more columns, if they are wanted: a choice on our page of settings"""
+    from test_wave import choose
+    open_tracks(browse)
+    sort_by(browse, "ARTIST")
+    artist = {text(browse, r): written(text(browse, r, 1)) for r in range(1, 5)}
+    sort_by(browse, "DEFAULT")
+    try:
+        choose(browse, layout, 1, "times")
+        at = cursor(browse) + 1
+        shows(browse, look.list_head(f"Track   {at} / 4", "bpm", time=True), *tracks(browse, look, at, time=True))
+        choose(browse, layout, 1, "artists")
+        shows(browse, look.list_head(f"Track   {at} / 4", "all", names=("Artist", "BPM", "Key"), time=True), *tracks(browse, look, at, wide=artist.get, time=True))
+        turn(browse, 1 if at < 4 else -1)
+        at = cursor(browse) + 1
+        shows(browse, *tracks(browse, look, at, wide=artist.get, time=True))
+        for by, column in (("BPM", "BPM"), ("ARTIST", "Artist")):               # then the firmware has some of it as well
+            sort_by(browse, by)
+            at, titles = cursor(browse) + 1, [text(browse, r) for r in range(1, 5)]
+            shows(browse, look.list_head(f"Track   {at} / 4", "all", names=("Artist", "BPM", "Key"), by=column, time=True), *tracks(browse, look, at, titles=titles, wide=artist.get, time=True))
+        choose(browse, layout, 0, "times")
+        shows(browse, *tracks(browse, look, at, titles=titles, wide=artist.get))
+    finally:
+        sort_by(browse, "DEFAULT")
+        choose(browse, layout, 0, "times")
+        choose(browse, layout, 0, "artists")
 
 
 def test_more_about_a_track(browse, look):
@@ -365,7 +395,7 @@ def test_tag_list(browse, look):
 def test_the_page_over_a_list(browse, look):
     open_tracks(browse)
     before = browse.screen()
-    browse.touch(*SHORTCUT, 150)
+    browse.shortcut()
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 1, "the page", 3)
     time.sleep(.4)
     assert not browse.screen()[338:400].any()
@@ -403,7 +433,7 @@ def test_a_finger_on_the_time(browse, look):
 
 
 def test_search(browse, look):
-    """what is found looks as in every list, five lines of it; the keyboard under it is the original's, and so is what it does"""
+    """what is found looks as in every list, five lines of it, always with the artist; the keyboard under it is the original's, and so is what it does"""
     def found(*titles, at):
         """these are the lines, from the first that is seen"""
         out = []
@@ -412,6 +442,7 @@ def test_search(browse, look):
             bpm, k = ON_STICK.get(t, ("", ""))
             r = next((r for r in range(1, 8) if text(browse, r) == t), 0) if t else 0
             y, x, want = look.list_line(i + 1, written(t), H_NOTE if t in ON_STICK else PERSON, t == at, bpm=bpm if t else None, key=k, goes=t in ON_STICK and goes(browse, r),
+                                        wide=None if not t else "Test Artist One" if t in ON_STICK else "",
                                         loaded=bool(r) and browse.u32(CELL + 0x220 * r - 0x18) == 2)
             out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
         return out
@@ -422,6 +453,7 @@ def test_search(browse, look):
             time.sleep(.6)
         browse.wait(lambda: browse.u32(TOTAL) == n, f"{n} results", 5)
         time.sleep(.5)
+    columns = "all", ("Artist", "BPM", "Key")
     N, I, G, H, A, CLEAR = (466, 438), (532, 350), (367, 394), (433, 394), (103, 394), (737, 394)
     browse.touch(*category(SEARCH), 150)
     browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)
@@ -429,10 +461,10 @@ def test_search(browse, look):
     shows(browse, look.categories(CATEGORIES[2:], SEARCH, rows=5), look.list_bar(0, 0, 5))
     keyboard = browse.screen()[325:]
     typed([N, I, G, H], 2)
-    shows(browse, look.list_title("NIGH|", SEARCH), look.list_head("Results   1 / 2", "bpm"), look.list_bar(0, 2, 5), *found("Midnight Drive", "Night Bus", at="Midnight Drive"))
+    shows(browse, look.list_title("NIGH|", SEARCH), look.list_head("Results   1 / 2", *columns), look.list_bar(0, 2, 5), *found("Midnight Drive", "Night Bus", at="Midnight Drive"))
     assert np.array_equal(browse.screen()[325:], keyboard)
     turn(browse, 1)
-    shows(browse, look.list_head("Results   2 / 2", "bpm"), *found("Midnight Drive", "Night Bus", at="Night Bus"))
+    shows(browse, look.list_head("Results   2 / 2", *columns), *found("Midnight Drive", "Night Bus", at="Night Bus"))
     typed([CLEAR], 0)
     browse.touch(*A, 150)
     browse.wait(lambda: browse.u32(TOTAL) > 5, "many results", 5)
@@ -442,9 +474,9 @@ def test_search(browse, look):
     browse.wait(lambda: cursor(browse) == 5, "the sixth line", 3)
     names = [text(browse, r) for r in range(1, min(n, 7) + 1)]
     first = browse.u32(TOP)
-    shows(browse, look.list_bar(1, n, 5), look.list_head(f"Results   6 / {n}", "bpm"))
+    shows(browse, look.list_bar(1, n, 5), look.list_head(f"Results   6 / {n}", *columns))
     assert names[5 - first] and not browse.u32(browse.u32(PAGE))
-    browse.touch(*SHORTCUT, 150)                                                # there is no room for a page
+    browse.shortcut()                                                # there is no room for a page
     time.sleep(.8)
     assert not browse.u32(browse.u32(PAGE)) and browse.u32(KEYBOARD) == 1
     drag(browse, *[(400, 200 + 10 * i) for i in range(11)])                     # and back down with a finger

@@ -5,7 +5,7 @@ import time
 
 import cost
 from conftest import POSMS
-from layout import INFO, KEY, KEY_UP, PERFORM, SHORTCUT
+from layout import INFO, KEY, KEY_UP, PERFORM
 from pair import Pair
 from test_link import TITLES, USB, Linked
 from test_page import CLOSE, PAGE
@@ -38,7 +38,7 @@ def test_a_picture_stays_cheap(start, layout):
         choose(player, layout, look)
         time.sleep(1)
         assert not look or measured(4, OURS) < playing * 1.05
-    player.touch(*SHORTCUT)                     # with the page of settings up it has to be less
+    player.shortcut()                     # with the page of settings up it has to be less
     time.sleep(1)
     page = measured(4, OURS)
     assert player.u32(player.u32(PAGE)) == 1 and page < playing

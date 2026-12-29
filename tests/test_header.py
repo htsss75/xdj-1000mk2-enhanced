@@ -135,7 +135,7 @@ def no_cover(screen, layout):
 def set_key(player, how):
     """as the page of settings does: in the last byte of the firmware's packed settings, which it has twice"""
     for a in (PACKED + 7, PACKED + 47):
-        player.d.write(a, bytes([0x40 | how]))
+        player.d.write(a, bytes([20 + how]))
 
 
 def test_key_as_on_the_stick_and_in_both_notations(deck2, layout):

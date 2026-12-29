@@ -7,8 +7,8 @@
  * if they are not what is there.
  *
  * Those of ours are kept with them. The firmware packs its own into 8 bytes, of
- * which it never uses the last and writes it back as it was. There: 0x40, or
- * 0x80 with the instant VINYL release, and two bits for each other one of ours.
+ * which it never uses the last and writes it back as it was. There: all of ours
+ * in one number, FIRST + key + 3 * (waveform + 3 * (phase meter + 3 * ...)).
  * (PACKED holds the bytes twice, for STORE to see what is new.) */
 #define TIMEMODE  0x0E341338u       /* 1: the time left, 0: the time played */
 #define SETTIME   0x09547F90u       /* (that) */
@@ -21,7 +21,7 @@
 #define TURN      0x13BC8304u       /* 0 or 1: the one STORE fills next; the other is the latest */
 #define WRITE     0x09390FE8u       /* (4 half words): the 8 bytes to the flash. Does not wait */
 
-enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE, S_PHASE, S_VINYL };  /* as in design.py */
+enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE, S_PHASE, S_VINYL, S_TIMES, S_ARTISTS };  /* as in design.py */
 static const struct { u32 at, set; } SET[] = {
     [S_LOCK] = {0x0C7A48C0u, 0x0943E64Cu},      /* EJECT/LOAD LOCK */
     [S_HOTLOAD] = {0x0C7A48CCu, 0x0943E6E6u},   /* 0 off, 1 on, 2 as set in rekordbox */
@@ -34,21 +34,22 @@ static const struct { u32 at, set; } SET[] = {
 #define OTHER 255u                  /* as a value: on if it is off, and off if it is on */
 static u32 chosen[2];               /* one bit per lit button */
 
-static u32 own(u32 shift)           /* 0..2 each. A byte that starts with neither was not written by us */
+#define FIRST 20u                   /* a byte below, or from FIRST + EVERY on, was not written by us: 0 and 0xFF are not */
+#define EVERY 216u
+static const u8 of_ours[] = {[S_KEY] = OWN_KEY + 1, [S_WAVE] = OWN_WAVE + 1, [S_PHASE] = OWN_PHASE + 1, [S_VINYL] = OWN_VINYL + 1, [S_TIMES] = OWN_TIMES + 1, [S_ARTISTS] = OWN_ARTISTS + 1};
+static const u8 worth[] = {[OWN_KEY] = 1, [OWN_WAVE] = 3, [OWN_PHASE] = 9, [OWN_VINYL] = 27, [OWN_TIMES] = 54, [OWN_ARTISTS] = 108};
+
+static u32 own(u32 which)           /* 0..2, from OWN_VINYL on 0 or 1 */
 {
-    u32 v = R8(PACKED + 7u), by = v >> 6;
-    v = by == 1u || by == 2u ? v >> shift & 3u : 0;
-    return v < 3u ? v : 0;
+    u32 v = R8(PACKED + 7u) - FIRST;
+    return v < EVERY ? v / worth[which] % (which < OWN_VINYL ? 3u : 2u) : 0;
 }
 
 static u32 setting(u32 s)
 {
     if (s == S_TIME) return R32(TIMEMODE) == 1;
     if (s == S_ACUE) return R8(ACUEON) == 1;
-    if (s == S_KEY) return own(OWN_KEY);
-    if (s == S_WAVE) return own(OWN_WAVE);
-    if (s == S_PHASE) return own(OWN_PHASE);
-    if (s == S_VINYL) return R8(PACKED + 7u) >> 6 == 2u;
+    if (of_ours[s]) return own(of_ours[s] - 1u);
     return R32(SET[s].at);
 }
 
@@ -60,12 +61,12 @@ static void set(u32 s, u32 v)
         ((void (*)(u32, u32))NOTE)(1, v);
     } else if (s == S_ACUE) {
         ((void (*)(u32))SETACUE)(v);
-    } else if (s == S_KEY || s == S_WAVE || s == S_PHASE || s == S_VINYL) {
-        u32 at = s == S_KEY ? OWN_KEY : s == S_WAVE ? OWN_WAVE : OWN_PHASE, vinyl = s == S_VINYL ? v : setting(S_VINYL);
-        u32 all = own(OWN_KEY) << OWN_KEY | own(OWN_WAVE) << OWN_WAVE | own(OWN_PHASE) << OWN_PHASE;
-        if (s != S_VINYL) all = (all & ~(3u << at)) | v << at;
+    } else if (of_ours[s]) {
+        u32 which = of_ours[s] - 1u, all = R8(PACKED + 7u) - FIRST;
+        if (all >= EVERY) all = 0;
+        all += (v - own(which)) * worth[which];
         const u16 *p = (const u16 *)(PACKED + (R32(TURN) ? 0 : NEXTPACK));
-        R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)((vinyl ? 0x80u : 0x40u) | all);
+        R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(FIRST + all);
         ((void (*)(u32, u32, u32, u32))WRITE)(R16(p), R16(p + 1), R16(p + 2), R16(p + 3));
     } else {
         ((void (*)(u32))SET[s].set)(v);
