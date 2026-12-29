@@ -196,6 +196,7 @@ static void tip_step(u32 now)
     tip.hit = 0;
     if (tip.moved) return;
     if (h->byte == ROW) {
+        if (seen.info && tip.x >= g->sort) return;               /* what is told there is of the line that is chosen already */
         int r = (tip.y0 - g->y) / g->high;
         if (seen.first) { if (seen.chosen) way_start(seen.chosen, now); return; }     /* what is in the chosen category */
         if (tip.y0 < g->y || r >= (int)LINES || r >= (int)R32(TOTAL)) return;

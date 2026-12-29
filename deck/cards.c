@@ -16,11 +16,11 @@
 #define CARDS    3u
 
 typedef struct { u32 value; const u16 *text; u32 type, x[2], art, more[6]; } record_t;
-typedef struct { u32 source, id, art; u16 title[64], artist[64], key[12]; } detail_t;
+typedef struct { u32 source, id, art, bpm, secs; u16 title[64], artist[64], key[12]; } detail_t;       /* bpm x100 */
 /* the first card; the others are pitch further down. The last field is for when there is none */
 typedef struct { s16 top, high, art[2]; u16 pitch, nf, nl, pad; u32 fields, lamps; } cards_t;
 
-static struct { u32 source, id, asked, tries; volatile u32 fresh; detail_t *now; } about[5];       /* by player */
+static struct { u32 source, id, asked, tries; volatile u32 fresh; detail_t *now; } about[5];       /* by player; 0 is for the lists, see facts.c */
 static struct { u32 who[CARDS], last[CARDS][8], lit[CARDS]; art_t art[CARDS]; u16 *small; } cards;
 #define ART_W    54
 #define ART_H    58
@@ -48,6 +48,8 @@ static int cards_fetch(u32 server, u32 message)
                 if (r.type == 4u) { copy_text(d->title, r.text, 64); d->art = r.art; d->source = at[0]; d->id = at[1]; }
                 else if (r.type == 7u) copy_text(d->artist, r.text, 64);
                 else if (r.type == 15u) copy_text(d->key, r.text, 12);
+                else if (r.type == 13u) d->bpm = r.value;
+                else if (r.type == 11u) d->secs = r.value;
                 ((void (*)(record_t *))RELEASE)(&r);
             }
             if (i < count) ((void (*)(u32))LEAVE)(player);

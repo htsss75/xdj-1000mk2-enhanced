@@ -126,13 +126,13 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Artists, albums, tracks, keys, playlists and more one touch away from any list | ✅ | ⏳ |
 | Tap a track to choose it, tap it again to load it | ✅ | ⏳ |
 | Whole covers next to the tracks, instead of a slice | ✅ | ⏳ |
-| BPM and key in columns of their own, in lists sorted by one of them | ✅ | ⏳ |
+| BPM and key in columns of their own, in every list of tracks | ✅ | ⏳ |
 | Keys that match the track you are playing, in green | ✅ | ⏳ |
-| BPM, key and length in every list | ⬜ | ⬜ |
+| Length of the tracks in the lists | ⬜ | ⬜ |
 | Choice of columns | ⬜ | ⬜ |
 | Full-screen lists | ⬜ | ⬜ |
 | Covers in the album list | ⬜ | ⬜ |
-| More details about a track while you browse | ⬜ | ⬜ |
+| More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⏳ |
 | Full page of information about the track | ⬜ | ⬜ |
 | Full-screen track filter, with rekordbox My Tags | ⬜ | ⬜ |
 | Find tracks that match the master player's BPM and key | ⬜ | ⬜ |

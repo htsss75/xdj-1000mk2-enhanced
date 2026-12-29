@@ -10,7 +10,7 @@ import unicodedata
 
 from PIL import Image, ImageDraw, ImageFont
 
-SYMBOLS = "/System/Library/Fonts/Apple Symbols.ttf"     # Figtree has no stars and hearts. Only drawn into the layout file, like Helvetica
+SYMBOLS = "/System/Library/Fonts/Apple Symbols.ttf"     # Cabin has no stars and hearts. Only drawn into the layout file, like Helvetica
 DINGBATS = "/System/Library/Fonts/ZapfDingbats.ttf"
 K = 12                                                  # shapes are drawn so much larger
 
@@ -45,10 +45,10 @@ class Pen:
     def box(self, x0, y0, x1, y1, r=2, width=1.6, fill=None):
         self.d.rounded_rectangle(self.at(x0, y0, x1, y1), r * self.k, outline=255 if fill is None else fill, width=round(width * self.k), fill=fill)
 
-    def text(self, s, x, y, high, font):
+    def text(self, s, x, y, high, font, fill=255):
         """high: of its capitals"""
         f = ImageFont.truetype(*font[:1], round(high / .714 * self.k), index=font[1])
-        self.d.text(self.at(x, y), s, font=f, fill=255, anchor="mm")
+        self.d.text(self.at(x, y), s, font=f, fill=fill, anchor="mm")
 
     def done(self):
         return self.im.resize((self.size, self.size), Image.BOX)
@@ -171,11 +171,15 @@ def usb(p):
     p.box(7.2, 2.4, 12.8, 7.8, .6)
 
 
-def player(p):
-    p.box(2.4, 2.4, 17.6, 17.6)
-    p.ring(10, 11, 4.6, 1.4)
-    p.dot(10, 11, 1.4)
-    p.dot(5, 5, 1)
+def player(n):
+    """a player's number"""
+    def draw(p):
+        p.box(2.6, 2.6, 17.4, 17.4, 2.4, fill=255)
+        p.text(str(n), 10, 10.2, 9.4, BOLD, 0)
+    return draw
+
+
+PLAYERS = [player(n) for n in range(1, 5)]
 
 
 def cube(p):
@@ -207,15 +211,15 @@ def back(p):
 
 
 ICONS = [note, play, tick, person, disc, sharp, playlist, history, folder, matching, search, star, calendar, clock, bpm, tag, label, colour,
-         pencil, file, usb, player, cube, bank, quality, up, back]
+         pencil, file, usb, *PLAYERS, cube, bank, quality, up, back]
 CATEGORY = 1                                            # a line of the first level of a stick
 # number: picture, name of a column of such lines, name in the left column if it is a category
 MARKS = {
-    0x01: (folder, "Folder"), 0x02: (disc, "Album"), 0x03: (disc, "Disc"), 0x04: (note, "Track"), 0x05: (tag, "Genre"), 0x07: (person, "Artist"),
+    0x01: (folder, "Folder"), 0x02: (disc, "Album"), 0x03: (disc, "Disc"), 0x04: (note, "Track"), 0x05: (tag, "Genre"), 0x06: (tag, "Genre"), 0x07: (person, "Artist"),
     0x08: (playlist, "Playlist"), 0x0A: (star, "Rating"), 0x0B: (clock, "Time"), 0x0D: (bpm, "BPM"), 0x0E: (label, "Label"), 0x0F: (sharp, "Key"),
     0x10: (quality, "Bitrate"), 0x11: (calendar, "Year"), 0x23: (pencil, "Comment"), 0x24: (history, "History"), 0x25: (search, "Search"),
     0x28: (person, "Original artist"), 0x29: (person, "Remixer"), 0x2E: (calendar, "Date added"), 0x2F: (note, "Track"), 0x31: (tick, "Track"), 0x34: (sharp, "Key"),
-    0x35: (folder, "Folder"), 0x4F: (cube, "rekordbox"), 0x50: (player, "Player"), 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
+    0x35: (folder, "Folder"), 0x4F: (cube, "rekordbox"), **{0x50 + i: (p, "Player") for i, p in enumerate(PLAYERS)}, 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
     0x63: (None, ""), **{c: (colour, "Color") for c in range(0x13, 0x1C)},
     0x80: (tag, "Genre", "GENRE"), 0x81: (person, "Artist", "ARTIST"), 0x82: (disc, "Album", "ALBUM"), 0x83: (note, "Track", "TRACK"),
     0x84: (playlist, "Playlist", "PLAYLIST"), 0x85: (bpm, "BPM", "BPM"), 0x86: (star, "Rating", "RATING"), 0x87: (calendar, "Year", "YEAR"),
@@ -241,7 +245,7 @@ MORE = LATIN + SIGNS
 
 def letter_font(c, size, own):
     """what draws this letter: own, the lists' font, if it has it"""
-    if c in LATIN + "→←↑↓•×÷":
+    if c in LATIN + "•∞√×÷№":
         return own
     return ImageFont.truetype(DINGBATS if c == "✓" else SYMBOLS, round(size * {"★": 1.4, "☆": 1.18, "✓": .9}.get(c, 1.1)))
 

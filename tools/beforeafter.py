@@ -42,7 +42,7 @@ import tryui
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WAVE_LEN, MARKS = 0x0DA7B920, 0x0DA7B920 + 0x2EE10
-POSMS, WAVEPOS, MODEW, POPUP = 0x0E3413DC, 0x0E3413D4, 0x13BCB740, 0x0DA77D90
+POSMS, WAVEPOS, MODEW, POPUP, KIND = 0x0E3413DC, 0x0E3413D4, 0x13BCB740, 0x0DA77D90, 0x0DA77D94
 PLAY, CUE = "0x10:0x01", "0x10:0x02"
 BASE = os.path.join(ROOT, "work", "ref", "base-1.45")
 # where the original screen is touched to open each one, and for how many ms
@@ -51,12 +51,12 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 OURS = {2: (110, 26), 3: (209, 26)}                                                               # and where that is on ours
-SONGS, SORT_LINE = 0x83, {"BPM": 5, "KEY": 7}
+SONGS, SORT_LINE = 0x83, {"ARTIST": 3, "BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-tri", "liste-par-bpm", "liste-par-tonalite"),
+         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -346,10 +346,16 @@ def run(build, out, folder, covers, exfat, demo, parts):
         shot("liste-morceaux")
         turn(9)
         shot("liste-plus-loin")
-        for by, step in (("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
+        info = (694, 26) if build else (433, 37)
+        until(lambda: deck.touch(*info), lambda: deck.peek(KIND)[0] == 6, "INFO")
+        time.sleep(2)
+        shot("liste-info")
+        until(lambda: deck.touch(*info), lambda: deck.peek(KIND)[0] != 6, "no INFO")
+        time.sleep(1.5)
+        for by, step in (("ARTIST", "liste-par-artiste"), ("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
             until(lambda: deck.touch(746, 74) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
             time.sleep(1)
-            if by == "BPM":
+            if by == "ARTIST":
                 shot("liste-tri")
             turn(SORT_LINE[by] - line(1))
             key("0x11:0x01", 3, 300)

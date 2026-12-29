@@ -8,7 +8,7 @@ Positions, colours and letter shapes are measured on pictures of the real
 from the info row down is 19 px higher and the waveform is that much shorter.
 
 Fonts: Helvetica Neue (labels, digits), read from this Mac and only drawn into
-the file, and Figtree (SIL OFL, titles). Helvetica Neue belongs to its owner:
+the file, and Cabin (SIL OFL, titles). Helvetica Neue belongs to its owner:
 a build made with it stays on this computer.
 
 File, little endian (read by ui.c):
@@ -58,13 +58,13 @@ import os
 import struct
 import sys
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, features
 
 import marks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HN = "/System/Library/Fonts/HelveticaNeue.ttc"
-FIG = os.path.join(HERE, "fonts", "Figtree-VF.ttf")
+CABIN = os.path.join(HERE, "fonts", "Cabin-VF.ttf")
 NUMBERS = "0123456789+-:%."
 FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1)}
 CAPITAL = 0.714                                 # Helvetica's capitals, of the size
@@ -105,15 +105,21 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          **{f"beat {i + 1}": 20 + i for i in range(4)}, **{f"beat {i + 2}, master": 24 + i for i in range(3)},
          "plays": 40, "stands": 41, "is master": 42, "is synced": 43,                       # on a card
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
+
+
+def rows_high(face, size):
+    """the size next to this one at which capitals are a whole number of rows high"""
+    capital = 0.7 if face == "title" else CAPITAL
+    return round(size * capital) / capital
 
 
 def font(face, size):
     assert face != "marks"
     if face == "title":
-        f = ImageFont.truetype(FIG, size)
-        f.set_variation_by_axes([450])
+        f = ImageFont.truetype(CABIN, size)
+        f.set_variation_by_axes([450, 100])
         return f
     path, index = FACE[face]
     return ImageFont.truetype(path, size, index=index)
@@ -152,7 +158,7 @@ class Screen:
         """y = baseline; track = extra space between letters, px. Drawn 8x and scaled down: at these sizes letters drawn
         directly are bent to the pixels, each in its own way, and so are the gaps. Capitals are a whole number of rows high"""
         k, y = 8, round(y)
-        f = font(face, round(size * CAPITAL) / CAPITAL * k)
+        f = font(face, rows_high(face, size) * k)
         w = f.getlength(s) / k + track * (len(s) - 1)
         x -= w * align / 2
         left, up = int(x) - 2, int(size) + 2
@@ -299,11 +305,11 @@ def build():
     s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
     note(s, 77, 34, (160, 160, 160))
     s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-    s.live("title", 124, 26, (122, 4, 388, 32), "title", 20)
+    s.live("title", 124, 26, (122, 4, 388, 32), *LETTERS[:2], track=LETTERS[2])
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE_GREY)
-    s.live("bpm", 177, 47, (175, 34, 203, 51), "regular", 14)
-    s.live("bpm10", 203, 47, (203, 34, 222, 51), "regular", 14)
+    s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
+    s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
     s.lamp("title hidden", (368, 35, 387, 48), lambda: eye(s, 378, 42, True), lambda: eye(s, 378, 42, False))
@@ -450,11 +456,12 @@ def build():
 
 
 # BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.7 mm high. The strip under them is as high as the overview
-LETTERS = "title", 20, 0                        # the font of titles, the first: it has more than ASCII, see marks.py
+LETTERS = "title", 20, 0.5                        # the font of titles, the first: it has more than ASCII, see marks.py
 LISTS = dict(y=120, high=40, x=64, end=784,     # the lines: first row, how high, columns
              art=64, icon=110, text=136, base=27,                       # in a line: cover (40 x 40), small picture, text, baseline
              bpm=612, bpm_end=684, key=696, key_text=708,               # the lines left of the BPM and of the key, where one ends and the other starts
-             wide=528, wide_text=540,                                   # the same for another second column
+             wide=528, wide_text=540,                                   # the same for another second column,
+             less=404, less_text=416,                                   # and when BPM and key come after it
              bar=789, bar_wide=6,                                       # where in the list it is
              head=96, head_high=24, head_base=17,                       # the names of the columns
              title=78, title_base=81, title_end=680, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
@@ -480,10 +487,13 @@ def build_lists(s):
     top(62, 96, "BROWSE", "browsing", (165, 37))
     top(161, 96, "TAG LIST", "tag list", (299, 37))
     for x, w, name, how in ((260, 96, "PLAYLIST", dict(lines=(JUMPTO, 0x84))), (359, 96, "SEARCH", dict(lines=(JUMPTO, 0x91))),
-                            (466, 84, "LINK", dict(spot=(51, 161))), (553, 96, "REKORDBOX", dict(spot=(51, 60))), (652, 84, "INFO", dict(spot=(433, 37), hold=2))):
+                            (466, 84, "LINK", dict(spot=(51, 161))), (553, 96, "REKORDBOX", dict(spot=(51, 60)))):
         p.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
         p.touch((x, 6, x + w - 1, 46), area=(x - 2, 0, x + w + 1, 57), **how)
     p.box(460, 6, 460, 46, LINE_GREY)
+    info = lambda on: lambda: p.button(652, 6, 735, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
+    p.lamp("info", (652, 6, 735, 46), info(False), info(True))
+    p.touch((652, 6, 735, 46), (433, 37), area=(650, 0, 738, 57), hold=2)
     menu_icon(p)
     p.touch((763, 0, 799, 52), page=1, area=(740, 0, W, 57))
     # ---- the list's name, and back
@@ -542,11 +552,11 @@ def pack_lists(fonts, at):
     return out
 
 
-def pack_letters(face, size, base, at):
+def pack_letters(face, size, track, base, at):
     """the letters beyond ASCII. base: how many bytes of shapes the first font has already. (the block, those shapes)"""
-    own, heads, bits = font(face, size), b"", b""
+    own, heads, bits = font(face, size * SHARP), b"", b""
     for ch in marks.MORE:
-        head, b = glyph(marks.letter_font(ch, size, own), ch, 0, base + len(bits))
+        head, b = glyph(face, size, ch, track, base + len(bits), marks.letter_font(ch, size * SHARP, own))
         heads, bits = heads + head, bits + b
     n = 128 - len(marks.MORE)
     table, pairs = marks.table(), marks.pairs()
@@ -592,7 +602,7 @@ def build_cards(s):
         x, t = CARD_ART[0], CARD_ART[1] + i * CARD_PITCH
         p.box(x, t, x + 53, t + 57, (58, 58, 58))
         note(p, x + 21, t + 37, (160, 160, 160))
-        p.live("its title", 146, y + 38, (144, y + 14, 500, y + 45), "title", 20)
+        p.live("its title", 146, y + 38, (144, y + 14, 500, y + 45), *LETTERS[:2], track=LETTERS[2])
         p.live("its artist", 146, y + 65, (144, y + 48, 500, y + 71), "regular", 14, SOFT)
         def state(plays):
             if plays:
@@ -811,13 +821,39 @@ def coverage(im):
     return b + bytes(-len(b) % 4)
 
 
-def glyph(f, ch, track, at):
-    """(head, shape) of one letter. at: how many bytes of shapes are before it"""
+SHARP = 8                                       # letters of words are drawn so much larger and scaled down, see Screen.text
+
+
+def glyph(face, size, ch, track, at, own=None):
+    """(head, shapes) of a letter in a font for words: four times, each a quarter of a pixel further right. own: the font itself, SHARP times larger,
+    if it is not the letter's. at: how many bytes of shapes are before it"""
+    f = own or font(face, size * SHARP)
     x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
-    x0, x1 = x0 - 1, x1 + 1
-    im = Image.new("L", (x1 - x0, y1 - y0), 0)
-    ImageDraw.Draw(im).text((-x0, -y0), ch, font=f, fill=255, anchor="ls")
-    return struct.pack("<HBBbbBB", at // 4, *im.size, x0, y0, round(f.getlength(ch) + track), 0), coverage(im)
+    x0, y0, x1, y1 = math.floor(x0 / SHARP), math.floor(y0 / SHARP), math.ceil((x1 + SHARP * 3 / 4) / SHARP), math.ceil(y1 / SHARP)
+    w, h, b = x1 - x0, y1 - y0, b""
+    if ch == " " or w <= 0 or h <= 0:
+        w = h = x0 = y0 = 0
+    for q in range(4 if w else 0):
+        im = Image.new("L", (w * SHARP, h * SHARP), 0)
+        ImageDraw.Draw(im).text((q * SHARP // 4 - x0 * SHARP, -y0 * SHARP), ch, font=f, fill=255, anchor="ls")
+        b += coverage(im.resize((w, h), Image.BOX))
+    return struct.pack("<HBBbbH", at // 4, w, h, x0, y0, round((f.getlength(ch) / SHARP + track) * 64)), b
+
+
+PLAINLY = ["-liga", "-clig", "-dlig"] if features.check("raqm") else None       # f and i stay two letters
+
+
+def kerning(face, size):
+    """how much closer or wider two letters stand than their widths say, see step() in ui.c. Equal rows and columns are there once"""
+    f, letters = font(face, 1000), [chr(c) for c in range(32, 127)] + ["\u2026"]
+    alone = [f.getlength(c) for c in letters]
+    rows = [tuple(max(-128, min(127, round((f.getlength(a + b, features=PLAINLY) - alone[i] - alone[j]) * size * 64 / 1000))) if face == "title" or not (a + b).isdigit() else 0
+                  for j, b in enumerate(letters)) for i, a in enumerate(letters)]
+    kinds = sorted(set(rows))
+    columns = list(zip(*kinds))
+    across = sorted(set(columns))
+    out = struct.pack("<I", len(across)) + bytes(map(kinds.index, rows)) + bytes(map(across.index, columns)) + b"".join(struct.pack(f"{len(across)}b", *k) for k in zip(*across))
+    return out + bytes(-len(out) % 4)
 
 
 def pictures(size):
@@ -825,18 +861,26 @@ def pictures(size):
     heads, bits = b"", b""
     for i in range(96):
         if i < len(marks.ICONS):
-            heads += struct.pack("<HBBbbBB", len(bits) // 4, size, size, 0, -size, size, 0)
+            heads += struct.pack("<HBBbbH", len(bits) // 4, size, size, 0, -size, size * 64)
             bits += coverage(marks.icon(32 + i, size))
         else:
             heads += bytes(8)
     return heads, bits
 
 
-def glyphs(face, size, track, numbers):
-    """numbers: it never shows anything else"""
+def glyphs(face, size, track, numbers, words):
+    """numbers: it never shows anything else; words: what it shows is read, not only looked at: its letters stand where they belong, see glyph()"""
     if face == "marks":
         return pictures(size)
-    f, heads, bits = font(face, size), b"", b""
+    heads, bits = b"", b""
+    if words:
+        size = rows_high(face, size)
+        own = font(face, size * SHARP)
+        for code in range(32, 128):
+            head, b = glyph(face, size, "\u2026" if code == 127 else "\u00b1" if code == 96 else chr(code), track, len(bits), own)       # ` = plus-minus
+            heads, bits = heads + head, bits + b
+        return heads, bits
+    f = font(face, size)
     digit = max(f.getlength(c) for c in "0123456789")
     for code in range(32, 128):
         ch = "\u2026" if code == 127 else "\u00b1" if code == 96 else chr(code)      # ` = plus-minus
@@ -851,7 +895,7 @@ def glyphs(face, size, track, numbers):
         if w:
             ImageDraw.Draw(im).text((shift - x0, -y0), ch, font=f, fill=255, anchor="ls")
         b = coverage(im) if w else b""
-        heads += struct.pack("<HBBbbBB", len(bits) // 4, w, h, x0, y0, round(adv + track), 0)
+        heads += struct.pack("<HBBbbH", len(bits) // 4, w, h, x0, y0, round(adv + track) * 64)
         bits += b
     return heads, bits
 
@@ -929,15 +973,17 @@ def pack(s, p, k, pads, v):
                            add(pack_hits(q)), len(q.hits), *q.over) for q in (s, v)]
     words = {f[1] for f in s.fields + k.fields + [k.nobody] + v.fields if f[0] not in map(SOURCES.get, ONLY_NUMBERS)}
     words |= set(map(s.fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE)))
-    sets = [glyphs(*f, i not in words) for i, f in enumerate(s.fonts)]
+    fine = set(map(s.fonts.index, (LETTERS, HEADS, LABELS))) | {f[1] for f in s.fields if f[0] in map(SOURCES.get, ("barslabel", "masterlabel", "slider", "apart"))}
+    sets = [glyphs(*f, i not in words, i in fine) for i, f in enumerate(s.fonts)]
     at_letters = here()
-    more, shapes_ = pack_letters(*LETTERS[:2], len(sets[0][1]), at_letters)
+    more, shapes_ = pack_letters(*LETTERS, len(sets[0][1]), at_letters)
     add(more)
     sets[0] = sets[0][0], sets[0][1] + shapes_
-    at_bits = here() + len(sets) * (4 + 96 * 8)
+    pairs = [add(kerning(face, rows_high(face, size))) if i in fine else 0 for i, (face, size, _) in enumerate(s.fonts)]
+    at_bits = here() + len(sets) * (8 + 96 * 8)
     fo, bits = b"", b""
-    for heads, b in sets:
-        fo += struct.pack("<I", at_bits + len(bits)) + heads
+    for (heads, b), pair in zip(sets, pairs):
+        fo += struct.pack("<2I", at_bits + len(bits), pair) + heads
         bits += b
     at_fonts = add(fo + bits)
     at_look, at_page, at_info, at_cards = add(look()), add(pack_page(p, here())), add(pack_page(k, here())), add(pack_cards(k, here()))

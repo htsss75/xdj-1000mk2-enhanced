@@ -100,7 +100,7 @@ typedef struct {
     u32 info, cards, pads[3], colours, letters, lists;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
-typedef struct { u16 bits; u8 w, h; s8 dx, dy; u8 adv, pad; } glyph_t;
+typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
 typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
 typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, pad3;
                u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
@@ -178,7 +178,7 @@ static u16 mix(u16 bg, u16 fg, u32 a)       /* a 0..15 */
 }
 
 static const look_t *look(void) { return (const look_t *)(BLOB + B->look); }
-static u32 font(int i) { return BLOB + B->fonts + (u32)i * (4u + 96u * 8u); }
+static u32 font(int i) { return BLOB + B->fonts + (u32)i * (8u + 96u * 8u); }
 static const letters_t *beyond(void) { return (const letters_t *)(BLOB + B->letters); }
 static const glyph_t *glyph(u32 f, u8 c)
 {
@@ -186,7 +186,22 @@ static const glyph_t *glyph(u32 f, u8 c)
         if (f == font(0)) return &beyond()->head[c - 128u];
         c = beyond()->plain[c - 128u];
     }
-    return (const glyph_t *)(f + 4u + (u32)((c < 32 ? '?' : c) - 32) * 8u);
+    return (const glyph_t *)(f + 8u + (u32)((c < 32 ? '?' : c) - 32) * 8u);
+}
+
+/* Fonts for words have a table of how much closer or wider two letters stand than others: {how many columns, the row
+ * of each first letter, the column of each second one, values}; and every shape four times, a quarter of a pixel further right each.
+ * Without that each gap was a whole number of pixels, so words looked torn */
+static int step(u32 f, const char *s)       /* from this letter to the next */
+{
+    u32 a = (u8)s[0], b = (u8)s[1], t = R32(f + 4u);
+    int w = glyph(f, (u8)a)->adv;
+    if (!t || !b) return w;
+    if (a > 127u) a = beyond()->plain[a - 128u];
+    if (b > 127u) b = beyond()->plain[b - 128u];
+    if (a - 32u > 95u || b - 32u > 95u) return w;
+    const u8 *k = (const u8 *)(BLOB + t);
+    return w + (s8)k[196u + k[4u + a - 32u] * R32(k) + k[100u + b - 32u]];
 }
 
 /* --------------------------------------------------------------- values -- */
@@ -365,33 +380,39 @@ static void value(int src, const now_t *n, char *o)
  * goes out as finished pixels: nothing is read back from the picture, and no
  * pixel is written twice. The box is one colour and starts and ends on an even
  * column (design.py sees to that) */
+#define MOST_LETTERS 104u
 static void field(const field_t *d, char *s)
 {
     static u32 line[800 / 4];
+    static struct { const u8 *bits; s16 at, y; u8 w, h; } put[MOST_LETTERS];
     u8 *a = (u8 *)line;
     u16 ink[16];
-    u32 f = font(d->font);
-    int w = 0, k, room = d->x1 - d->x, wide = d->x1 - d->x0;
-    for (k = 0; s[k]; k++) w += glyph(f, (u8)s[k])->adv;
+    u32 f = font(d->font), words = R32(f + 4u), n = 0;
+    int w = 0, k, room = (d->x1 - d->x) * 64, wide = d->x1 - d->x0;
+    for (k = 0; s[k]; k++) w += step(f, s + k);
     if ((d->src == 1 || d->src == 41 || d->src == 42) && w > room) {     /* a long title or artist: cut, with three dots */
         int e = glyph(f, 127)->adv;
-        for (w = 0, k = 0; w + glyph(f, (u8)s[k])->adv + e <= room; k++) w += glyph(f, (u8)s[k])->adv;
+        for (w = 0, k = 0; w + glyph(f, (u8)s[k])->adv + e <= room; k++) w += step(f, s + k);
         s[k] = 127; s[k + 1] = 0;
     }
-    int x0 = (d->align == 0 ? d->x : d->align == 1 ? d->x - w / 2 : d->x - w) - d->x0;
+    int x = (d->x - d->x0) * 64 + (d->align == 0 ? d->pad : d->align == 1 ? -(w / 2) : -w);
+    for (; *s && n < MOST_LETTERS; x += step(f, s), s++) {
+        const glyph_t *g = glyph(f, (u8)*s);
+        int q = words ? (x + 8) >> 4 : (x + 32) >> 6 << 2, at = (q >> 2) + g->dx;      /* in quarters */
+        if (!g->w || at >= wide || at + g->w <= 0) continue;
+        put[n].bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u + (u32)(q & 3) * ((g->w * g->h + 7u) >> 3 << 2));
+        put[n].at = (s16)at; put[n].y = (s16)(d->y + g->dy); put[n].w = g->w; put[n++].h = g->h;
+    }
     u16 col = tone(d->src, d->col);
     for (k = 0; k < 16; k++) ink[k] = mix(d->back, col, (u32)k);
     for (int y = d->y0; y < d->y1; y++) {
-        int x = x0;
         for (k = 0; k < (wide + 3) >> 2; k++) line[k] = 0;
-        for (const char *c = s; *c; c++) {
-            const glyph_t *g = glyph(f, (u8)*c);
-            int j = y - d->y - g->dy, at = x + g->dx;
-            x += g->adv;
-            if ((unsigned)j >= g->h || at >= wide || at + g->w <= 0) continue;
-            const u8 *bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u);
-            u32 p = (u32)(j * g->w);
-            for (int i = 0; i < g->w; i++, p++, at++) {
+        for (u32 c = 0; c < n; c++) {
+            int j = y - put[c].y, at = put[c].at;
+            if ((unsigned)j >= put[c].h) continue;
+            const u8 *bits = put[c].bits;
+            u32 p = (u32)(j * put[c].w);
+            for (int i = 0; i < put[c].w; i++, p++, at++) {
                 u8 v = p & 1u ? bits[p >> 1] >> 4 : bits[p >> 1] & 15u;
                 if (v && (unsigned)at < (unsigned)wide && v > a[at]) a[at] = v;
             }
@@ -414,6 +435,7 @@ static void stamp_lamp(const lamp_t *l, u32 down)
         }
 }
 
+static int info_open(void);         /* lists.c */
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
@@ -431,6 +453,7 @@ static u32 lit(u32 which)
     if (which == 44u) return pads != 0;                                 /* PERFORM */
     if (which == 45u) return choosing() != 0;
     if (which == 46u) return R16(TITLEICON) == 0x5Eu;                   /* in the tag list */
+    if (which == 49u) return (u32)info_open();
     if (which > 46u) return R32(MODEW) == which - 45u;                  /* 47 BROWSE, 48 TAG LIST */
     if (which > 35u) return shift.open && (which == 36u || shift.can == which - 37u);                /* 36 the row of buttons, 37..39 KEY SYNC */
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */

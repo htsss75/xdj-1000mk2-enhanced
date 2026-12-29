@@ -18,7 +18,7 @@ CATEGORIES = [ARTIST, ALBUM, SONGS, KEYS, PLAYLIST, HISTORY, SEARCH]
 H_NOTE, FOLDER, KEY, PERSON, USB, TICK = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0x5E
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
-STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, MENU, BACK, SHORTCUT = (26, 26), (110, 26), (209, 26), (308, 26), (746, 74), (36, 74), (780, 26)
+STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK, SHORTCUT = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (746, 74), (36, 74), (780, 26)
 
 
 def line(r):
@@ -107,13 +107,23 @@ def first_level(player):
     player.wait(there, "the stick's first level", 30)
 
 
-def tracks(player, look, chosen, loaded=None, columns=False, titles=TITLES, key=lambda k: k, tagged=()):
-    """a list of tracks as it has to look, but for the covers: see test_covers()"""
+def goes(player, r):
+    """does the key of line r go with the loaded track's? Its picture says it, or what the task that reads the lists has"""
+    if player.u32(KIND) == 4 and text(player, 0, 1).strip("\u3010\u3011") in ("BPM", "KEY"):
+        return player.u16(CELL + 0x110C + 0x220 * r - 0x14) == 0x34
+    o = player.u32(0x0B2158C8)
+    table = 0x178D4 if player.u32(MODEW) == 3 else 0x12498 + 0x9B8 * player.u32(o + 4)
+    return player.bytes(o + table + 4 + 276 * (r - 1) + 0x11, 1) != b"\0"
+
+
+def tracks(player, look, chosen, loaded=None, titles=TITLES, key=lambda k: k, tagged=(), wide=None, short=False):
+    """a list of tracks as it has to look, but for the covers: see test_covers(). wide: what else stands beside a title; short: the panel is beside it"""
     out, loaded = [], loaded or next((text(player, r) for r in range(1, 8) if player.u32(CELL + 0x220 * r - 0x18) == 2), None)
     for r in range(1, 8):
         t = titles[r - 1] if r <= len(titles) else ""
-        bpm, k = ON_STICK[t] if t and columns else (None, "")
-        y, x, want = look.list_line(r, t, TICK if t in tagged else H_NOTE, r == chosen, t == loaded, bpm=bpm, key=key(k), goes=bool(t) and columns and player.u16(CELL + 0x110C + 0x220 * r - 0x14) == 0x34)
+        bpm, k = ON_STICK[t] if t and not short else (None, "")
+        y, x, want = look.list_line(r, t, TICK if t in tagged else H_NOTE, r == chosen, t == loaded, bpm=bpm, key=key(k), goes=bool(t) and not short and goes(player, r),
+                                  wide=wide(t) if wide and t else None, short=short)
         out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
     return out
 
@@ -164,9 +174,9 @@ def test_the_first_level(browse, look):
 
 def test_a_list_of_tracks(browse, look):
     open_tracks(browse)
-    shows(browse, look.categories(CATEGORIES, SONGS), look.list_title("TRACK", SONGS), look.list_head("Track   1 / 4"), *tracks(browse, look, 1))
+    shows(browse, look.categories(CATEGORIES, SONGS), look.list_title("TRACK", SONGS), look.list_head("Track   1 / 4", "bpm"), *tracks(browse, look, 1))
     turn(browse, 1)
-    shows(browse, look.list_head("Track   2 / 4"), *tracks(browse, look, 2))
+    shows(browse, look.list_head("Track   2 / 4", "bpm"), *tracks(browse, look, 2))
 
 
 def test_covers(browse, look):
@@ -221,12 +231,64 @@ def test_sorted_by_bpm_and_key(browse, look, layout):
         titles = [text(browse, r) for r in range(1, 5)]
         assert sorted(titles) == TITLES and (not order or titles == sorted(TITLES, key=order))
         at = cursor(browse) + 1
-        shows(browse, look.list_head(f"Track   {at} / 4", "bpm", by=column), *tracks(browse, look, at, columns=True, titles=titles))
+        shows(browse, look.list_head(f"Track   {at} / 4", "bpm", by=column), *tracks(browse, look, at, titles=titles))
     from test_wave import choose
     choose(browse, layout, 2, "key")                        # 8A
     time.sleep(.5)
-    shows(browse, *tracks(browse, look, at, columns=True, titles=titles, key=lambda k: {"F#m": "11A", "Eb": "5B"}.get(k, k)))
+    shows(browse, *tracks(browse, look, at, titles=titles, key=lambda k: {"F#m": "11A", "Eb": "5B"}.get(k, k)))
     choose(browse, layout, 0, "key")
+
+
+def sort_by(player, what):
+    player.touch(*MENU, 150)
+    player.wait(lambda: player.u32(POPUP) & 8, "the window", 4)
+    time.sleep(.5)
+    r = next(r for r in range(1, 8) if text(player, r, 1).strip("\u3010\u3011") == what)
+    player.touch(600, line(r)[1], 150)
+    player.wait(lambda: not player.u32(POPUP) & 8, f"by {what}", 6)
+    time.sleep(.8)
+
+
+def test_sorted_by_artist(browse, look):
+    """the artist between title and BPM"""
+    open_tracks(browse)
+    try:
+        sort_by(browse, "ARTIST")
+        titles = [text(browse, r) for r in range(1, 5)]
+        artist = {t: written(text(browse, r, 1)) for r, t in enumerate(titles, 1)}
+        assert sorted(titles) == TITLES and all(artist.values())
+        at = cursor(browse) + 1
+        shows(browse, look.list_head(f"Track   {at} / 4", "all", names=("Artist", "BPM", "Key"), by="Artist"), *tracks(browse, look, at, titles=titles, wide=artist.get))
+    finally:
+        sort_by(browse, "DEFAULT")
+
+
+def test_more_about_a_track(browse, look):
+    """INFO: a panel about the chosen track, over the columns. It goes along with the cursor, and a finger on it does nothing"""
+    open_tracks(browse)
+    for close in (INFO, BACK):
+        browse.touch(*INFO, 150)
+        browse.wait(lambda: browse.u32(KIND) == 6, "the panel", 4)
+        for at in (0, 1, 3):
+            turn(browse, at - cursor(browse))
+            browse.wait(lambda: cursor(browse) == at, "the line", 3)
+            time.sleep(.6)
+            t = TITLES[at]
+            number, told = [browse.u16(CELL + 0x110C + 0x220 * r - 0x14) for r in range(1, 8)], [text(browse, r, 1) for r in range(1, 8)]
+            assert told[0] == coverstick.ARTIST.get(t, told[0]) and told[2:4] == [ON_STICK[t][0] + " bpm", ON_STICK[t][1]] and number[3] in (0x0F, 0x34)
+            parts = [look.list_head(f"Track   {at + 1} / 4", "info"), *tracks(browse, look, at + 1, short=True)] if at < 3 else []      # the last one's name moves
+            shows(browse, *parts, *[look.info_row(r, written(told[r - 1]), number[r - 1]) for r in range(1, 8)])
+        assert lamp(browse.screen(), look, "info")
+        browse.touch(600, line(1)[1], 150)
+        time.sleep(1)
+        assert cursor(browse) == 3 and browse.u32(MODEW) == 2
+        browse.touch(*close, 150)
+        browse.wait(lambda: browse.u32(KIND) != 6, "no panel", 4)
+        time.sleep(.6)
+        assert not lamp(browse.screen(), look, "info")
+        if close == INFO:
+            turn(browse, -3)
+            shows(browse, look.list_head("Track   1 / 4", "bpm"), *tracks(browse, look, 1))
 
 
 def test_a_long_list_follows_the_finger(browse, look):
@@ -291,7 +353,7 @@ def test_tag_list(browse, look):
     browse.touch(*TAG_LIST, 150)
     browse.wait(lambda: browse.u32(MODEW) == 3 and browse.u32(TOTAL) == 1 and text(browse, 1) == TITLES[1], "the tag list", 5)
     time.sleep(.5)
-    shows(browse, look.list_title("TAG LIST", TICK), look.categories(CATEGORIES), look.list_head("Track   1 / 1"), *tracks(browse, look, 1, titles=TITLES[1:2]))
+    shows(browse, look.list_title("TAG LIST", TICK), look.categories(CATEGORIES), look.list_head("Track   1 / 1", "bpm"), *tracks(browse, look, 1, titles=TITLES[1:2]))
     s = browse.screen()
     assert lamp(s, look, "tag list") and not lamp(s, look, "browsing")
     browse.d.key("0x13:0x08:1600")                                              # held, it takes the track out

@@ -20,7 +20,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
          "beat 1": 20, "beat 2": 21, "beat 3": 22, "beat 4": 23, "beat 2, master": 24, "beat 3, master": 25, "beat 4, master": 26,
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, "shows 1": 32, "shows 2": 33, "shows 3": 34, "shows 4": 35,
-         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48}
+         "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49}
 PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
 SMALL_STEM = [*range(59, 107), 110, 111, 112, 185, 186, 187], slice(399, 401)      # that line with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
@@ -106,16 +106,33 @@ class Layout:
         return out
 
     def _glyph(self, font, ch):
-        at, code = self.fonts + font * (4 + 96 * 8), ord(ch)
+        """(where its shapes are, width, height, dx, dy, how far it is to the next in 1/64 px)"""
+        at, code = self.fonts + font * (8 + 96 * 8), ord(ch)
         if code > 127:
             code = self.table.get(code, 63)
-        head = at + 4 + (code - 32) * 8
+        head = at + 8 + (code - 32) * 8
         if code > 127 and not font:
             head = self.more + (code - 128) * 8
         elif code > 127:
-            head = at + 4 + (self.plain[code - 128] - 32) * 8
-        bits, w, h, dx, dy, adv, _ = struct.unpack_from("<HBBbbBB", self.b, head)
+            head = at + 8 + (self.plain[code - 128] - 32) * 8
+        bits, w, h, dx, dy, adv = struct.unpack_from("<HBBbbH", self.b, head)
         return struct.unpack_from("<I", self.b, at)[0] + bits * 4, w, h, dx, dy, adv
+
+    def _steps(self, font, s):
+        """how far it is from each letter to the next, in 1/64 px"""
+        pairs = struct.unpack_from("<I", self.b, self.fonts + font * (8 + 96 * 8) + 4)[0]
+        steps = [self._glyph(font, c)[5] for c in s]
+        if pairs:
+            across, first, second = struct.unpack_from("<I", self.b, pairs)[0], self.b[pairs + 4:pairs + 100], self.b[pairs + 100:pairs + 196]
+            codes = [ord(c) if ord(c) < 128 else self.plain[self.table.get(ord(c), 63) - 128] if self.table.get(ord(c), 63) > 127 else self.table.get(ord(c), 63) for c in s]
+            for i, (a, b) in enumerate(zip(codes, codes[1:])):
+                if a > 31 and b > 31:
+                    steps[i] += struct.unpack_from("b", self.b, pairs + 196 + first[a - 32] * across + second[b - 32])[0]
+        return steps
+
+    def wide(self, font, s):
+        """how wide a text is, whole pixels"""
+        return -(-sum(self._steps(font, s)) // 64)
 
     def text(self, source, s, n=0, colour=None):
         """(box, picture) of the n-th field of this source showing s"""
@@ -126,24 +143,28 @@ class Layout:
         """the field's box out of this picture with the text in it. cut: too long, it ends in three dots"""
         x0, y0, x1, y1 = f["box"]
         out = over[y0:y1, x0:x1].copy()
-        width = sum(self._glyph(f["font"], c)[5] for c in s)
-        room = x1 - f["x"]
+        steps = self._steps(f["font"], s)
+        width, room = sum(steps), 64 * (x1 - f["x"])
         if cut and width > room:
             dots, k, width = self._glyph(f["font"], "\x7f")[5], 0, 0
             while width + self._glyph(f["font"], s[k])[5] + dots <= room:
-                width += self._glyph(f["font"], s[k])[5]
+                width += steps[k]
                 k += 1
             s = s[:k] + "\x7f"
-        x = f["x"] - (0, width // 2, width)[f["align"]]
+            steps = self._steps(f["font"], s)
+        x = 64 * f["x"] - (0, width // 2, width)[f["align"]]
+        words = struct.unpack_from("<I", self.b, self.fonts + f["font"] * (8 + 96 * 8) + 4)[0]       # its letters stand at quarters of a pixel, and have a shape for each
         ink = np.zeros(out.shape, np.uint8)
-        for c in s:
-            bits, w, h, dx, dy, adv = self._glyph(f["font"], c)
+        for c, step in zip(s, steps):
+            bits, w, h, dx, dy, _ = self._glyph(f["font"], c)
+            left, quarter = divmod((x + 8) // 16, 4) if words else ((x + 32) // 64, 0)
+            bits += quarter * (-(-w * h // 8) * 4)
             for p in range(w * h):
                 byte = self.b[bits + (p >> 1)]
-                xx, yy = x + dx + p % w - x0, f["y"] + dy + p // w - y0
+                xx, yy = left + dx + p % w - x0, f["y"] + dy + p // w - y0
                 if 0 <= xx < x1 - x0 and 0 <= yy < y1 - y0:
                     ink[yy, xx] = max(ink[yy, xx], byte >> 4 if p & 1 else byte & 15)
-            x += adv
+            x += step
         for yy, xx in zip(*ink.nonzero()):
             out[yy, xx] = mix(int(out[yy, xx]), colour or f["col"], int(ink[yy, xx]))
         return out
@@ -151,7 +172,7 @@ class Layout:
     # ---- the lists
     def geometry(self):
         """(sizes and places by name, fonts, colours, {number of a kind of line: (letter of the pictures, category?, name, label)})"""
-        names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text bar bar_wide head head_high head_base "
+        names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text less less_text bar bar_wide head head_high head_base "
                  "title title_base title_end crumb_base under_base cats_end sort").split()
         v = struct.unpack_from(f"<{len(names) + 8}h8B12HI", self.b, self.lists)
         n = len(names) + 8
@@ -167,9 +188,10 @@ class Layout:
         x0, y0, x1, y1 = box
         out[y0:y1, x0:x1] = self._write(dict(font=font, align=align, x=x, y=base, box=box, col=colour), s, out, None, not align)
 
-    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False):
+    def list_line(self, r, text, number, chosen=False, loaded=False, tracks=True, dim=False, bpm=None, key="", goes=False, wide=None, rolled=False, short=False):
         """line r, 1..7, of a list as the player has to paint it: (rows, columns, picture). With tracks, their cover's place is left black.
-        dim: what is in the chosen category; bpm and key, or wide: the text on the right; rolled: the end of a text that is too long"""
+        dim: what is in the chosen category; bpm and key, or wide: the text on the right; rolled: the end of a text that is too long;
+        short: the panel about the chosen track is beside it"""
         g, _, f, c, marks = self.geometry()
         out = np.zeros((480, 800), np.uint16)
         y = g["y"] + (r - 1) * g["high"]
@@ -178,13 +200,14 @@ class Layout:
         ink = c["green"] if loaded else c["soft"] if dim else c["white"]
         if text:
             less = 0 if tracks else g["icon"] - g["art"] - 12
-            right = g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["end"]
+            three = bpm is not None and wide is not None
+            right = g["less"] if three else g["bpm"] if bpm is not None else g["wide"] if wide is not None else g["sort"] - 2 if short else g["end"]
             icon = c["green"] if loaded or number == 0x34 else c["grey"] if dim else c["white"] if chosen else c["soft"]
-            x, size = g["icon"] - less, self._glyph(f["small"], " ")[4 + 1]
+            x, size = g["icon"] - less, self._glyph(f["small"], " ")[5] // 64
             self._say(out, f["small"], 0, x, y + 30, (x, y + 9, x + size, y + 31), icon, chr(marks[0x5A if loaded else number][0]))
             at, box = g["text"] - less, (g["text"] - less, y, right - 2, e)
             if rolled:
-                at = right - 2 - sum(self._glyph(f["letters"], c)[5] for c in text)
+                at = right - 2 - self.wide(f["letters"], text)
                 out[y:e, box[0]:box[2]] = self._write(dict(font=f["letters"], align=0, x=at, y=base, box=box, col=ink), text, out)
             else:
                 self._say(out, f["letters"], 0, at, base, box, ink, text)
@@ -192,13 +215,26 @@ class Layout:
                 self._say(out, f["letters"], 2, g["bpm_end"], base, (g["bpm"] + 2, y, g["key"] - 2, e), ink, bpm)
                 self._say(out, f["letters"], 0, g["key_text"], base, (g["key_text"], y, g["end"], e), c["green"] if goes else ink, key)
             if wide is not None:
-                self._say(out, f["letters"], 0, g["wide_text"], base, (g["wide_text"], y, g["end"], e), ink, wide)
+                self._say(out, f["letters"], 0, g["less_text" if three else "wide_text"], base, (g["less_text" if three else "wide_text"], y, g["bpm"] - 2 if three else g["end"], e), ink, wide)
             if not chosen:
-                for x in ([g["bpm"], g["key"]] if bpm is not None else [g["wide"]] if wide is not None else []):
+                for x in ([g["bpm"], g["key"]] if bpm is not None else []) + ([g["less" if three else "wide"]] if wide is not None else []):
                     out[y:e, x] = c["hair"]
             if tracks:
                 out[y:e, g["art"]:g["art"] + 40] = 0
-        place = slice(y, e), slice(g["x"], g["end"])
+        place = slice(y, e), slice(g["x"], g["sort"] - 2 if short else g["end"])
+        return (*place, out[place])
+
+    def info_row(self, r, text, number):
+        """row r, 1..7, of the panel about the chosen track, where no cover is"""
+        g, _, f, c, marks = self.geometry()
+        out = np.full((480, 800), c["panel"], np.uint16)
+        y, x, end = g["y"] + (r - 1) * g["high"], g["sort"], g["end"] - 109 - 20 if 1 < r < 5 else g["end"]
+        green = number == 0x34
+        self._say(out, f["small"], 0, x + 14, y + 30, (x + 14, y + 9, x + 34, y + 31), c["green"] if green else c["grey"], chr(marks[number][0]))
+        self._say(out, f["letters"], 0, x + 44, y + g["base"], (x + 44, y, end - 8, y + 39), c["green"] if green else c["white"], text)
+        if r < 7:
+            out[y + 39, x + 44:end - 8] = c["hair"]
+        place = slice(y, y + g["high"]), slice(x, end)
         return (*place, out[place])
 
     def list_title(self, text, number, above=None):
@@ -206,7 +242,7 @@ class Layout:
         g, _, f, c, marks = self.geometry()
         out = np.full((480, 800), c["panel"], np.uint16)
         x, base = g["title"], g["under_base"] if above else g["title_base"]
-        if number and marks[number][0] < 32 + 27:
+        if number and marks[number][0] < 32 + 30:
             self._say(out, f["small"], 0, x, base + 3, (x, base - 17, x + 20, 94), c["white"], chr(marks[number][0]))
             x += 28
         if above:
@@ -216,20 +252,24 @@ class Layout:
         return (*place, out[place])
 
     def list_head(self, text, right=None, names=("BPM", "Key"), by=None):
-        """the row with the columns' names. right: None, "bpm" or "wide"; by: which of the names the list is sorted by"""
+        """the row with the columns' names. right: None, "bpm", "wide", "info" (that panel is there) or "all" (names: three); by: which of the names the list is sorted by"""
         g, _, f, c, _ = self.geometry()
         out = np.full((480, 800), c["panel"], np.uint16)
         y, e, base = g["head"], g["head"] + g["head_high"], g["head"] + g["head_base"]
         blue = lambda n: 0x4D7F if n == by else c["white"]
-        self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, {None: g["end"], "bpm": g["bpm"], "wide": g["wide"]}[right], e), c["white"], text)
-        if right == "bpm":
+        self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, {None: g["end"], "bpm": g["bpm"], "wide": g["wide"], "all": g["less"], "info": g["sort"] - 2}[right], e), c["white"], text)
+        if right == "all":
+            self._say(out, f["heads"], 0, g["less_text"], base, (g["less"] + 2, y, g["bpm"], e), 0x4D7F, names[0])
+            out[y:e, g["less"]:g["less"] + 2] = c["hair"]
+            names = names[1:]
+        if right in ("bpm", "all"):
             self._say(out, f["heads"], 2, g["bpm_end"], base, (g["bpm"] + 2, y, g["key"], e), blue(names[0]), names[0])
             self._say(out, f["heads"], 0, g["key_text"], base, (g["key"] + 2, y, g["end"], e), blue(names[1]), names[1])
             out[y:e, g["bpm"]:g["bpm"] + 2] = out[y:e, g["key"]:g["key"] + 2] = c["hair"]
         if right == "wide":
             self._say(out, f["heads"], 0, g["wide_text"], base, (g["wide"] + 2, y, g["end"], e), blue(names[0]), names[0])
             out[y:e, g["wide"]:g["wide"] + 2] = c["hair"]
-        place = slice(y, e), slice(g["x"], g["end"])
+        place = slice(y, e), slice(g["x"], g["sort"] - 2 if right == "info" else g["end"])
         return (*place, out[place])
 
     def categories(self, numbers, now=None, cursor=False):
@@ -241,7 +281,7 @@ class Layout:
             on = n and n == now
             out[y:e, :wide] = (c["lit"] if cursor else c["open"]) if on else c["panel"]
             if n:
-                ink, size = (c["white"] if cursor else c["green"]) if on else c["grey"], self._glyph(f["large"], " ")[5]
+                ink, size = (c["white"] if cursor else c["green"]) if on else c["grey"], self._glyph(f["large"], " ")[5] // 64
                 x = (wide - size) // 2 & ~1
                 self._say(out, f["large"], 0, x, y + 30, (x, y + 3, x + size, y + 31), ink, chr(marks[n][0]))
                 self._say(out, f["labels"], 1, wide // 2, y + 39, (0, y + 31, wide, e), ink, marks[n][3])
