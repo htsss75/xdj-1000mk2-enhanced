@@ -30,6 +30,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The SHORTCUT key opens our page, and the original's when it is held (My Settings are there) | |
 | The three lines at the top right are the original's MENU: the menu of the screen one is on, SORT in a list; held, UTILITY | The windows it opens on the playing screen, and UTILITY, keep the original's look |
 | exFAT sticks: played, and hot cues and memory points saved to them ([exfat/](../exfat/)) | |
+| WAV files that say "plain samples" in the newer way (`WAVE_FORMAT_EXTENSIBLE`), 16 and 24 bits, 44.1 and 48 kHz: many programs write them, and the original refuses them | Floating point, 32 bits, 88.2 kHz and more: the player has nothing to play them with |
 | A stick with damaged analysis files: a track comes without what could not be read, and goes on playing (see below) | |
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
@@ -157,7 +158,7 @@ $PY -m pytest tests --lf                      # what failed, again and alone: on
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
 
-`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`. For the lists it plugs in a stick with 22 invented tracks and covers, which `tools/demostick.py` makes.
+`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`. For the lists it plugs in a stick with 22 invented tracks and covers, which `tools/demostick.py` makes. `tools/wavstick.py` makes one with four kinds of WAV files.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `pair.py` (two linked ones), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 
