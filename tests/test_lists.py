@@ -532,7 +532,7 @@ def test_the_page_over_a_list(browse, look):
     browse.shortcut()
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 1, "the page", 3)
     time.sleep(.4)
-    assert not browse.screen()[338:400].any()
+    assert (browse.screen()[338:400] == look.tones["body"]).all()
     browse.touch(*line(6), 150)                                                 # under the page there is nothing to touch
     time.sleep(.8)
     assert cursor(browse) == 0

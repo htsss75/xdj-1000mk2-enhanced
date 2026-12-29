@@ -134,8 +134,9 @@ def closed(player, layout):
 
 
 def opened(player, layout, n, sync="none"):
-    s, text, colour = player.screen(), f"{n:+}" if n else "0", ORANGE if n else None
-    return lamp(s, layout, "keys") and shows(s, layout, "shift", text, colour=colour) and shows(s, layout, "key", text if n else "", colour=colour) \
+    s, text = player.screen(), f"{n:+}" if n else "0"      # one stands on black in both themes, the other on a panel
+    return lamp(s, layout, "keys") and shows(s, layout, "shift", text, colour=ORANGE if n else None) \
+        and shows(s, layout, "key", text if n else "", colour=layout.tones["orange"] if n else None) \
         and key_sync(s, layout, sync)
 
 
@@ -158,12 +159,12 @@ def test_the_row_of_buttons(player, layout):
         player.touch(*button, 100)
         see(n)
     player.touch(*KEY, 120)                                     # closed, the shift stays
-    player.wait(lambda: not lamp(player.screen(), layout, "keys") and shows(player.screen(), layout, "key", "-12", colour=ORANGE), "only the shift", 3)
+    player.wait(lambda: not lamp(player.screen(), layout, "keys") and shows(player.screen(), layout, "key", "-12", colour=layout.tones["orange"]), "only the shift", 3)
     there, back, mode = NAV["browse"]
     player.touch(*there)
     player.wait(lambda: player.u32(MODEW) == mode, "the list", 4)
     player.touch(*back)
-    player.wait(lambda: player.u32(MODEW) == 1 and shows(player.screen(), layout, "key", "-12", colour=ORANGE), "the shift is still there", 5)
+    player.wait(lambda: player.u32(MODEW) == 1 and shows(player.screen(), layout, "key", "-12", colour=layout.tones["orange"]), "the shift is still there", 5)
     player.next_track()                                         # the next one starts with its own key
     player.wait(lambda: closed(player, layout), "no shift", 3)
 

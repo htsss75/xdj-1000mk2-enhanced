@@ -48,7 +48,7 @@ def test_loops_with_the_selector(player, layout, tag):
 
     def says(text, on):
         s = player.screen()
-        return shows(s, layout, "loop", text, colour=None if on else 0xFFFF) and lamp(s, layout, "choosing")
+        return shows(s, layout, "loop", text, colour=None if on else layout.tones["ink"]) and lamp(s, layout, "choosing")
     turn(player, -9)                                        # from any length to the shortest
     player.wait(lambda: says("1/4", False), "the shortest", 3)
     for text in list(SIZES)[1:5]:                           # it says what is chosen, and nothing starts

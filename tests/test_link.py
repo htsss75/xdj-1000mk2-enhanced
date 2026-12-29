@@ -12,7 +12,7 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS, ROOT, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
+from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LIGHT, LINK, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
 from test_header import COVER, PLAYBPM, has_cover
@@ -124,6 +124,8 @@ class Linked(Deck):
         self.d, self.counters = module, None
         if built:
             import tryui
+            if LIGHT:
+                self.theme(1)
             self.counters = tryui.install(built, module)
 
     def choose(self, line):
@@ -165,7 +167,13 @@ class Linked(Deck):
         """the same on the unmodified player, from its own stick. again=False: unless it is there already"""
         if not again and self.title() == title:
             return
-        self.key("0x13:0x04")
+        for _ in range(3):                                  # it plays at a quarter of its speed at times, and misses a key
+            self.key("0x13:0x04")
+            t = time.time()
+            while time.time() - t < 5 and self.u32(MODEW) != 2:
+                time.sleep(.1)
+            if self.u32(MODEW) == 2:
+                break
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 10)
         if self.title() == "USB":
             self.choose(3)
@@ -281,7 +289,7 @@ def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
         """above it only the name with slider None"""
         def right():
             s = one.screen()
-            return shows(s, layout, "tempo", text(real)) and shows(s, layout, "slider", *(["TEMPO"] if slider is None else ["SLIDER " + text(slider), 0, ORANGE]))
+            return shows(s, layout, "tempo", text(real)) and shows(s, layout, "slider", *(["TEMPO"] if slider is None else ["SLIDER " + text(slider), 0, layout.tones["orange"]]))
         one.wait(right, f"{text(real)}, slider {slider}", 5)
 
     def until(press, done, name):
@@ -572,9 +580,9 @@ def test_key_sync(linked, layout):
 
     def row(sync, n, key):
         def right():
-            s, colour = one.screen(), ORANGE if n else None
-            return key_sync(s, layout, sync) and shows(s, layout, "shift", f"{n:+}" if n else "0", colour=colour) \
-                and shows(s, layout, "key", f"{key} {n:+}" if n else key, colour=colour)
+            s = one.screen()
+            return key_sync(s, layout, sync) and shows(s, layout, "shift", f"{n:+}" if n else "0", colour=ORANGE if n else None) \
+                and shows(s, layout, "key", f"{key} {n:+}" if n else key, colour=layout.tones["orange"] if n else None)
         one.wait(right, f"KEY SYNC {sync}, {key} {n:+}", 5)
     two.load_there(TITLES[0])                                   # 8A: Am
     one.load(LINK, TITLES[2])                                   # 12B: E
