@@ -52,6 +52,18 @@ def text(s):
     return bytes([len(s) + 1 << 1 | 1]) + s.encode()
 
 
+def titled(row, name):
+    """a track's row with another title. rekordbox writes a row's texts in their order, without gaps, and the player counts on it: it
+    copies a row as far as its last text reaches. A title that comes after that is read from memory that is somebody else's"""
+    at = struct.unpack_from("<21H", row, 0x5E)
+    assert list(at) == sorted(at)
+    new = text(name)
+    longer = len(new) - (at[18] - at[17])
+    out = bytearray(row[:at[17]] + new + row[at[18]:])
+    struct.pack_into("<3H", out, 0x5E + 2 * 18, *(o + longer for o in at[18:]))
+    return bytes(out)
+
+
 def append(d, table, new):
     """a page more at the end of a table that has rows"""
     at, spare = tables(d)[table], len(d) // PAGE
@@ -92,8 +104,7 @@ def database(d):
         struct.pack_into("<I", r, 0x38, round(bpm * 100))
         struct.pack_into("<2I", r, 0x44, artists.index(artist) + 4, count + 1 + i)
         r[0x58:0x5A] = COLOURS[i], STARS[i]
-        struct.pack_into("<H", r, 0x5E + 2 * 17, len(r))
-        new.append(bytes(r) + text(name))
+        new.append(titled(r, name))
     for i in range(0, len(new), 9):
         append(d, TRACKS, new[i:i + 9])
     append(d, ARTISTS, [struct.pack("<2HI2B", 0x60, 0x20 * i, i + 4, 3, 10) + text(a) for i, a in enumerate(artists)])
