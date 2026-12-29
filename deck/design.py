@@ -276,8 +276,8 @@ class Screen:
 # the bar, and it is one piece with the lines below. Sizes from a photo of one, but for the lines: 10 mm high here, for a finger.
 # Its frame stays clear of the display's edge: one row of dots there is not seen
 SQUARE = 744, 1, 796, 52                        # last pixels inside, its frame included; the row under it is the menu's
-DROP = 571, 53, 796, 159
-MENU = "UTILITY", "LOAD PREVIOUS TRACK"         # what a finger touches of it: 1, 2; 0 the square
+DROP = 571, 53, 796, 265
+MENU = "UTILITY", "LINK", "REKORDBOX", "LOAD PREVIOUS TRACK"        # what a finger touches of it: 1 to 4, see menu.c; 0 the square
 RIM = Tone((184, 184, 184))
 
 
@@ -304,6 +304,12 @@ def gear(s, x, y, col=WHITE):
     s.put(col, (x - n // 2, y - n // 2), m.resize((n, n), Image.BOX))
 
 
+def logo(s, x, y, col=WHITE):
+    """rekordbox's, as large as the gear"""
+    n = 26
+    s.put(col, (x - n // 2, y - n // 2), marks.drawn(marks.rekordbox, n))
+
+
 def build_menu():
     """only what is inside SQUARE and DROP is ever seen of it"""
     p = Screen(BODY)
@@ -321,9 +327,10 @@ def build_menu():
         top = y0 + 1 + i * high
         p.box(x0 + 1, top, x1 - 1, top + high - 2, BUTTON)
         middle = top + (high - 1) // 2
-        if name == "UTILITY":
-            gear(p, x0 + 24, middle)
-        p.text(x0 + (47 if name == "UTILITY" else 15), middle + 5, name, "medium", 14.5, WHITE, 0, 0.25)
+        icon = {"UTILITY": gear, "REKORDBOX": logo}.get(name)
+        if icon:
+            icon(p, x0 + 24, middle)
+        p.text(x0 + (47 if icon else 15), middle + 5, name, "medium", 14.5, WHITE, 0, 0.25)
         p.touch((x0 + 1, top, x1 - 1, top + high - 2), menu=i + 1, area=(x0, top - (i > 0), W, top + high - 1 + 4 * (i == len(MENU) - 1)))
     return p
 
@@ -392,26 +399,25 @@ def build():
     s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
     note(s, 77, 34, NOTHING)
     s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-    s.live("title", 124, 26, (122, 4, 439, 32), *LETTERS[:2], track=LETTERS[2])
+    s.live("title", 124, 26, (122, 4, 516, 32), *LETTERS[:2], track=LETTERS[2])
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE_GREY)
     s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
     s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    s.lamp("title hidden", (411, 35, 432, 48), lambda: eye(s, 421, 41, True), lambda: eye(s, 421, 41, False))
-    s.touch((411, 35, 432, 48), eye=True, area=(375, 14, 440, 57))
-    x = 442
-    for name, w, at in ((["BROWSE"], 52, (165, 37)), (["TAG", "LIST"], 42, (299, 37)), (["INFO"], 42, (433, 37)),
-                        (["PERFORM"], 57, (712, 37)), (["LINK"], 42, (51, 161)), (["REKORD", "BOX"], 50, (51, 60))):
+    s.lamp("title hidden", (488, 35, 509, 48), lambda: eye(s, 498, 41, True), lambda: eye(s, 498, 41, False))
+    s.touch((488, 35, 509, 48), eye=True, area=(452, 14, 517, 57))
+    x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
+    for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
         area = x - 2, 0, x + w + 1, 57
-        if name == ["PERFORM"]:                                 # a page of ours, see build_pads()
+        if name == "PERFORM":                                   # a page of ours, see build_pads()
             s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
-            s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3),
-                   lambda: s.button(x, 6, x + w - 1, 46, name, 9.5, fill=BLUE, track=0.3))
+            s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3),
+                   lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE, track=0.3))
         else:
-            s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == ["INFO"] else 0)
-            s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
+            s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == "INFO" else 0)
+            s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
         x += w + 3
     menu_icon(s, (743, 0, W, 57))
     # ---- phase row. From here to the info row it is dark in both themes, as what the waveforms are drawn on
@@ -570,22 +576,22 @@ def build_lists(s):
     p.fonts = s.fonts
     corner(p)
     p.fonts += [f for f in (HEADS, LABELS, SMALL, LARGE) if f not in p.fonts]
-    def top(x, w, name, lit, spot):
+    w = 130
+    def top(x, name, lit, spot):
         look = lambda on: lambda: (p.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
                                    (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, ON, 1, 0.3),
-                                    p.box(x + 14, 32, x + w - 15, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
+                                    p.box(x + 30, 32, x + w - 31, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
         p.lamp(lit, (x, 6, x + w - 1, 46), look(False), look(True))
         p.touch((x, 6, x + w - 1, 46), spot, area=(x - 2, 0, x + w + 1, 57))
-    top(62, 96, "BROWSE", "browsing", (165, 37))
-    top(161, 96, "TAG LIST", "tag list", (299, 37))
-    for x, w, name, how in ((260, 96, "PLAYLIST", dict(lines=(JUMPTO, 0x84))), (359, 96, "SEARCH", dict(lines=(JUMPTO, 0x91))),
-                            (466, 84, "LINK", dict(spot=(51, 161))), (553, 96, "REKORDBOX", dict(spot=(51, 60)))):
+    top(62, "BROWSE", "browsing", (165, 37))
+    top(195, "TAG LIST", "tag list", (299, 37))
+    for x, name, category in ((328, "PLAYLIST", 0x84), (461, "SEARCH", 0x91)):
         p.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
-        p.touch((x, 6, x + w - 1, 46), area=(x - 2, 0, x + w + 1, 57), **how)
-    p.box(460, 6, 460, 46, LINE_GREY)
-    info = lambda on: lambda: p.button(652, 6, 735, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
-    p.lamp("info", (652, 6, 735, 46), info(False), info(True))
-    p.touch((652, 6, 735, 46), (433, 37), area=(650, 0, 738, 57), hold=2)
+        p.touch((x, 6, x + w - 1, 46), area=(x - 2, 0, x + w + 1, 57), lines=(JUMPTO, category))
+    p.box(598, 6, 598, 46, LINE_GREY)
+    info = lambda on: lambda: p.button(604, 6, 733, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
+    p.lamp("info", (604, 6, 733, 46), info(False), info(True))
+    p.touch((604, 6, 733, 46), (433, 37), area=(599, 0, 738, 57), hold=2)
     menu_icon(p, (738, 0, W, 57))
     # ---- the list's name, and back
     p.box(0, 54, 799, 94, PANEL)

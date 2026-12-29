@@ -6,13 +6,13 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX, TAG_LIST, UTILITY
+from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX, UTILITY
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
 MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
-CLOSE = {1: (770, 26), 2: (110, 26), 3: (209, 26), 4: (694, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
+CLOSE = {1: (770, 26), 2: (127, 26), 3: (260, 26), 4: (669, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
 
 
 def mode(player):
@@ -50,7 +50,7 @@ def at_home(player):
     time.sleep(.4)
 
 
-@pytest.mark.parametrize("spot,want", [(BROWSE, 2), (TAG_LIST, 3), (INFO, 4)], ids=["browse", "tag list", "info"])
+@pytest.mark.parametrize("spot,want", [(BROWSE, 2), (INFO, 4)], ids=["browse", "info"])
 def test_screens_open(player, spot, want):
     player.touch(*spot)
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)
@@ -58,11 +58,11 @@ def test_screens_open(player, spot, want):
 
 @pytest.mark.parametrize("spot", [(27, 26), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
 def test_sources_open(player, spot):
-    player.touch(*spot)
+    player.menu(spot) if spot in (LINK, REKORDBOX) else player.touch(*spot)
     player.wait(lambda: mode(player) == 2, "the list", 4)
 
 
-def test_both_lines_of_the_menu(player, layout, built):
+def test_the_other_lines_of_the_menu(player, layout, built):
     """see test_menu.py for the menu itself"""
     player.previous()
     look = Layout(os.path.join(built, "ui.blob"), 1)
@@ -136,10 +136,10 @@ def test_unseen_original_buttons_are_dead(player, spot):
 
 
 def test_one_press_does_not_go_on_in_the_next_screen(player):
-    """TAG LIST opens under the finger, and what is there then must not be pressed"""
-    player.touch(*TAG_LIST, 1200)
+    """the stick's list opens under the finger, and its button there, which opens a window, must not be pressed"""
+    player.touch(27, 26, 1200)
     time.sleep(.6)
-    assert mode(player) == 3
+    assert mode(player) == 2 and not player.bytes(POPUP, 1)[0] & 8
 
 
 def test_a_sliding_finger_stays_with_its_button(player):

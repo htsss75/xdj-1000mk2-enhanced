@@ -41,8 +41,8 @@ FOREVER = range(0x09332640, 0x09332728) # here it waits for the sound processor,
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 BROWSE, USB, PADS, MENU = (165, 37), (51, 262), (712, 37), (567, 37)            # on the original; the third is PERFORM
-FUNNEL, OUR_PADS = (757, 74), (615, 26)                 # TRACK FILTER, PERFORM
-LINES = (770, 26), (680, 80), (680, 133), (770, 26)     # the three lines and the menu under them, on ours: opened, a line of it, or closed again
+FUNNEL, OUR_PADS = (757, 74), (705, 26)                 # TRACK FILTER, PERFORM
+LINES = (770, 26), (680, 80), (680, 133), (680, 186), (680, 239), (770, 26)          # the three lines and the menu under them, on ours: opened, a line of it, or closed again
 QUIET = 600                             # so many actions without a new track: something has got stuck
 NEVER = 30                              # seconds: a track that has not come by then does not come any more
 
@@ -52,7 +52,7 @@ class Set:
         self.ours, self.r, self.out, self.exfat, self.scattered = ours, random.Random(seed), out, exfat, scattered
         self.counts, self.tracks, self.actions, self.start = None, 0, 0, time.time()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.changed, self.called = 0, None
+        self.changed, self.called, self.late = 0, None, 0
 
     def u32(self, a):
         return deck.peek(a)[0]
@@ -135,6 +135,15 @@ class Set:
         waits = self.u32(STATE) == 2 or self.u32(self.u32(self.u32(MANAGER) & 0x1FFFFFFF) + 0x38) in FOREVER
         self.called = (self.called or time.time()) if waits else None
         return self.called and time.time() - self.called > NEVER
+
+    def comes_after_all(self):
+        """a hand that is quick enough starts one track after the other for half a minute, and none of them is stuck: so all is left alone for
+        as long again. What has really got stuck stays so"""
+        if not self.wait(lambda: not self.stuck(), NEVER):
+            return False
+        self.late += 1
+        self.called = None
+        return True
 
     def loads(self):
         """counts the tracks that do come"""
@@ -234,7 +243,7 @@ class Set:
         memory, check, end = [], time.time(), time.time() + 60 * minutes
         while True:
             error = self.error()
-            stuck = self.stuck()
+            stuck = self.stuck() and not self.comes_after_all()
             if error or stuck or self.actions - self.changed > QUIET:
                 self.out(json.dumps(dict(failed="processor error" if error else "a track that never comes" if stuck else "no new track any more", error=[hex(e) for e in error or ()], actions=self.actions,
                                          mode=self.u32(MODEW), registers=deck.Qmp().hmp("info registers")[:600])))
@@ -247,7 +256,7 @@ class Set:
                     return 1
                 memory.append(self.settled())
                 frames = deck.peek(self.counts)[0] if self.ours else None
-                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, tracks=self.tracks, free=memory[-1], pictures=frames, heap=whole)))
+                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, tracks=self.tracks, late=self.late, free=memory[-1], pictures=frames, heap=whole)))
                 check = time.time() + 300
                 if time.time() > end:
                     break

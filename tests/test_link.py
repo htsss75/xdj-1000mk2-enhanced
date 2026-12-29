@@ -153,7 +153,7 @@ class Linked(Deck):
 
     def load(self, source, title=TITLES[0]):
         """this track, from the list of all tracks on the other player's stick or on our own"""
-        self.touch(*source)
+        self.menu(source) if source is LINK else self.touch(*source)
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 12)
         time.sleep(.5)
         if self.title() == "USB":                           # later on it opens where it was left

@@ -13,7 +13,7 @@ OVER, OVER_WIDTH = 68, 724                      # the track in it: first column,
 MESSAGE = 166, 694                              # and the firmware's messages, such as EMERGENCY LOOP
 ORANGE = 0xF425
 SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
-EYE = 378, 42
+EYE = 480, 42
 KEY, KEY_SYNC, KEY_DOWN, KEY_ZERO, KEY_UP = (278, 42), (38, 323), (91, 323), (132, 323), (172, 323)     # the key, and the buttons it opens
 PLAYHEAD = 200                                  # a quarter of what is seen is over: the right one of its two columns
 STEM = [110, 111, 112, 309, 310, 311], slice(PLAYHEAD - 1, PLAYHEAD + 1)        # its ends above and under the waveform
@@ -42,8 +42,8 @@ BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
 BACKS = (0x0A4E, 0x0B11, 0x0377, 0x0C55, 0x5C95, 0x6C97, 0x6C97, 0x9D77)
 FRONTS = (0x1313, 0x1417, 0x0C9F, 0x15DD, 0x7E1C, 0x961F, 0x961F, 0xD75F)
 # the buttons at the top
-BROWSE, TAG_LIST, INFO, PERFORM, LINK, REKORDBOX, MENU = [(x, 26) for x in (468, 518, 563, 615, 668, 717, 770)]
-UTILITY, PREVIOUS = (680, 80), (680, 133)                   # the lines of the menu under the three lines, on every screen
+BROWSE, INFO, PERFORM, MENU = [(x, 26) for x in (555, 630, 705, 770)]
+UTILITY, LINK, REKORDBOX, PREVIOUS = [(680, y) for y in (80, 133, 186, 239)]            # the lines of the menu under the three lines, on every screen
 
 
 def written(s):
@@ -121,7 +121,7 @@ class Layout:
 
         pic, hits, high, _, nh, _ = struct.unpack_from("<2I4H", b, menu)
         self.menu, self.drop, parts = self._picture(pic, high), struct.unpack_from("<4h", b, 156), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
-        self.menu_lines = {h[12]: h[4:8] for h in parts}               # 0 the square, 1 UTILITY, 2 LOAD PREVIOUS TRACK
+        self.menu_lines = {h[12]: h[4:8] for h in parts}               # 0 the square, then the lines from the top
 
     def menu_parts(self, lit=0):
         """the menu under the three lines, and the square it hangs from. lit: the line with a finger on it"""

@@ -628,7 +628,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     }
     unglow();
     u32 turned = page_turn();
-    menu_close();
+    menu_close(turned);
     if (view) filter_look();
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */

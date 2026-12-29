@@ -4,7 +4,7 @@ import time
 
 import pytest
 from conftest import LENMS, MODEW, PACKED, POSMS
-from layout import INFO, LIGHT, OWN, SETTINGS, SOON, TAG_LIST, near, own, themed
+from layout import INFO, LIGHT, OWN, SETTINGS, SOON, near, own, themed
 from test_screen import NAV, clock, lamp, shows
 
 PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
@@ -164,7 +164,7 @@ def test_what_is_under_the_page_is_dead(player, layout):
     """CALL, SLIP's old place, the firmware's buttons in their own places, and the space between ours"""
     show(player, layout)
     before = values(player)
-    for spot in ((300, 26), (615, 26), (770, 26), (165, 60), (280, 180), (380, 322), (655, 215), (440, 200)):
+    for spot in ((300, 26), (705, 26), (770, 26), (165, 60), (280, 180), (380, 322), (655, 215), (440, 200)):
         player.touch(*spot, 150)
         time.sleep(.3)
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot
@@ -189,9 +189,9 @@ def test_another_screen_closes_it(player, layout):
     player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
     player.touch(*NAV["browse"][1])
     player.wait(lambda: player.u32(MODEW) == 1 and not is_up(player) and ours(player, layout), "the playing screen", 5)
-    player.touch(*TAG_LIST)                                 # the buttons at the top are there again
-    player.wait(lambda: player.u32(MODEW) == 3, "the tag list", 4)
-    player.touch(209, 26)
+    player.touch(*NAV["info"][0])                           # the buttons at the top are there again
+    player.wait(lambda: player.u32(MODEW) == 4, "INFO", 4)
+    player.touch(*NAV["info"][1])
     player.wait(lambda: player.u32(MODEW) == 1, "the playing screen", 4)
 
 

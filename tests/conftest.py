@@ -181,12 +181,17 @@ class Deck:
         """the key that opens our page of settings, and closes it"""
         self.key("0x13:0x10")
 
-    def previous(self):
-        """the list LOAD PREVIOUS TRACK, from the menu under the three lines"""
-        from layout import MENU, PREVIOUS
+    def menu(self, line):
+        """a line of the menu under the three lines"""
+        from layout import MENU
         self.touch(*MENU, 150)
         time.sleep(.3)
-        self.touch(*PREVIOUS, 150)
+        self.touch(*line, 150)
+
+    def previous(self):
+        """the list LOAD PREVIOUS TRACK"""
+        from layout import PREVIOUS
+        self.menu(PREVIOUS)
         self.wait(lambda: self.u32(MODEW) == 1 and self.u32(0x0DA77D90) & 8, "the tracks loaded before", 5)
         time.sleep(.5)
 
@@ -266,6 +271,11 @@ class Deck:
         time.sleep(2)
         self.d.plug(image, keep)
         time.sleep(3)
+        if not self.u32(0x0D5B0E34):                        # no track is loaded: our screen opens the list by itself then, and BACK at that moment would lead out of it
+            t = time.time()
+            while time.time() - t < 6 and self.u32(MODEW) != 2:
+                time.sleep(.1)
+            time.sleep(.6)
 
         def press(key, done, name, patience=2.0):
             for _ in range(5):

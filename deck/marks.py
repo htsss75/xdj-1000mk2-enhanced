@@ -6,6 +6,9 @@ colour. MARKS says which one stands for the firmware's number of a kind of line
 the kind is called.
 """
 import math
+import os
+import struct
+import sys
 import unicodedata
 
 from PIL import Image, ImageDraw, ImageFont
@@ -188,6 +191,36 @@ def cube(p):
     p.line((10, 10), (10, 18), width=1.4)
 
 
+FIRMWARE = os.path.join(os.environ.get("ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "work", "cdj-nxs2-qemu", "extract", "xdj1000mk2", "main_unpacked.bin")
+LOGO = 0xE5F070, (72, 100), (24, 29, 49, 60)            # the original's button for rekordbox: where its picture is in there, how large, and the logo in it
+
+
+def logo():
+    """rekordbox's, how much of each pixel it covers, 25 x 31. It does not come with this: it is taken from the firmware one has. None without that"""
+    if not os.path.exists(FIRMWARE):
+        return None
+    at, (w, h), box = LOGO
+    with open(FIRMWARE, "rb") as f:
+        f.seek(at)
+        red = [c >> 11 for c in struct.unpack(f"<{w * h}H", f.read(2 * w * h))]
+    im = Image.new("L", (w, h))
+    im.putdata([min(max((r - 6) * 255 // 25, 0), 255) for r in red])
+    im = im.crop(box)
+    assert im.getpixel((12, 13)) == 255 and im.getpixel((0, 0)) == im.getpixel((24, 30)) == 0, "not the firmware 1.45"
+    return im
+
+
+def rekordbox(p, high=18.5):
+    im = logo()
+    if not im:
+        print("no firmware at", FIRMWARE, "- a cube stands for rekordbox's logo", file=sys.stderr)
+        return cube(p)
+    h = round(high * p.k)
+    im = im.resize((round(h * im.width / im.height), h), Image.BICUBIC)
+    p.im.paste(im, ((p.im.width - im.width) // 2, (p.im.height - im.height) // 2))
+
+
 def bank(p):
     for x in (2.4, 10.8):
         for y in (2.4, 10.8):
@@ -215,7 +248,7 @@ def funnel(p):
 
 
 ICONS = [note, play, tick, person, disc, sharp, playlist, history, folder, matching, search, star, calendar, clock, bpm, tag, label, colour,
-         pencil, file, usb, *PLAYERS, cube, bank, quality, up, back]
+         pencil, file, usb, *PLAYERS, rekordbox, bank, quality, up, back]
 CATEGORY = 1                                            # a line of the first level of a stick
 # number: picture, name of a column of such lines, name in the left column if it is a category
 MARKS = {
@@ -223,7 +256,7 @@ MARKS = {
     0x08: (playlist, "Playlist"), 0x0A: (star, "Rating"), 0x0B: (clock, "Time"), 0x0D: (bpm, "BPM"), 0x0E: (label, "Label"), 0x0F: (sharp, "Key"),
     0x10: (quality, "Bitrate"), 0x11: (calendar, "Year"), 0x23: (pencil, "Comment"), 0x24: (history, "History"), 0x25: (search, "Search"),
     0x28: (person, "Original artist"), 0x29: (person, "Remixer"), 0x2E: (calendar, "Date added"), 0x2F: (note, "Track"), 0x31: (tick, "Track"), 0x34: (sharp, "Key"),
-    0x35: (folder, "Folder"), 0x4F: (cube, "rekordbox"), **{0x50 + i: (p, "Player") for i, p in enumerate(PLAYERS)}, 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
+    0x35: (folder, "Folder"), 0x4F: (rekordbox, "rekordbox"), **{0x50 + i: (p, "Player") for i, p in enumerate(PLAYERS)}, 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
     # all that stand for a track are in a list at 0x092BBB42 of the firmware: loaded in some way, with hot cues, and in the tag list too, already played, and more of these
     **dict.fromkeys((0x5B, 0x5C, 0x5D), (play, "Track")), **dict.fromkeys((0x0C, 0x60, 0x65, 0x68, 0x6B, 0x6E), (note, "Track")), **dict.fromkeys((0x61, 0x66, 0x69, 0x6C, 0x6F), (tick, "Track")),
     0x63: (None, ""), **{c: (colour, "Color") for c in range(0x13, 0x1C)},

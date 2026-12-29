@@ -4,9 +4,10 @@
  * touch on the cross or beside it, with BACK, when the selector is turned or pushed, and when another screen comes.
  * A line does what it says when the finger leaves it; one that slides off it first does nothing.
  *
- * Both lines are the firmware's own MENU, pressed as a finger would:
- *  - UTILITY is that button held. It opens after a third of a second: until then the line stays lit;
- *  - LOAD PREVIOUS TRACK is a touch on it, on the playing screen only: from a list the way leads there first.
+ * All lines are the firmware's own buttons, pressed as a finger would:
+ *  - UTILITY is its MENU held. It opens after a third of a second: until then the line stays lit;
+ *  - LINK and REKORDBOX are the buttons of that name, which open the lists of that source;
+ *  - LOAD PREVIOUS TRACK is a touch on MENU, on the playing screen only: from a list the way leads there first.
  *
  * The menu that MENU opens over a list (sorting, deleting a playlist or a history, the stick's colour) is no line of it. It comes
  * when the three lines are held there: nothing else on the player empties a history. While such a window is up they are
@@ -15,8 +16,10 @@
  * While it is up a list under it stands still, a lamp that lights up under it is painted over again, and the waveforms go
  * around it (wave.c). All that is done before the picture goes to the display: nothing flickers, and it costs next to nothing. */
 #define M_UTILITY   1u              /* the lines, as in design.py; 0 the square with the cross */
-#define M_PREVIOUS  2u
-#define M_THEIRS    3u              /* the original's menu of a list */
+#define M_LINK      2u
+#define M_REKORDBOX 3u
+#define M_PREVIOUS  4u
+#define M_THEIRS    5u              /* the original's menu of a list */
 #define IN_UTILITY  6u              /* MODEW */
 #define SHORT_WAY   3000u           /* ms: if it is not done by then it will not be */
 #define LIT         0x1BBDu         /* a line with a finger on it */
@@ -78,6 +81,11 @@ static void menu_step(u32 now)      /* with every report of the panel */
     if (menu.does == M_THEIRS) {
         press_at(MENU_X, MENU_Y, now);
         menu.does = 0;
+    } else if (menu.does == M_LINK || menu.does == M_REKORDBOX) {
+        press_at(USB_X, menu.does == M_LINK ? LINK_Y : REKORDBOX_Y, now);
+        drive.to = -1; way.what = 0;                        /* no other way any more */
+        way.far = 1;
+        menu.does = menu_want = 0;
     } else if (menu.does == M_UTILITY) {
         if (menu.pressed) return;
         press_at(MENU_X, MENU_Y, now);
@@ -113,17 +121,18 @@ static void menu_mend(int x0, int y0, int x1, int y1)
     menu_lit = 0;                                           /* that line may have been it */
 }
 
-/* before lamps and values are looked at */
-static void menu_close(void)
+/* before lamps and values are looked at. turned: a page has come or gone, which has painted over it */
+static void menu_close(u32 turned)
 {
     const s16 *m = B->drop;
     int over = ui_page && !ARE_PADS(ui_page);               /* a page covers it */
-    if (over) menu_want = 0;
+    if (over || turned) menu_want = 0;
     if (!menu_up || menu_want) return;
     menu_up = 0;
     if (over) return;
     menu_part(BLOB + V->pic);
     unlit(m[0], m[1], m[2], m[3]);
+    if (ui_page) pads_again(m[0], m[1], m[2], m[3]);
     if (up) lists_renew();
 }
 

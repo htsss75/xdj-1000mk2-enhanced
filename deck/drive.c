@@ -31,6 +31,8 @@
 #define MEDIA     0x6Cu             /* in SAID(0), what this player says of itself: 0 a stick is in and has been read, 3 it is going, 4 none */
 #define USB_X     51                /* the original's USB button: at once to the first level of this player's stick */
 #define USB_Y     262
+#define LINK_Y    161               /* above it, LINK and rekordbox */
+#define REKORDBOX_Y 60
 #define MENU_X    567               /* and its MENU, for us the three lines: opens a window, and closes it */
 #define MENU_Y    37
 #define INFO_X    433               /* and INFO, which closes it too. BACK does not on the original: here it does */
@@ -238,7 +240,7 @@ static void tip_step(u32 now)
         if (tip.y0 < g->y || r >= (int)rows_seen() || (r += seen.from) >= (int)line_count()) return;       /* one of the firmware's seven */
         drive_to((int)line_top() + r, (!seen.card && !seen.past && (!seen.tracks || !is_track(picture_no(0, (u32)r + 1u)))) || chosen_line((u32)window()) == (u32)r + 1u);
     } else if (h->byte == CATEGORIES) {
-        for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
+        if (!nowhere()) for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
     } else if (h->byte == JUMPTO) way_start(h->mask, now);
 }
 

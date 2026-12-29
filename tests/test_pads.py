@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 from conftest import BPM100, MODEW, POSMS, STICK
-from layout import BOTTOM, BROWSE, KEY, PERFORM, SMALL_STEM, near
+from layout import BOTTOM, BROWSE, KEY, MENU, PERFORM, SMALL_STEM, near
 from test_page import CLOSE, PAGE, ours
 from test_screen import lamp, shows
 from test_wave import CUE, EXIT, MARKS, TRACK, flags, pause, play, wave_state
@@ -248,7 +248,7 @@ def test_a_pressed_pad_lights_up(track, layout):
 def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
-    for spot, back, there in ((BROWSE, (110, 26), lambda: track.u32(MODEW) == 2), (track.previous, (770, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
+    for spot, back, there in ((BROWSE, (127, 26), lambda: track.u32(MODEW) == 2), (track.previous, (770, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
                               (track.shortcut, CLOSE, lambda: page(track) == 1)):
         spot() if callable(spot) else track.touch(*spot)
         track.wait(there, f"what {spot} opens", 4)
@@ -295,3 +295,27 @@ def test_call(player, layout, tmp_path):
     for k in (4, 1):
         tap(player, layout, "hot", k, lambda: hots(player).get(k), f"hot cue {k} called")
     player.wait(lambda: hots(player) == set_ and not player.u32(DELETING) and shown(player, layout), "both", 4)
+
+
+def test_under_the_menu(track, layout):
+    """the menu hangs over G, H and the edge of the longest loop: what lights up there is not seen while it is up, and is right once it is gone"""
+    from test_menu import is_open, open_it
+    go(track, layout)
+    play(track)
+    tap(track, layout, "loop", 16, lambda: track.bytes(LOOPON, 1)[0] == 1 and track.u32(LOOPSIZE) == LOOPS[16][0], "loop of 32")
+    if 8 not in hots(track):
+        tap(track, layout, "hot", 8, lambda: 8 in hots(track), "hot cue H")
+    track.wait(lambda: shown(track, layout), "both", 3)
+    x0, y0, x1, y1 = layout.drop
+    open_it(track, layout)
+    for on in (0, 1, 0):
+        track.key(EXIT)
+        track.wait(lambda: track.bytes(LOOPON, 1)[0] == on, "in the loop" if on else "out of it", 4)
+        time.sleep(.4)
+        assert is_open(track, layout)
+        want = layout.perform(3, hots(track), track.u32(LOOPSIZE) if on else None, track.u32(DELETING))
+        s, want = track.screen()[layout.pads_top:layout.rows], want.copy()
+        want[:y1 - layout.pads_top, x0:x1] = s[:y1 - layout.pads_top, x0:x1]
+        assert near(s, want)
+    track.touch(*MENU, 150)
+    track.wait(lambda: shown(track, layout), "all pads again", 3)

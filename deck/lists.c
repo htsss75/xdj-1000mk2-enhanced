@@ -128,6 +128,7 @@ static u32 line_count(void) { return TOTALOF(window()); }
 static u32 line_top(void) { return TOPOF(window()); }
 static int source_level(void) { u32 n = picture_no(0, 0); return n == PIC_SOURCES || n == PIC_SOURCE_1 || n - PIC_SOURCE_2 < 4u || n == PIC_SOURCE_3; }
 static int first_level(void) { return R32(MODEW) == 2 && !typing() && category(picture_no(0, 1)); }
+static int nowhere(void) { return R32(MODEW) == 2 && !typing() && source_level() && !category(picture_no(0, 1)); }     /* LINK or rekordbox, and no stick or library chosen, or none there: it has no categories */
 
 /* a text in its box, which starts and ends on an even column */
 static void say(u32 f, u32 align, int x, int base, int x0, int y0, int x1, int y1, u32 col, u32 back, char *s)
@@ -637,7 +638,7 @@ static void lists_paint(void)
     seen.shift = 0;
     for (u32 i = rows; keys && i < LINES; i++) if (seen.cats[i] == PIC_SEARCH) seen.shift = (u8)(i + 1u - rows);
     for (u32 i = 0; i < rows; i++) {
-        u32 is = seen.cats[i + seen.shift], state = is != seen.chosen || !is || R32(MODEW) != 2 ? 0 : first ? 2u : 1u, h = is << 2 | state | 0x10000u;
+        u32 is = nowhere() ? 0 : seen.cats[i + seen.shift], state = is != seen.chosen || !is || R32(MODEW) != 2 ? 0 : first ? 2u : 1u, h = is << 2 | state | 0x10000u;
         if (seen.cat[i] == h) continue;
         seen.cat[i] = h;
         cat_paint(i, is, state);

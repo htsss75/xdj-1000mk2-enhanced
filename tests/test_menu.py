@@ -4,8 +4,8 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import MENU, PERFORM, PREVIOUS, UTILITY
-from test_lists import HELD, INFO, POPUP, TAG_LIST, WAVEFORM, browse, line, lists, look, name, open_tracks, shows, text, tracks, turn      # noqa: F401
+from layout import LINK, MENU, PERFORM, PREVIOUS, REKORDBOX, UTILITY
+from test_lists import HELD, INFO, OPEN_INFO, POPUP, STICK, TAG_LIST, WAVEFORM, browse, category, line, lists, look, name, open_tracks, shows, text, tracks, turn      # noqa: F401
 from test_page import CLOSE, PAGE
 
 BESIDE = 300, 200                                       # on the waveform; on a line of a list
@@ -88,7 +88,7 @@ def test_nothing_is_left_of_it(player, layout):
     plays(player, False)
     time.sleep(.5)
     before = player.screen()
-    for close in (MENU, BESIDE, (30, 90), (668, 26)):   # the cross, the waveform, CALL and LINK: these do nothing else then
+    for close in (MENU, BESIDE, (30, 90), PERFORM):   # the cross, the waveform, CALL and PERFORM: these do nothing else then
         open_it(player, layout)
         assert around(player, layout, before)
         player.touch(*close, 150)
@@ -114,7 +114,7 @@ def test_nothing_is_left_of_it(player, layout):
 def test_a_finger_on_a_line(player, layout):
     """it is lit, and does nothing when the finger slides off it"""
     open_it(player, layout)
-    for lit, (x, y) in ((1, UTILITY), (2, PREVIOUS)):
+    for lit, (x, y) in enumerate((UTILITY, LINK, REKORDBOX, PREVIOUS), 1):
         q = player.d.Qmp()
         finger(q, True, x, y)
         time.sleep(.4)
@@ -153,8 +153,7 @@ def test_over_the_pads(player, layout):
     time.sleep(.6)
     before = player.screen()
     open_it(player, layout)
-    s = player.screen()
-    assert np.array_equal(s[layout.pads_top:], before[layout.pads_top:])
+    assert around(player, layout, before)
     player.touch(*BESIDE, 150)
     time.sleep(.5)
     assert not (player.screen() != before).any()
@@ -215,10 +214,10 @@ def test_the_lines_from_everywhere(browse, look, where):        # noqa: F811
             browse.wait(lambda: browse.u32(MODEW) == 3, "the tag list", 5)
         elif where == "info":
             playing(browse)
-            browse.touch(563, 26)
+            browse.touch(*OPEN_INFO)
             browse.wait(lambda: browse.u32(MODEW) == 4, "INFO", 5)
         elif where == "search":
-            browse.touch(407, 26, 150)
+            browse.touch(526, 26, 150)
             browse.wait(lambda: browse.u32(0x0DA77DB0) == 1, "the keyboard", 6)
         time.sleep(1)
     go()
@@ -260,3 +259,22 @@ def test_with_no_track(start, layout):
     closes(player, layout)
     time.sleep(.4)
     assert not (player.screen() != before).any()
+
+
+@pytest.mark.parametrize("line,title", [(LINK, "LINK"), (REKORDBOX, "rekordbox")], ids=["link", "rekordbox"])
+def test_the_sources(browse, look, line, title):        # noqa: F811
+    """from a list and from the playing screen: what the firmware's own button opens. Its lists are empty here"""
+    for leave in (lambda: open_tracks(browse), lambda: playing(browse)):
+        leave()
+        browse.menu(line)
+        browse.wait(lambda: browse.u32(MODEW) == 2 and name(browse).endswith(title), title, 5)
+        time.sleep(.6)
+        assert is_closed(browse, look) and not browse.u32(POPUP) & 8
+        rows, columns, none = look.categories([0] * 7)      # those of the stick would lead back to it
+        assert np.array_equal(browse.screen()[rows, columns], none)
+        browse.touch(*category(0x83), 150)
+        time.sleep(1.2)
+        assert name(browse).endswith(title)
+        browse.touch(*STICK, 150)
+        browse.wait(lambda: name(browse) != title and browse.u32(MODEW) == 2, "the stick's own lists", 5)
+        time.sleep(.6)

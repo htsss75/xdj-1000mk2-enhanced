@@ -19,8 +19,8 @@ H_NOTE, FOLDER, KEY, PERSON, USB, TICK = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0x5E
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
 LENGTH = {"Glass Harbour": "02:52", "Midnight Drive": "03:01", "Night Bus": "02:45", "Slow Burner With A Rather Long Title": "02:54"}
-STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (110, 26), (209, 26), (308, 26), (694, 26), (770, 26), (36, 74)
-OPEN_INFO = 563, 26                                     # on the playing screen
+STICK, WAVEFORM, TAG_LIST, TO_PLAYLIST, INFO, MENU, BACK = (26, 26), (127, 26), (260, 26), (393, 26), (669, 26), (770, 26), (36, 74)
+OPEN_INFO = 630, 26                                     # on the playing screen
 HELD = 1000                                             # ms on MENU: the original's menu of a list
 
 
@@ -631,7 +631,7 @@ def test_out_of_a_search(browse, look, layout):
     """by a category, by BACK and by the buttons at the top. The third place has the fifth category there"""
     for spot, there in ((category(CATEGORIES[2]), lambda: browse.u32(MODEW) == 2 and browse.u32(KEYBOARD) != 1), (BACK, lambda: browse.u32(KEYBOARD) != 1), (WAVEFORM, lambda: browse.u32(MODEW) == 1)):
         browse.wait(lambda: browse.u32(MODEW) == 2, "a list", 4)
-        browse.touch(407, 26, 150)
+        browse.touch(526, 26, 150)
         browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)
         time.sleep(1)
         browse.touch(*spot, 150)
@@ -700,7 +700,7 @@ def test_a_list_costs_little(start, tmp_path):
     time.sleep(1.5)
     measured(47_000, 1_200)
     first_level(player)
-    player.touch(407, 26, 150)                              # a search, with the original's keyboard drawing as it always did
+    player.touch(526, 26, 150)                              # a search, with the original's keyboard drawing as it always did
     player.wait(lambda: player.u32(KEYBOARD) == 1, "the keyboard", 6)
     time.sleep(1)
     player.touch(532, 350, 150)

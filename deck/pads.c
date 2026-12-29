@@ -92,6 +92,22 @@ static void pads_paint(u32 turned)
         if (l == pad_look[i]) continue;
         pad_look[i] = l;
         (h->byte == P_HOT ? hot_paint : pad_paint)(s, h, l);
+        menu_mend(h->box[0], h->box[1], h->box[2], h->box[3]);
+    }
+}
+
+/* what the menu was over, all at once */
+static void pads_again(int x0, int y0, int x1, int y1)
+{
+    const page_t *s = sheet(ui_page);
+    const hit_t *h = (const hit_t *)(BLOB + s->hits);
+    if (y0 < s->top) y0 = s->top;
+    if (y0 >= y1) return;
+    rows(BLOB + s->pic, x0, y0, x1, y1, 0);
+    for (u32 i = 0; i < s->nhits && i < MOSTPADS; i++, h++) {
+        if (h->kind != PAD || h->box[0] >= x1 || h->box[2] <= x0 || h->box[1] >= y1 || h->box[3] <= y0) continue;
+        pad_look[i] = pad_wants(h);
+        (h->byte == P_HOT ? hot_paint : pad_paint)(s, h, pad_look[i]);
     }
 }
 
