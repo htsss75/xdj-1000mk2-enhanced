@@ -159,11 +159,11 @@ static int active(void) { return screen() == 1u; }
 
 /* ------------------------------------------------------------- painting -- */
 /* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green, or 0 */
-static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
+static void moved(u32 pic, int x0, int y0, int x1, int y1, const u16 *map, int down)      /* down: this many rows lower than it is in the picture */
 {
     const u16 *colour = (const u16 *)(BLOB + B->colours);
     for (int y = y0; y < y1; y++) {
-        const u8 *r = (const u8 *)(pic + R32(pic + 4u * (u32)y));
+        const u8 *r = (const u8 *)(pic + R32(pic + 4u * (u32)(y - down)));
         u16 *row = L + y * 800;
         for (int x = 0; x < x1; r += 2) {
             int e = x + r[0], a = x > x0 ? x : x0, b = e < x1 ? e : x1;
@@ -176,6 +176,7 @@ static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map)
         }
     }
 }
+static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map) { moved(pic, x0, y0, x1, y1, map, 0); }
 static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + V->pic, x0, y0, x1, y1, 0); }
 
 /* the display shows nothing of ours where this magenta is: colours that come with a track go one step beside it */

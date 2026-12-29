@@ -523,16 +523,11 @@ class Layout:
         for *_, x0, y0, x1, y1, _, _, wide, kind, what, index in self.pads[page][1]:
             if kind != 8:
                 continue
-            own, top, fill, ink = 12, 63, None, 0xFFFF              # greys: the pad's own, its letters'
             if what == PADS["hot"]:
-                top, ink = 37, 0x94B2
-                if index in hots and hots[index] is None:
-                    ink = ORANGE
-                    fill = 0x3186
-                elif index in hots:
-                    r, g, b = hots[index]
-                    fill, ink = opaque(r >> 3 << 11 | g >> 2 << 5 | b >> 3), 0
-            elif what == PADS["loop"]:
+                self._hot(out[y0:y1, x0:x1], hots.get(index, False), pressed == (what, index))
+                continue
+            own, fill, ink = 12, None, 0xFFFF                       # greys: the pad's own, its letters'
+            if what == PADS["loop"]:
                 own, fill = 6, amber if wide == loop else None
             elif what == PADS["hot cue"]:
                 own = 0
@@ -549,8 +544,33 @@ class Layout:
                 c = int(part[j, i])
                 if c >> 11 == c & 31:
                     g = c >> 5 & 63
-                    part[j, i] = mix(0, fill, g * 15 // own) if g < own else mix(fill, ink, 15 if g >= top else (g - own) * 15 // (top - own))
+                    if g < own:
+                        part[j, i] = fill if g and what == PADS["loop"] else mix(0, fill, g * 15 // own)
+                    else:
+                        part[j, i] = mix(fill, ink, (g - own) * 15 // (63 - own))
         return out[self.pads_top:]
+
+    @staticmethod
+    def _hot(part, cue, pressed):
+        """a hot cue's pad. cue: its RGB, None: it can be called, False: there is none. With a cue: grey, nine rows of its colour at the
+        top, the letter four rows lower"""
+        if cue is False and not pressed:
+            return                                                  # as in the picture
+        light = (lambda c: mix(c, 0xFFFF, 4)) if pressed else lambda c: c
+        empty, high = part.copy(), part.shape[0]
+        if cue:
+            r, g, b = cue
+            edge = ground = light(0x3186)
+            colour, ink = light(opaque(r >> 3 << 11 | g >> 2 << 5 | b >> 3)), 0xFFFF
+        else:
+            edge, ground, ink = light(0x4A29), light(0x18C3), ORANGE if cue is None else 0x630C
+        for j, i in np.ndindex(part.shape):
+            bar = cue and j < 9
+            code = int(empty[j - 4 if cue and 9 <= j < high - 5 else j, i]) >> 5 & 63
+            if code % 2:                                            # the frame, or what is between it and the black around it
+                part[j, i] = mix(0, colour if bar else edge, code * 15 // 17)
+            elif code:
+                part[j, i] = colour if bar else mix(ground, ink, (code - 6) * 15 // 18)
 
     def sheet_of_pads(self, page):
         return self.pads[page][0]

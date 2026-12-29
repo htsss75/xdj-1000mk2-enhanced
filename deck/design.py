@@ -266,19 +266,18 @@ def tick(s, x, y, col=WHITE):
 
 
 def eye(s, x, y, open_):
-    """18 x 13, its middle at x, y: the title is seen, or it is not"""
-    k, w, h = 8, 20, 14
+    """17 x 9 as on the 1500X, its middle at x, y: the title is seen, or it is not (then with a line across it, 21 x 13)"""
+    k, w, h = 8, 21, 13
     m = Image.new("L", (w * k, h * k), 0)
     d = ImageDraw.Draw(m)
-    r, up = 11.5, 6.8                                           # the lids: two circles that meet in the corners
-    lens = Image.new("L", m.size, 0)
-    a, b = Image.new("L", m.size, 0), Image.new("L", m.size, 0)
-    ImageDraw.Draw(a).ellipse([v * k for v in (w / 2 - r, h / 2 + up - 1.5 - r, w / 2 + r, h / 2 + up - 1.5 + r)], fill=255)
-    ImageDraw.Draw(b).ellipse([v * k for v in (w / 2 - r, h / 2 - up + 1.5 - r, w / 2 + r, h / 2 - up + 1.5 + r)], fill=255)
-    lens.paste(a, (0, 0), b)
-    m.paste(255, (0, 0), lens)
-    d.ellipse([v * k for v in (w / 2 - 4, h / 2 - 4, w / 2 + 4, h / 2 + 4)], fill=0)
-    d.ellipse([v * k for v in (w / 2 - 2.2, h / 2 - 2.2, w / 2 + 2.2, h / 2 + 2.2)], fill=255)
+    dot = lambda cx, cy, r, col: d.ellipse([v * k for v in (w / 2 + cx - r, h / 2 + cy - r, w / 2 + cx + r, h / 2 + cy + r)], fill=col)
+    end, lid, side = 2.4, 2.1, 6.1                              # two flat arcs that meet at the sides, drawn with a round pen: no sharp corners
+    r = (side ** 2 + lid ** 2) / 2 / lid
+    for i in range(-61, 62):
+        for up in (-1, 1):
+            dot(i / 10, up * (math.sqrt(r * r - i * i / 100) - r + lid), end, 255)
+    dot(0, 0, 3, 0)
+    dot(0, 0, 1.7, 255)
     if not open_:
         d.line([v * k for v in (3.6, h - .4, w - 2.4, 0.4)], fill=0, width=round(3.4 * k))
         d.line([v * k for v in (3, h - 1, w - 3, 1)], fill=255, width=round(1.5 * k))
@@ -318,8 +317,8 @@ def build():
     s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    s.lamp("title hidden", (419, 35, 438, 48), lambda: eye(s, 429, 42, True), lambda: eye(s, 429, 42, False))
-    s.touch((419, 35, 438, 48), eye=True, area=(375, 14, 443, 57))
+    s.lamp("title hidden", (411, 35, 432, 48), lambda: eye(s, 421, 41, True), lambda: eye(s, 421, 41, False))
+    s.touch((411, 35, 432, 48), eye=True, area=(375, 14, 443, 57))
     x = 445
     for name, w, at in ((["BROWSE"], 55, (165, 37)), (["TAG", "LIST"], 46, (299, 37)), (["INFO"], 45, (433, 37)),
                         (["PERFORM"], 60, (712, 37)), (["LINK"], 44, (51, 161)), (["REKORD", "BOX"], 53, (51, 60))):
@@ -688,6 +687,22 @@ FRAME = (225, 225, 225)                         # as around the tempo range
 PADS, PERFORM, LASTJUMPS = 3, 6, 7              # pages: 3 with loops, 4 and 5 with jumps; 6 opens the one that was up last, or closes it; 7 the last one with jumps
 
 
+def empty(img, x0, y0):
+    """an empty hot cue's pad says by its greys (six bits of them) what each point is, so that pads.c can give it other colours: odd
+    ones up to 17 the frame and its round corners, even ones from 6 to 24 the ground and the letter. No eye sees the difference"""
+    for y, x in itertools.product(range(PAD_HIGH), range(PAD_WIDE)):
+        v = img.getpixel((x0 + x, y0 + y))[1] * 63 / 255
+        i, j = min(x, PAD_WIDE - 1 - x), min(y, PAD_HIGH - 1 - y)
+        if min(i, j) >= 5:
+            g = 6 + 2 * min(9, max(0, round((v - 6) / 2)))
+        elif max(i, j) < 5 and (4.5 - i) ** 2 + (4.5 - j) ** 2 > 16:        # outside the middle of the frame's bend
+            g = 0 if v < .5 else min(17, 1 + 2 * round((v - 1) / 2))
+        else:
+            g = 17 if v > 11.5 else 6
+        red = round((g + 1) // 2 * 255 / 31)
+        img.putpixel((x0 + x, y0 + y), (red, round(g * 255 / 63), red))
+
+
 def build_pads(jumps):
     """PERFORM: hot cues, and loops (0) or jumps (1, 2: their two pages) under the waveform. Everything above and below stays"""
     p = Screen()
@@ -700,6 +715,8 @@ def build_pads(jumps):
         x = PAD_X + (PAD_WIDE + PAD_GAP) * i
         if what == LOOP:                                        # as on the 1500X: an orange frame
             p.box(x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1, PANEL, ORANGE, 5, 2)
+        elif what == HOT:                                       # an empty one: pads.c draws those with a cue
+            p.box(x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1, PANEL, LINE_GREY, 5, 2)
         else:
             p.box(x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1, BUTTON, None, 5)
         draw(x + PAD_WIDE / 2, y)
@@ -709,7 +726,8 @@ def build_pads(jumps):
         return lambda c, y: p.text(c, y + (PAD_HIGH + round(size * CAPITAL)) / 2, s, "medium", size, col, 1)
 
     for i, name in enumerate("ABCDEFGH"):
-        pad(i, PADS_TOP, HOT, i + 1, word(name, 31, GREY))
+        pad(i, PADS_TOP, HOT, i + 1, word(name, 31, DIM))
+        empty(p.img, PAD_X + (PAD_WIDE + PAD_GAP) * i, PADS_TOP)
     for i, (name, key, number) in enumerate(SIZES if not jumps else ()):
         pad(i, low, LOOP, key, word(name, 24), number)
     for i, beats in enumerate(JUMPS[jumps - 1] if jumps else ()):   # as on the 1500X: back and forward in one frame

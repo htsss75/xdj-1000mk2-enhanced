@@ -23,7 +23,7 @@
 #define FRAME      0xDF1Bu
 #define PAD_DELETE 0xC0E3u
 #define MOSTPADS 24u
-#define PAINTED  0x10000u           /* how a pad looks: its colour, or as in the picture; dark letters; a finger on it */
+#define PAINTED  0x10000u           /* how a pad looks: its colour (a hot cue's: its bar's), or as in the picture; dark letters; a finger on it */
 #define DARK     0x20000u
 #define PRESSED  0x40000u
 #define WAITS    0x80000u           /* its letter is orange: it can be called */
@@ -34,7 +34,7 @@ static u32 pad_wants(const hit_t *h)
     u32 l = h == held ? PRESSED : 0;
     if (h->byte == P_HOT) {
         u32 s = R32(HOTS(h->mask) + HOTSTATE), c = R32(HOTS(h->mask) + HOTCOLOUR);
-        if (s == 1u) return l | PAINTED | DARK | opaque((c << 8 & 0xF800u) | (c >> 5 & 0x7E0u) | (c >> 19 & 31u));
+        if (s == 1u) return l | PAINTED | opaque((c << 8 & 0xF800u) | (c >> 5 & 0x7E0u) | (c >> 19 & 31u));
         return s == 2u || s == 3u ? l | WAITS : l;
     }
     if (h->byte == P_LOOP && R8(LOOPON) == 1 && R32(LOOPSIZE) == h->wide) return l | PAINTED | PAD_LOOP;
@@ -43,14 +43,42 @@ static u32 pad_wants(const hit_t *h)
     return l;
 }
 
-/* its picture has greys only, but for a loop's frame: from the pad's own to its letters', and under it what is around it */
+/* a hot cue's pad. The picture has an empty one, and its greys tell what is what (design.py's empty()): the odd ones up to 17
+ * are the frame, from the black around it on, the even ones from 6 to 24 go from the ground to the letter. With a cue on it
+ * there is no frame but a bar of its colour, and the letter is in the middle of what is left under that */
+#define BAR_HIGH   9
+#define ROUND      5                /* the rows with the round corners */
+#define LETTERDOWN 4
+static void hot_paint(const page_t *s, const hit_t *h, u32 l)
+{
+    u16 map[64], bar[64];
+    u16 edge = 0x4A29, ground = 0x18C3, colour = (u16)l, ink = l & PAINTED ? 0xFFFFu : l & WAITS ? ORANGE : 0x630Cu;
+    if (l & PAINTED) edge = ground = 0x3186;
+    if (l & PRESSED) edge = mix(edge, 0xFFFF, 4), ground = mix(ground, 0xFFFF, 4), colour = mix(colour, 0xFFFF, 4);
+    for (u32 g = 0; g < 64u; g++) {
+        u32 frame = g & 1u && g < 18u;
+        map[g] = frame ? mix(0, edge, g * 15u / 17u) : g < 6u ? 0 : mix(ground, ink, g >= 24u ? 15u : (g - 6u) * 15u / 18u);
+        bar[g] = frame ? mix(0, colour, g * 15u / 17u) : g < 6u ? 0 : colour;
+    }
+    u32 pic = BLOB + s->pic;
+    int x0 = h->box[0], y0 = h->box[1], x1 = h->box[2], y1 = h->box[3];
+    if (l & PAINTED) {
+        rows(pic, x0, y0, x1, y0 + BAR_HIGH, bar);
+        moved(pic, x0, y0 + BAR_HIGH, x1, y1 - ROUND, map, LETTERDOWN);
+        y0 = y1 - ROUND;
+    }
+    rows(pic, x0, y0, x1, y1, l ? map : 0);
+}
+
+/* the others: greys only, but for a loop's frame, from the pad's own to its letters', and under it what is around it.
+ * What is a little darker than a loop's pad is next to its frame, not around it */
 static void pad_paint(const page_t *s, const hit_t *h, u32 l)
 {
     u16 map[64];
-    u32 k = h->byte, own = k == P_LOOP ? 6u : k == P_HOTPLAY || k == P_HOTDELETE ? 0 : 12u, top = k == P_HOT ? 37u : 63u;
-    u16 fill = (u16)(l & PAINTED ? l : own << 5 | (own >> 1) * 0x801u), ink = l & DARK ? 0 : l & WAITS ? ORANGE : k == P_HOT && !(l & PAINTED) ? 0x94B2u : 0xFFFFu;
+    u32 k = h->byte, own = k == P_LOOP ? 6u : k == P_HOTPLAY || k == P_HOTDELETE ? 0 : 12u;
+    u16 fill = (u16)(l & PAINTED ? l : own << 5 | (own >> 1) * 0x801u), ink = l & DARK ? 0 : 0xFFFFu;
     if (l & PRESSED) fill = mix(fill, 0xFFFF, 4);
-    for (u32 g = 0; g < 64u; g++) map[g] = g < own ? mix(0, fill, g * 15u / own) : mix(fill, ink, g >= top ? 15u : (g - own) * 15u / (top - own));
+    for (u32 g = 0; g < 64u; g++) map[g] = g < own ? k == P_LOOP && g ? fill : mix(0, fill, g * 15u / own) : mix(fill, ink, (g - own) * 15u / (63u - own));
     rows(BLOB + s->pic, h->box[0], h->box[1], h->box[2], h->box[3], l ? map : 0);
 }
 
@@ -64,7 +92,7 @@ static void pads_paint(u32 turned)
         if (turned) pad_look[i] = 0;                /* it is as in the picture */
         if (l == pad_look[i]) continue;
         pad_look[i] = l;
-        pad_paint(s, h, l);
+        (h->byte == P_HOT ? hot_paint : pad_paint)(s, h, l);
     }
 }
 
