@@ -535,6 +535,7 @@ static void lamps(void)
 }
 
 #include "wave.c"
+#include "heap.c"
 #include "over.c"
 #include "cover.c"
 #include "touch.c"
@@ -886,6 +887,20 @@ int ui_beats(u32 file, u32 *n)
 {
     int r = ((int (*)(u32, u32 *))READWORD)(file, n);
     return r ? r : *n > LEFT(file) / 8 ? CUTSHORT : 0;
+}
+
+/* A damaged database, in place of what takes a text out of one of its rows: in memory of its own, as UTF-16. The text says itself how
+ * long it is. The original believes "less than nothing", gets no memory for so much, and writes all the same: from address 0 on, over
+ * the processor's registers. A longer kind that does not begin at an even word stops the processor. Such texts are empty now */
+#define ROWTEXT 0x095A44C6u
+u32 ui_words(u32 s, u32 upper)
+{
+    static const u32 none = 3;                  /* the usual empty one */
+    if (s) {
+        u32 kind = *(const volatile u8 *)s;     /* odd: short, twice its length and 3. Or one byte or two for each letter; then the bytes, with these 4 */
+        if (kind & 1 ? kind == 1 : (s & 3u) || ((kind & 0xC0u) != 0x40 && (kind & 0xC0u) != 0x80) || R32(s) >> 8 < 4 || R32(s) >> 8 > 0x10000u) s = (u32)&none;
+    }
+    return ((u32 (*)(u32, u32))ROWTEXT)(s, upper);
 }
 
 /* t = the firmware's text job: +8 = size of the picture it draws into. Only the

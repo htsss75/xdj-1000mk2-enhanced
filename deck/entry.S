@@ -33,6 +33,9 @@ _ui_head:
         .long   _ui_fault               /* first of all when the processor cannot go on, see rescue.c */
         .long   _ui_rescued             /* what is noted of that */
         .long   _ui_read                /* plain C, in place of the analysis loader for everybody else */
+        .long   _ui_give                /* plain C, in place of what gives memory back, see heap.c */
+        .long   _ui_late                /* what that has put aside */
+        .long   _ui_words               /* plain C, in place of what takes a text out of the database */
 
         .macro  hook name, func, stock, done
         .global \name

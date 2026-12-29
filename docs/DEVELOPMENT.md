@@ -137,9 +137,17 @@ Our `.2EX` file brought a danger of its own. The loader keeps a lock while a tra
 
 The original loses the same lock in its lists, without any file of ours: with a `.DAT` and an `.EXT` file that are both damaged, a list asks for the `.DAT` file of the track played before, and does not give the lock back when that fails. The next one to ask waits for ever. `ui_lend()` stands before the loader for these callers and gives it back.
 
+The database on the stick, `export.pdb`, is believed just as well. Each text in it begins with its own length. If that says "less than nothing", the original gets no memory for so long a text and writes it all the same, from address 0 on, over the processor's registers; if a longer text begins at an odd address, the processor stops. `ui_words()` stands before the function that takes texts out of the rows: such a text is empty now, and the track plays. [tests/test_database.py](../tests/test_database.py) does that with five kinds of wrong lengths. Other damage in the database, to its pages or its lists of rows, is not looked for.
+
 Left as it is: what was read of a file before the damaged place is not freed, some 85 KB for each load of such a track, in the original too. The player has 69 MB free, so that takes hundreds of loads. Healthy files lose nothing.
 
 [tests/test_analysis.py](../tests/test_analysis.py) has a test for each. Besides them, about a hundred sticks with random damage were played through, a few tracks and lists each: none stops the player or its lists any more.
+
+### Memory given back at a bad moment
+
+All tasks take their memory from one heap, and only the one that has its lock may change its lists. When a track is unloaded, though, the firmware first holds all other tasks still and gives the track's memory back meanwhile. The system refuses every lock at such a moment. The firmware does not look at the answer and changes the lists all the same, perhaps those that another task, held still in the middle of it, has just begun to change. From then on one place can have two owners. That was found by reading and by watching the refusals, on the original as well; the unlucky moment itself never came up in our tests.
+
+`ui_give()` in [deck/heap.c](../deck/heap.c) comes in place of the function that gives memory back. Refused, it puts the memory aside, and the next one that gets the lock gives that back too. [tests/test_heap.py](../tests/test_heap.py) shows both, the original's way and ours. [tools/heap.py](../tools/heap.py) walks through the whole heap of a running player and says whether it is still whole; `soak.py` does that every five minutes.
 
 ### Cost
 
@@ -147,8 +155,8 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 
 | | Original | This one | Of that, our code |
 |---|---|---|---|
-| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 57,000 (61,000 with another player above, less while SHORTCUT is open) |
-| PERFORM | 4.8 | 3.1 | 60,000 |
+| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 58,000 to 68,000, depending on the music (3,000 more with another player above, less while SHORTCUT is open) |
+| PERFORM | 4.8 | 3.1 | 61,000 |
 | A list that stands still | 4.7 | 3.2 | 49,000 (41,000 under TRACK FILTER, 52,000 while the filter follows the master, some 80,000 while a name that is too long moves) |
 | A list, scrolled as fast as five lines a second | 5.4 | 4.6 | 530,000, most of it for letters |
 | The first level of a stick | 5.8 | 3.1 | 37,000 |
@@ -157,7 +165,7 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
-In memory, three things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (406,080 bytes), 48 small covers for the lists (153,600) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory every five minutes.
+In memory, three things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (406,080 bytes), 48 small covers for the lists (153,600) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory, and at the heap as a whole, every five minutes.
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 
