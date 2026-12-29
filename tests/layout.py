@@ -15,7 +15,8 @@ ORANGE = 0xF425
 SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
 EYE = 378, 42
 KEY, KEY_SYNC, KEY_DOWN, KEY_ZERO, KEY_UP = (278, 42), (38, 323), (91, 323), (132, 323), (172, 323)     # the key, and the buttons it opens
-STEM = [*range(59, 107), 110, 111, 112, 309, 310, 311], slice(399, 401)     # the middle line above and under the waveform
+PLAYHEAD = 200                                  # a quarter of what is seen is over: the right one of its two columns
+STEM = [110, 111, 112, 309, 310, 311], slice(PLAYHEAD - 1, PLAYHEAD + 1)        # its ends above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
@@ -24,7 +25,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49, "filter off": 50, "filter on": 51,
          "by bpm": 52, "by key": 53, "by rating": 54, "by colour": 55, "follows": 56, "filtering": 57, **{f"{i} stars": 57 + i for i in range(1, 6)}, **{f"colour {i}": 62 + i for i in range(1, 9)}}
 PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
-SMALL_STEM = [*range(59, 107), 110, 111, 112, 185, 186, 187], slice(399, 401)      # that line with the pads up
+SMALL_STEM = [110, 111, 112, 185, 186, 187], STEM[1]                              # with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23}
@@ -516,7 +517,7 @@ class Layout:
         """another player's waveform above ours: its state is like that for waveform(). With more, so many columns more on both sides"""
         v = struct.unpack_from("<20H", self.b, self.look)
         beat, bar, step = v[8], v[9], v[14 + w["zoom"]]
-        first = (w["pos"] << 8) // step - 400 + self.mate[0] - more
+        first = (w["pos"] << 8) // step - PLAYHEAD + self.mate[0] - more
         out = np.zeros((48, 800 - self.mate[0] + 2 * more), np.uint16)
         for x in range(out.shape[1]):
             c = first + x
@@ -537,7 +538,7 @@ class Layout:
         step, out = v[14 + w["zoom"]], np.zeros((48, 800 - self.mate[0]), np.uint16)
         for s, colour, rows in ((w, colours[0], range(22, -1, -1)), (ours, colours[1], range(25, 48))):
             for ms, n in s["beats"]:
-                c = (ms * 3 // 20 << 8) // step - (s["pos"] << 8) // step + 400 - self.mate[0]
+                c = (ms * 3 // 20 << 8) // step - (s["pos"] << 8) // step + PLAYHEAD - self.mate[0]
                 for x in (c, c + 1):
                     if 0 <= x < out.shape[1]:
                         out[list(rows)[:20 if n == 1 else 10], x] = colour
@@ -618,7 +619,7 @@ class Layout:
         shapes = np.frombuffer(b, np.uint8, 1690, at + 92).reshape(10, 13, 13)
         small, mid = tall < 196, tall // 2
         out = np.zeros((tall, 800), np.uint16)
-        left = (w["pos"] << 8) // step - 400
+        left = (w["pos"] << 8) // step - PLAYHEAD
         ticks = {}
         for ms, n in w["beats"]:
             c = (ms * 3 // 20 << 8) // step - left
@@ -647,7 +648,7 @@ class Layout:
                 stamp(out, shapes[letter], x, 1 if small else 6, colour)
             if cued:
                 stamp(out, shapes[9], x, tall - 8, cue)
-        out[:, 398:402] = [0, w["head"], w["head"], 0]
+        out[:, PLAYHEAD - 2:PLAYHEAD + 2] = [0, w["head"], w["head"], 0]
         return out
 
     def overview(self, w):

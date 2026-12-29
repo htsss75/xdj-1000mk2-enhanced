@@ -40,7 +40,7 @@ File, little endian (read by ui.c):
            of 1/150 s per column, Q8, for the 5 zoom levels), QUANTIZE when on; overview rows per
            value (low, mid, high; Q8) for .2EX data and for PWV4; rows per value of the
            big waveform (Q8) for PWV5's low, mid, high, for .2EX data; the most rows it
-           may have, pad;
+           may have, the playhead's column;
            u16 background in a stored loop, cue point, memory point x 9 (rekordbox's
            colour numbers), pad; u8 marker shapes 13 x 13 x 10 (A..H, memory point,
            cue point): high half how much of the colour, low half how much black
@@ -114,6 +114,7 @@ MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0),
 # track's own gain for it; the overview stacks 0.49 low + 0.32 mid + 0.25 high (beat-link's numbers, and they fit)
 STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
 WAVE_ROWS, WAVE_HEIGHT = 0.6, 78                # rows per value, rows at most above and under the middle line
+PLAYHEAD = 200                                  # its right one of two columns: a quarter of the music that is seen is over, as on the 1500X
 OVER_ROWS = 0.83                                # 46 rows are free for the bands
 OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
 # without a .2EX file: PWV4's values against PWV6's and PWV5's against PWV7's, on the same tracks
@@ -395,7 +396,7 @@ def build():
     for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
         s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
         s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
-    for i in range(4):                                          # the beats of the bar, on both sides of the playhead: the master's, ours
+    for i in range(4):                                          # the beats of the bar: the master's, ours
         x = 200 + 101 * i
         for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
             s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
@@ -405,16 +406,15 @@ def build():
                lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
         if i:
             s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
-    s.box(399, 59, 400, 106, WHITE)
-    # ---- waveform
-    s.box(399, 110, 400, 311, WHITE)
+    # ---- waveform. The playhead's ends, above and under it
+    s.box(PLAYHEAD - 1, 110, PLAYHEAD, 311, WHITE)
     def turns(grid):                                            # what the rotary selector does when it is turned
         s.box(723, 316, 793, 330, BLACK)
         for name, x, w, on in (("ZOOM", 723, 33, not grid), ("GRID", 761, 30, grid)):
             if on:
                 s.box(x, 316, x + w - 1, 330, BLACK, BLUE)
             s.text(x + w / 2, 327, name, "medium", 9, SKY if on else DIM, 1, 0.5)
-    s.live("apart", 400, 327, (340, 314, 460, 332), "regular", 11, WHITE, 1, 0.3)   # our beat after the other player's
+    s.live("apart", PLAYHEAD - 1, 327, (PLAYHEAD - 2, 314, PLAYHEAD + 120, 332), "regular", 11, WHITE, 0, 0.3)       # our beat after the other player's
     s.lamp("grid", (723, 316, 793, 330), lambda: turns(False), lambda: turns(True))
     # another key: only there after a finger on the key. The buttons are flat, a finger may land well above them
     def steps():
@@ -1108,7 +1108,7 @@ def shapes():
 def look():
     out = [c565(c) for c in BANDS + [BEAT, BAR, LOOPED, BANDS[1], BANDS[2], WHITE]] + [round(256 * v) for v in STEP] + [c565(ORANGERED)]
     marks = [c565(c) for c in [STORED, ORANGE] + MEMORY + [ORANGE, SKY]] + [0]
-    return (struct.pack("<20H", *out) + struct.pack("<12H", *(round(256 * w) for w in OVER + OVER_COLOUR + WAVE_COLOUR + [WAVE_ROWS]), WAVE_HEIGHT, 0) +
+    return (struct.pack("<20H", *out) + struct.pack("<12H", *(round(256 * w) for w in OVER + OVER_COLOUR + WAVE_COLOUR + [WAVE_ROWS]), WAVE_HEIGHT, PLAYHEAD) +
             struct.pack("<14H", *marks) + shapes() + bytes(2))
 
 

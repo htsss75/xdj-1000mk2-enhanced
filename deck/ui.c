@@ -107,7 +107,7 @@ typedef struct {
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
 typedef struct { u16 which, x, y, w, h, n; u32 lit; } lamp_t;                /* n: how many colours */
-typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, pad3;
+typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, head;
                u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */

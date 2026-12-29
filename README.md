@@ -71,7 +71,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 
 - **See the sound, not just the volume.** Bass is blue, mids are orange, highs are white. You see the kick, the bassline and the breakdown coming.
 - **Or in the colours you are used to.** 3-band, RGB or plain blue: choose on the settings page, even while the track plays.
-- **A waveform as wide as the screen.** The boxes around it are gone, so you see more of what is coming.
+- **A waveform as wide as the screen.** The boxes around it are gone, and the playhead stands a quarter of the way in, as on the CDJ-1500X: three quarters of the screen are music that is still to come.
 - **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
 - **Both tracks, one above the other.** With two players linked, the other one's waveform runs above yours, with the gap between the beats in milliseconds. Prefer the beats as lines, or the four original boxes? That is a setting too.
@@ -96,6 +96,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 |---|:---:|:---:|
 | CDJ-1500X-style deck screen | ✅ | ⏳ |
 | 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ | ⏳ |
+| Playhead at a quarter of the waveform, to see more of what is coming | ✅ | ⏳ |
 | 3-band overview of the whole track | ✅ | ⏳ |
 | Waveform colours: 3BAND, RGB or BLUE, your choice | ✅ | ⏳ |
 | Hot cues, memory points and loops on the waveform | ✅ | ⏳ |

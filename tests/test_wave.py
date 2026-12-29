@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from conftest import LENMS, POSMS, STICK
-from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, RGB, SOON, SPLIT, STEM, own
+from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, PLAYHEAD, RGB, SOON, SPLIT, STEM, own
 from test_screen import clock, shows
 from test_why import LOOP
 
@@ -282,7 +282,7 @@ def test_playhead_is_red_when_needle_search_works(track, layout):
     def colours():
         s = track.screen()
         x = track.u32(WAVEPOS) * OVER_WIDTH // track.u32(TRACK) + OVER
-        return {int(s[200, 399]), int(s[200, 400]), int(s[70, 399]), int(s[310, 400]), int(s[460, x])}
+        return {int(s[200, PLAYHEAD - 1]), int(s[200, PLAYHEAD]), int(s[111, PLAYHEAD - 1]), int(s[310, PLAYHEAD]), int(s[460, x])}
     play(track)
     track.wait(lambda: colours() == {WHITE}, "a white playhead")
     pause(track)
@@ -373,7 +373,7 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
     """no jump then: a green line where it would go, to the bar, and the playhead keeps its colour"""
     def line():
         s = track.screen()
-        assert int(s[200, 399]) in (WHITE, RED)
+        assert int(s[200, PLAYHEAD]) in (WHITE, RED)
         return [int(x) for x in np.nonzero((s[420:464] == GREEN).all(0))[0]]
     if track.u32(POSMS) > track.u32(LENMS) // 2:            # the test before this one may have left it at the end
         track.next_track()
@@ -385,7 +385,7 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
         track.wait(lambda: line() and line() != at, "the green line", 4)
         at = line()
         assert len(at) == 2 and abs(at[0] - x) < 8, at
-        assert track.screen()[200, 399] == WHITE
+        assert track.screen()[200, PLAYHEAD] == WHITE
     pause(track)
     assert_drawn(track, layout, stick, needle=at[0] - OVER)
     track.touch(400, 440, 300)                              # stopped: it jumps, and the line has done its work

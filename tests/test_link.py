@@ -12,7 +12,7 @@ import coverstick
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS, ROOT, STICK, TRACK, Deck, analyses
-from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, RGB, SPLIT, near, written
+from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LINK, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
 from test_header import COVER, PLAYBPM, has_cover
@@ -333,7 +333,7 @@ def places(one, layout, state, more):
     """where the strip above our waveform is drawn right for: columns away from the state's place"""
     x0, y0, x1, y1 = layout.mate
     got, want = one.screen()[y0:y1, x0:x1], layout.strip(state, more)
-    free = np.r_[0:398 - x0, 402 - x0:x1 - x0]              # but for the playhead
+    free = np.r_[0:PLAYHEAD - 2 - x0, PLAYHEAD + 2 - x0:x1 - x0]              # but for the playhead
     return [k - more for k in range(2 * more + 1) if np.array_equal(got[:, free], want[:, k:k + x1 - x0][:, free])]
 
 
@@ -453,21 +453,21 @@ def test_types_of_phase_meter(linked, layout, other):
     x0, y0, x1, y1 = layout.mate
     choose(one, layout, 2, "phase")
     stopped_at(two, 300)
-    state, free = other_state(two, layout, other[1]), np.r_[0:398 - x0, 402 - x0:x1 - x0]
+    state, free = other_state(two, layout, other[1]), np.r_[0:PLAYHEAD - 2 - x0, PLAYHEAD + 2 - x0:x1 - x0]
     ours = dict(pos=one.u32(WAVEPOS), beats=state["beats"])
     states = [state | {"pos": ms * 3 // 20} for ms, _ in state["beats"] if ms <= two.u32(POSMS) + 1][-2:]
     one.wait(lambda: any(np.array_equal(one.screen()[y0:y1, x0:x1][:, free], layout.lines(s, ours)[:, free]) for s in states), "the lines", 15)
     choose(one, layout, 1, "phase")
     dark = layout.background[y0:y1, x0:x1]
 
-    def boxes():                                            # nothing but the original's boxes, whichever is lit
+    def boxes():                                            # nothing but the original's boxes, whichever is lit, and no playhead
         s = one.screen()
         for name in [f"master beat {i}" for i in (1, 2, 3, 4)] + [f"beat {i}" for i in (1, 2, 3, 4)] + [f"beat {i}, master" for i in (2, 3, 4)]:
             place, lit, _ = layout.lamp(name)
             if np.array_equal(s[place], lit):
                 s = s.copy()
                 s[place] = layout.background[place]
-        return np.array_equal(s[y0:y1, x0:x1][:, free], dark[:, free])
+        return np.array_equal(s[y0:y1, x0:x1], dark)
     one.wait(boxes, "the boxes", 4)
     choose(one, layout, 0, "phase")
 

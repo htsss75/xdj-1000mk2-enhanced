@@ -442,7 +442,7 @@ static void sweep(int left)
 {
     int lo = 0x7FFFFFFF, hi = -0x7FFFFFFF;
     if (wave.sweep < wave.lo || wave.sweep >= wave.hi) wave.sweep = wave.lo;
-    u32 any = changed(left + 396, left + 408, &lo, &hi) | changed(wave.sweep, wave.sweep + 64, &lo, &hi);
+    u32 any = changed(left + look()->head - 4, left + look()->head + 8, &lo, &hi) | changed(wave.sweep, wave.sweep + 64, &lo, &hi);
     wave.sweep += 64;
     if (!any) return;
     over_look();                                    /* the overview shows it too */
@@ -458,7 +458,7 @@ static int wave_scroll(void)
     if (step != wave.step) { wave.step = step; wave.valid = 0; }
     wave.marks = R32(MARKS);
     if (!in_ram(wave.marks)) wave.marks = 0;
-    int left = (int)((pos << 8) / step) - 400, a = left & ~1, b = (left + 801) & ~1;
+    int left = (int)((pos << 8) / step) - look()->head, a = left & ~1, b = (left + 801) & ~1;
     if (!wave.valid || a >= wave.hi || b <= wave.lo) {
         draw(a, b);
         wave.lo = a; wave.hi = b; wave.valid = 1;
@@ -499,7 +499,7 @@ static void wave_show(u32 req, volatile u32 *w, u32 i, u32 n)
     int top = B->wave[1];
     if (first >= 800u) q = copy(q, cmd, x, 0, 0, top, 800, tall);
     else { q = copy(q, cmd, x, 0, 0, top, first, tall); q = copy(q, cmd, 0, 0, first, top, 800u - first, tall); }
-    q = copy(q, cmd, RING, 0, 398, top, 4, tall); /* the playhead */
+    q = copy(q, cmd, RING, 0, look()->head - 2u, top, 4, tall); /* the playhead */
     if (n + 56u <= room) q = mate_show(q, cmd); else mate.view = 0;
     q[0] = sync; q[1] = 0;
     R32(req - 4u) = (u32)(q + 2);
@@ -519,10 +519,9 @@ static void stem_paint(void)
 {
     if (stem == playhead) return;
     stem = playhead;
-    for (int y = 59, top = B->wave[1]; y < top + tall + 3; y++) {     /* rows as in design.py */
-        if (y == 107) y = top - 3;
+    for (int top = B->wave[1], y = top - 3, x = look()->head; y < top + tall + 3; y++) {     /* rows as in design.py */
         if (y == top) y += tall;
-        L[y * 800 + 399] = L[y * 800 + 400] = stem;
+        L[y * 800 + x - 1] = L[y * 800 + x] = stem;
     }
 }
 

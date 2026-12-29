@@ -11,7 +11,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | All five zoom levels, beat ticks, loops, hot cues, memory points and cue point on the centre waveform | Loops on the overview (the original does not show them there either) |
 | Overview: hot cue letters in their colours, memory points, minutes, the part already played darker, and the green line where the overview is touched while playing | |
 | A memory point at the same place as a hot cue shows under its letter, on both waveforms; the original hides it | |
-| The playhead turns red when the player is stopped and needle search works, as on the original | |
+| The playhead stands a quarter of the way in (200 of 800 columns, `PLAYHEAD` in design.py), in the other player's waveform too. It turns red when the player is stopped and needle search works, as on the original | |
 | Title, length, player and track number, time left or played (the TIME MODE key), tempo, tempo range, BPM as played; in the corner, the player whose stick the track is on, and USB or LINK | |
 | While another player gives the tempo: the real tempo, and above it where the slider is, in orange (`SLIDER +3.80`). It stays after SYNC is off, until the slider has come to that tempo. The original shows the BPM the slider stands for instead | |
 | The eye next to the title hides it, and the cover, until it is touched again or the player is switched off | |

@@ -308,7 +308,7 @@ static void lane_draw(int ours, int a, int b)
 static int lane_scroll(int ours, u32 pos, u32 step)
 {
     lane_t *l = &mate.lane[ours];
-    int left = (int)((pos << 8) / step) - 400, a = (left + B->mate[0]) & ~1, b = (left + 801) & ~1;
+    int left = (int)((pos << 8) / step) - look()->head, a = (left + B->mate[0]) & ~1, b = (left + 801) & ~1;
     if (l->step != step || l->hi <= l->lo || a >= l->hi || b <= l->lo) {
         l->step = step;
         lane_draw(ours, a, b);
@@ -338,5 +338,5 @@ static volatile u32 *mate_show(volatile u32 *q, u32 cmd)
     if (step < 16u) step = 16u;
     q = lane_copy(q, cmd, lane_scroll(0, mate.pos * 3u / 20u, step), 0, view == 1u ? SH : HALF);
     if (view == 2u) q = lane_copy(q, cmd, lane_scroll(1, R32(WAVEPOS), wave.step), HALF, HALF);
-    return copy(q, cmd, RING, WH, 398, B->mate[1], 4, SH);  /* the playhead */
+    return copy(q, cmd, RING, WH, look()->head - 2u, B->mate[1], 4, SH);  /* the playhead */
 }
