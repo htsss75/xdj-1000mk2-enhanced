@@ -7,7 +7,7 @@
 Three-colour waveforms across the whole screen, cover art, key sync and a cleaner layout.<br>
 Same player, same buttons, same rekordbox sticks.
 
-![The new deck screen while a track plays](docs/playing.gif)
+![The new deck screen while a track plays, with the waveform of the other player above it](docs/playing.gif)
 
 ![Status: experimental](https://img.shields.io/badge/status-experimental-orange)
 ![Player: XDJ-1000MK2](https://img.shields.io/badge/player-XDJ--1000MK2-blue)
