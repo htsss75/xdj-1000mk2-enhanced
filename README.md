@@ -18,7 +18,6 @@ Same player, same buttons, same rekordbox sticks.
 > [!WARNING]
 > **This is an experimental version.** So far it has only run in an emulator, a computer program that imitates the player. It has never been tried on a real XDJ-1000MK2, and **there is nothing to install yet**. Please don't plan a gig around it!
 
-> [!TIP]
 ## Before and after
 
 | Original screen | Enhanced |
@@ -236,6 +235,7 @@ How it works, how to build it and how it is tested: [docs/DEVELOPMENT.md](docs/D
 
 [MIT License](LICENSE), except for a few parts that keep their own, such as the exFAT support and the key shift (GPL-2.0): see [THIRD-PARTY.md](THIRD-PARTY.md).
 
+> [!TIP]
 > **Support the project** ☕<br>
 > XDJ-1000MK2 Enhanced is free and open source. If you like where it is going, you can [buy me a coffee on Ko-fi](https://ko-fi.com/htsss). Thank you!
 
