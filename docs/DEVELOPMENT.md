@@ -95,7 +95,7 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
-[tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
+[tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. With a picture as its third argument it puts that there instead, up to 800 x 356: the six pictures of the two logos stand one behind the other in the image, and one takes the room of all. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
 

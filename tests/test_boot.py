@@ -11,6 +11,7 @@ import fw
 import numpy as np
 import pytest
 from conftest import MODEW, ROOT
+from PIL import Image, ImageDraw
 
 MAIN = os.path.join(ROOT, "work", "cdj-nxs2-qemu", "extract", "xdj1000mk2", "main_unpacked.bin")
 X, Y = bootscreen.AT
@@ -39,6 +40,59 @@ def test_only_the_start_up_changes():
         assert abs((now >> 11).max() - 31 * light) <= 1 and set(now >> 11) == set(now & 31)      # no colour
     with pytest.raises(AssertionError):
         bootscreen.ours(new)
+
+
+def picture():
+    """larger than there is room for, half of it see-through, with the colour the display leaves out"""
+    im = Image.new("RGBA", (1000, 890), (255, 0, 255, 255))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 445, 999, 889), (0, 0, 0, 0))
+    d.ellipse((300, 245, 700, 645), (240, 200, 40, 255))
+    return im
+
+
+def test_a_picture_of_ones_own():
+    """takes the place of all six of the firmware's, and of nothing else"""
+    old = image()
+    new = bootscreen.ours(old, picture())
+    changed = np.flatnonzero(np.frombuffer(old, np.uint8) != np.frombuffer(new, np.uint8))
+    first, end = bootscreen.place(old, 0x225), bootscreen.place(old, 0x22A, (400, 88)) + 70400
+    known = [(first, end)] + [(at, at + len(now)) for at, _, now in bootscreen.layout(old)] + [(bootscreen.TABLE + n * bootscreen.EACH + 4, bootscreen.TABLE + n * bootscreen.EACH + 0x24) for n in (0x225, 0x226, 0x227)]
+    left = np.ones(len(changed), bool)
+    for a, b in known:
+        left &= (changed < a) | (changed >= b)
+    assert len(new) == len(old) and not left.any()
+    assert {bootscreen.place(new, n, bootscreen.OWN) for n in (0x225, 0x226, 0x227)} == {first} and first + 2 * 800 * 356 < bootscreen.texts(old) < end
+    seen = np.frombuffer(new, "<u2", 800 * 356, first).reshape(356, 800)
+    assert not (seen == 0xF81F).any() and (seen[:170, 200:240] == 0xF81E).all()
+    assert not seen[:, :199].any() and not seen[:, 601:].any() and not seen[300:].any(), "in the middle, and black where it is see-through"
+    with pytest.raises(AssertionError):
+        bootscreen.ours(new, picture())
+
+
+def test_power_on_with_it(start, tmp_path):
+    main, mine = str(tmp_path / "main"), str(tmp_path / "mine.png")
+    picture().save(mine)
+    subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bootscreen.py"), MAIN, main, mine], check=True)
+    want = np.zeros((480, 800), np.uint16)
+    want[40:396] = np.frombuffer(open(main, "rb").read(), "<u2", 800 * 356, bootscreen.place(fw.D, 0x225)).reshape(356, 800)
+    deck.start("", {"DECK_MAIN": main})
+    try:
+        t, seen = time.time(), False
+        while time.time() - t < 40:
+            a = np.asarray(deck.shot(os.path.join(deck.RUN, "boot.png")).convert("RGB"), np.uint16)
+            if a[:30].any():                                        # the playing screen
+                break
+            now = (a[..., 0] >> 3) << 11 | (a[..., 1] >> 2) << 5 | a[..., 2] >> 3
+            if np.array_equal(now[:420], want[:420]) and now.any():
+                y, x = np.nonzero(now[420:])
+                seen |= len(y) > 0 and abs(x.min() + x.max() - 799) <= 2 and 170 < x.max() - x.min() < 200
+        assert seen, "never as it has to be, with the text under it"
+        assert a[:30].any(), "the playing screen never came"
+        time.sleep(3)
+        assert deck.peek(MODEW)[0] == 1 and "running" in deck.Qmp().hmp("info status")
+    finally:
+        deck.stop()
 
 
 def test_power_on(start, built, tmp_path):

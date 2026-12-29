@@ -155,7 +155,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
 | New screens in several languages | ⬜ | ⬜ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
-| Your own start-up picture | ⬜ | ⬜ |
+| Your own start-up picture, up to 800 × 356 | ✅ | ⏳ |
 | More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ⏳ |
 | Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
