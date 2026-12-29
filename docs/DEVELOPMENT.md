@@ -118,11 +118,17 @@ Left as it is: what was read of a file before the damaged place is not freed, so
 
 The player dates from 2016, so every feature is measured. Per picture, on the same tracks, in the emulator:
 
-| | Instructions |
-|---|---|
-| Original playing screen | 5.3 to 6.0 million, depending on the track |
-| This one | 2.8 to 3.1 million, about 50,000 of them in our code, whichever colours the waveform has (less while SHORTCUT is open, no more with the pads up, 55,000 with another player above) |
-| A list, ours | 3.0 to 3.3 million, about 42,000 of them in our code (36,000 under TRACK FILTER, 44,000 while the filter follows the master, some 75,000 while a name that is too long moves; the firmware moves its own as well, unseen, for 600,000) |
+| | Original | This one | Of that, our code |
+|---|---|---|---|
+| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 50,000 (55,000 with another player above, less while SHORTCUT is open) |
+| PERFORM | 4.8 | 3.1 | 54,000 |
+| A list that stands still | 4.7 | 3.2 | 42,000 (36,000 under TRACK FILTER, 44,000 while the filter follows the master, some 75,000 while a name that is too long moves) |
+| A list, scrolled as fast as five lines a second | 5.4 | 4.6 | 530,000, most of it for letters |
+| The first level of a stick | 5.8 | 3.1 | 35,000 |
+| INFO about the chosen track | 6.1 | 3.7 | 55,000 |
+| The eight seconds after the next track is called, on average | 5.2 | 3.3 | 68,000 |
+
+What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 

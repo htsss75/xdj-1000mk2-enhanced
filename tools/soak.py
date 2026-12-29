@@ -35,6 +35,7 @@ MODEW, POPUP, TRACK, TITLE, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA7B920, 0x0DA
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 FUNNEL = 757, 74
+LINE, ALL = 0x0DA77E0C, "\u3010TRACK\u3011"            # the texts of the list: this + 0x220 * line
 QUIET = 600                             # so many actions without a new track: something has got stuck
 
 
@@ -162,11 +163,25 @@ class Set:
             time.sleep(1)
         else:
             return None
+        for _ in range(40):                                     # the list of all tracks: from one of two tracks there is no way to the others
+            if self.u32(MODEW) == 1 or self.title() == ALL:
+                break
+            if self.title() != "USB":
+                self.key(BACK)
+                time.sleep(1.5)
+                continue
+            at = next((r for r in range(1, 8) if self.u32(LINE + 0x220 * r - 0x1C) & 8), 0)
+            if deck.dump(LINE + 0x220 * at + 2, 14).decode("utf-16-le", "replace") == ALL:
+                self.key(PUSH)
+                time.sleep(2)
+            else:
+                self.turn(1 if at < 3 else -1)
+                time.sleep(.6)
         alike, n = {t for t, *_ in demostick.MADE_UP}, 0       # they all have the same file: five in a row, and what is kept is of one size
         for _ in range(60):
             if self.u32(MODEW) == 1:
-                n = n + 1 if self.title() in alike and self.u32(TRACK) else 0
-                if n > 5:
+                n = n + 1 if self.wait(lambda: self.u32(TRACK), 6) and self.title() in alike else 0        # a busy computer needs some seconds for one
+                if n > 4:
                     break
                 self.key(NEXT)
                 time.sleep(1.5)
