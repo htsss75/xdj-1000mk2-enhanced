@@ -95,7 +95,7 @@ def closed(player, layout):
 def test_big_enough_for_a_finger(layout):
     """in mm: the screen is small. The pads no smaller than the original's buttons, and no place among them where a finger does nothing"""
     mm = .19
-    for number, (_, hits) in layout.pads.items():
+    for number, (_, hits, _) in layout.pads.items():
         there = np.zeros((480, 800), int)
         for x0, y0, x1, y1, *_ in hits:
             there[y0:y1, x0:x1] += 1

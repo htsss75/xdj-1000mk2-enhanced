@@ -18,7 +18,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The last 30 seconds: the bar under the overview flashes while the track plays, as on the original, and the time is red | |
 | Cover, and key: as it is on the stick, or as `Am`, or as `8A`, whichever way rekordbox wrote it | |
 | Another key at the same tempo: a finger on the key opens a row of buttons, one semitone down or up, back to none (the number), and KEY SYNC, which takes the smallest shift that makes the key go with the other player's: the same signature (`Am` with `C`), or a fifth away with the same mode (`Am` with `Em`, `Dm`). The key is then orange, with the shift (`Bm +2`). The next track starts with its own | The other player's own shift, or its key when its tempo has moved it: a player does not say so to others |
-| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation, the waveform's colours, the phase meter, the VINYL release, and artist and time in lists. All but the last six are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
+| SHORTCUT, a page of settings in the look of the 1500X: time mode, auto cue, load lock, hot cue auto load and colour, quantize beat value, slip flashing, brightness, the key's notation, the waveform's colours, the phase meter, the VINYL release, artist and time in lists, and the theme. All but the last seven are the firmware's own, as in UTILITY; all are kept when the power is off | My Settings |
 | "Bars" counters with their beats, for this player and the tempo master: blue to the next memory point, red for the last four bars, green to the place touched on the overview | |
 | Another linked player above our waveform (the tempo master, or the one shown last): its waveform in the chosen look, or its beats and ours as lines, or the original's boxes. With both playing at tempos within 2 % of each other, how much later or earlier our beat comes, in ms | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
 | INFO of the loaded track: the lines of the original in the look of our lists, the cover twice as large as the firmware has it. A second touch on the artist, the album or the key opens that list, as a push of the selector does. BACK closes it, on the original it does nothing. The stars are changed as on the original, with the selector held | - |
@@ -74,7 +74,7 @@ For a track on another player the firmware does not ask for the cover by its nam
 
 [deck/touch.c](../deck/touch.c) makes the buttons work. The original ones are still there, unseen, so a finger on one of ours is reported to the firmware at the original's place. Tempo range, MASTER TEMPO and QUANTIZE press the player's own key instead.
 
-[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has six settings of its own: the key's notation, the waveform's colours, the phase meter, the VINYL release, and the columns for artist and time in lists. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept, all six in one number; UTILITY writes it back as it was.
+[deck/page.c](../deck/page.c) is SHORTCUT. The page takes the rows above the time and tempo, and everything below stays live. It has seven settings of its own: the key's notation, the waveform's colours, the phase meter, the VINYL release, the columns for artist and time in lists, and the theme. For the others it reads the firmware's variables, sets them with the functions UTILITY calls, and has them stored the way UTILITY does. The firmware packs its settings into 8 bytes of its flash and never uses the last one, so that is where ours are kept, in one number; UTILITY writes it back as it was. That number is full with six of them: the theme is one of the four bits the firmware leaves unused in the byte before it, and it counts only when the last byte is ours.
 
 [deck/pads.c](../deck/pads.c) is PERFORM. Each pad presses the firmware's own key for that hot cue, loop or jump, so quantize, slip and what is saved to the stick stay the firmware's business. The picture has the hot cues' pads empty; one with a cue is painted over that, a grey button with its colour along the top. The page takes the lower rows of the waveform's box; the waveform is drawn in the rows above, two fifths as high. Pads are at least 14 x 13.5 mm on this screen (0.19 mm a pixel), and no place between them does nothing.
 
@@ -96,7 +96,7 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 
 [deck/marks.py](../deck/marks.py) has the small pictures of the lists and the letters beyond ASCII: which are drawn, and which one stands in for another.
 
-[deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
+[deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck. It draws them twice at once, for the dark theme and the light one: a colour made with `Tone` is another one in the light theme, any other is the same in both. A picture has one set of pixels, numbers of colours, and two tables of what these are, so the second theme costs a table and not a picture, and nothing while it runs. What is under a waveform is black in both.
 
 [tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place. With a picture as its third argument it shows that instead, up to 800 x 356. That picture and our two texts come after the end of the original image. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
 
@@ -191,6 +191,7 @@ The exFAT layer also runs on its own, on this computer ([exfat/test/faults.c](..
 $PY -m pip install pytest pytest-xdist
 $PY -m pytest tests -n 4 --dist worksteal     # some ten minutes. Each emulator needs two processor cores, a linked pair four
 DECK_IMAGE=1 $PY -m pytest tests -n 4 --dist worksteal    # the same with our code in the program from power-on
+DECK_THEME=light $PY -m pytest tests -n 4 --dist worksteal    # the same in the light theme; without it, that has test_theme.py and test_theme_lists.py
 $PY -m pytest tests --lf                      # what failed, again and alone: on a busy computer the emulator can miss a press
 ```
 
@@ -200,7 +201,7 @@ $PY -m pytest tests --lf                      # what failed, again and alone: on
 
 They need the setup above and are skipped without it, because the firmware cannot be included.
 
-`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`. For the lists it plugs in a stick with 22 invented tracks and covers, which `tools/demostick.py` makes. `tools/wavstick.py` makes one with four kinds of WAV files.
+`tools/beforeafter.py base` pictures every screen of the original firmware, once, into `work/ref/base-1.45/`. After a change, `tools/beforeafter.py NAME` takes our version through the same steps and puts its pictures next to those, in `work/images/NAME/`; with `--light`, in the light theme. For the lists it plugs in a stick with 22 invented tracks and covers, which `tools/demostick.py` makes. `tools/wavstick.py` makes one with four kinds of WAV files.
 
 `tools/` also has what was used to find the firmware's variables: `deck.py` (drive the emulator), `pair.py` (two linked ones), `fw.py` (disassemble), `catch.py` (breakpoints), `states.py` (find on/off flags) and `checkui.py` (picture every screen).
 

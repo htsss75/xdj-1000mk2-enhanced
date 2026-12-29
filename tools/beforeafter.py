@@ -3,7 +3,7 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, lists, settings, exfat, trouble, link, sync, other, cards, shift, boot
+  beforeafter.py NAME [--light] [PART...]  ours now, next to those, in the light theme or as it comes. PART: playing (if none is given), selector, pads, colours, title, end, screens, lists, settings, exfat, trouble, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
@@ -123,7 +123,7 @@ def swap_track(folder, stick, to=deck):
         assert f.read().count("wrote ") == 3, "the stick was not changed"
 
 
-def run(build, out, folder, covers, exfat, demo, broken, parts):
+def run(build, out, folder, covers, exfat, demo, broken, parts, light):
     """build: the folder with our code, None for the original firmware. covers, exfat, demo, broken: the images of the sticks"""
     def key(spec, wait=.6, ms=150):
         deck.key(f"{spec}:{ms}")
@@ -470,6 +470,8 @@ def run(build, out, folder, covers, exfat, demo, broken, parts):
         if build:
             tryui.install(build)
         time.sleep(.5)
+        if light:
+            choose(("theme", 1))
         if set(parts) - {"exfat", "lists", "trouble"}:
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
@@ -517,7 +519,7 @@ def boot(build, out):
                 os.remove(os.path.join(out, name))
 
 
-def linked(build, out, folder, covers, parts):
+def linked(build, out, folder, covers, parts, light):
     """player 1, playing the second track on player 2's stick"""
     from pair import Pair
     pair = Pair(tempfile.mkdtemp(prefix="pair-", dir="/tmp"))
@@ -573,20 +575,24 @@ def linked(build, out, folder, covers, parts):
         if not one.peek(0x0D5AEA88)[0]:
             until(one, (709, 368) if build else (675, 353), 0x0D5AEA88, 1)
 
+    def choose(name, value):
+        """on our page of settings"""
+        sys.path.append(os.path.join(ROOT, "deck"))
+        import design
+        one.key("0x13:0x10:150")
+        time.sleep(1)
+        for x, y, w, h in (next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value)), (27, 26, 0, 0)):
+            one.touch(x + w // 2, y + h // 2)
+            time.sleep(1)
+
     def other():
         together(1)
         two.touch(round(116 + 504 * .2), 440)
         time.sleep(8)
         one.shot(os.path.join(out, "autre-lecteur.png"))
         if build:
-            sys.path.append(os.path.join(ROOT, "deck"))
-            import design
             for value, name in ((1, "-type-1"), (2, "-type-2"), (0, None)):
-                one.key("0x13:0x10:150")
-                time.sleep(1)
-                for x, y, w, h in (next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS["phase"], value)), (27, 26, 0, 0)):
-                    one.touch(x + w // 2, y + h // 2)
-                    time.sleep(1)
+                choose("phase", value)
                 if name:
                     time.sleep(2)
                     one.shot(os.path.join(out, f"autre-lecteur{name}.png"))
@@ -621,6 +627,9 @@ def linked(build, out, folder, covers, parts):
     try:
         if build:
             tryui.install(build, one)
+            time.sleep(.5)
+            if light:
+                choose("theme", 1)
         two.unplug()
         time.sleep(3)
         two.plug(covers)
@@ -654,7 +663,7 @@ def linked(build, out, folder, covers, parts):
         shutil.rmtree(os.path.dirname(one.RUN), ignore_errors=True)
 
 
-def main(name, parts, folder, again=False):
+def main(name, parts, folder, again=False, light=False):
     base, note = name == "base", os.path.join(BASE, "track.txt")
     out = BASE if base else os.path.join(ROOT, "work", "images", name)
     if not base or again:
@@ -682,9 +691,9 @@ def main(name, parts, folder, again=False):
         if "boot" in parts:
             boot(*what[:2])
         if set(parts) - set(LINKED) - {"boot"}:
-            run(*what, exfat, demo, broken, [p for p in parts if p not in LINKED + ("boot",)])
+            run(*what, exfat, demo, broken, [p for p in parts if p not in LINKED + ("boot",)], light)
         if set(parts) & set(LINKED):
-            linked(*what, parts)
+            linked(*what, parts, light)
         if not again:
             shutil.rmtree(out, ignore_errors=True)          # only now: a run that fails takes nothing away
         shutil.copytree(new, out, dirs_exist_ok=again)
@@ -718,6 +727,9 @@ if __name__ == "__main__":
         i = a.index("--track")
         track = a[i + 1]
         del a[i:i + 2]
-    if not a or a[0].startswith("-") or set(a[1:]) - set(STEPS):
+    light = "--light" in a
+    if light:
+        a.remove("--light")
+    if not a or a[0].startswith("-") or light and a[0] == "base" or set(a[1:]) - set(STEPS):
         sys.exit(__doc__)
-    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift", "selector", "pads")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1)
+    main(a[0], a[1:] or ([p for p in STEPS if p not in ("colours", "title", "shift", "selector", "pads")] if a[0] == "base" else ["playing"]), track, a[0] == "base" and len(a) > 1, light)

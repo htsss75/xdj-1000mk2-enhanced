@@ -7,6 +7,8 @@ not in this repository); without it they are skipped.
 
 DECK_IMAGE=1 starts the players with our code inside the program itself (tools/image.py) instead of putting it into one that runs.
 
+DECK_THEME=light runs all of them in the light theme; without it that has test_theme.py.
+
 DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC of exfat/, KEYSHIFT_SRC of keyshift/ (to see a test fail on purpose).
 """
 import os
@@ -44,6 +46,7 @@ NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build":
           "the tic6x compiler": "work/tic6x-tools/bin/tic6x-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
 MODEW, POSMS, LENMS, BPM100, TITLE, TRACK = 0x13BCB740, 0x0E3413DC, 0x0E3413E0, 0x0D5B0E98, 0x0DA77E0E, 0x0DA7B920
+PACKED = 0x0D737C88                         # the settings as they go to the flash, twice: 40 bytes apart
 CELL = 0x0DA77E0C                           # the list's texts: this + 0x110C * column + 0x220 * line
 
 
@@ -132,6 +135,8 @@ class Deck:
                 before(self)
             if built:
                 import tryui
+                if os.environ.get("DECK_THEME") == "light":
+                    self.theme(1)
                 self.counters = tryui.install(built)
                 self.wait(lambda: self.count("full paints"), "our screen", 10)
                 time.sleep(.4)
@@ -165,6 +170,12 @@ class Deck:
         """press and release; the next press has to come after the release"""
         self.d.key(spec + ":150")
         time.sleep(.4)
+
+    def theme(self, light):
+        """as if it had been chosen: a bit of the last byte but one, and the last says that it is ours"""
+        for at in (PACKED, PACKED + 40):
+            byte, last = self.bytes(at + 6, 2)
+            self.d.write(at + 6, bytes((byte & ~0x10 | light << 4, last if 20 <= last < 236 else 20)))
 
     def shortcut(self):
         """the key that opens our page of settings, and closes it"""

@@ -3,6 +3,7 @@
 A second implementation on purpose: the tests compare what the deck shows with
 what this draws, so no reference pictures have to be kept in the repository.
 """
+import os
 import struct
 
 import numpy as np
@@ -32,7 +33,7 @@ CONDITIONS = {"bpm": 50, "range": 51, "key": 52, "keys": 53, "count": 54}       
 FUNNEL = 716                                                                                             # its button starts at this column of the lists
 CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
 CARD_COVER = 54, 58                                                                                       # its cover, w and h
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14, "theme": 15}
 OWN = {"key": (1, 3), "wave": (3, 3), "phase": (9, 3), "vinyl": (27, 2), "times": (54, 2), "artists": (108, 2)}      # ours, in one byte of the player's settings: worth, how many values
 BLUE, RGB, SPLIT, BANDS = 1, 2, 5, 7            # what a waveform is drawn from: PWV3, PWV5, PWV5 as bands, PWV7
 # the firmware's own shades: the waveform's, and those of the back and the front of its overview
@@ -56,6 +57,12 @@ def own(byte, name):
     return (byte - 20) // worth % few if 20 <= byte < 236 else 0
 
 
+def themed(packed):
+    """1: the light theme, by the player's 8 bytes of settings: a bit of the last but one, if the last is ours"""
+    return packed[6] >> 4 & 1 if 20 <= packed[7] < 236 else 0
+
+
+LIGHT = int(os.environ.get("DECK_THEME") == "light")        # the theme the tests are run in
 TINT = (0, 0xA8F2, 0xB0A3, 0xBAA0, 0x8BE0, 0x2BE5, 0x0BEF, 0x1A78, 0x69B4)       # the title's colour, by the number the stick has for it: none, pink, red .. purple
 INFO_END = 540                                              # INFO of the loaded track: where its lines end
 
@@ -73,8 +80,9 @@ def twice(cover):
 
 
 class Layout:
-    def __init__(self, path, view=0):
-        """view: 0 the playing screen, 1 the lists"""
+    def __init__(self, path, view=0, light=LIGHT):
+        """view: 0 the playing screen, 1 the lists; light: 1 the light theme"""
+        self.light, self.made = light, (path, view)
         self.b = b = open(path, "rb").read()
         magic, size = struct.unpack_from("<2I", b)
         assert magic == 0x31304B44 and size == len(b)
@@ -82,59 +90,71 @@ class Layout:
         self.over = tuple(over)                                        # x0, y0, x1, y1
         self.fonts, self.nfonts, *wave, self.look, page = struct.unpack_from("<2I4h2I", b, 80)
         self.wave, self.mate = tuple(wave), struct.unpack_from("<4h", b, 104)
-        info, cards, *pads, colours, letters, lists, conditions, values = struct.unpack_from("<10I", b, 112)
-        self.colours = struct.unpack_from("<256H", b, colours)
+        info, cards, *pads, tones, letters, lists, conditions, values = struct.unpack_from("<10I", b, 112)
+        self.tones = dict(zip("body ink panel button line dim frame orange nothing pad".split(), struct.unpack_from("<10H", b, tones + 20 * light)))
         n, npairs, at = struct.unpack_from("<2HI", b, letters)         # the letters beyond ASCII, which only the first font has
         self.more, self.plain = letters + 8, b[letters + 8 + 1024:letters + 8 + 1152]
         self.table = dict(struct.iter_unpack("<2H", b[letters + 8 + 1152:letters + 8 + 1152 + 4 * n]))
         self.lists = lists
         self.fields, self.lamps = self._fields(fields, nf), self._lamps(lamps, nl)
         self.hits = [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)]
-        self.background = np.stack([self._row(self.pic, y) for y in range(480)])
+        self.background = self._picture(self.pic, 480)
         pic, _, self.rows, n, _, _ = struct.unpack_from("<2I4H", b, page)
-        self.sheet = np.stack([self._row(pic, y) for y in range(self.rows)])
-        self.choices = [struct.unpack_from("<4B4H", b, page + 272 + 12 * i) for i in range(n)]
-        self.info = np.stack([self._row(struct.unpack_from("<I", b, info)[0], y) for y in range(self.rows)])
+        self.sheet, self.sheet_greys = (self._picture(pic, self.rows, i) for i in (light, 0))
+        self.choices = [struct.unpack_from("<4B4H", b, page + 528 + 12 * i) for i in range(n)]
+        self.info = self._picture(struct.unpack_from("<I", b, info)[0], self.rows)
         self.card_top, self.card_high, *self.card_art, self.card_pitch, nf, nl, _, fields, lamps = struct.unpack_from("<4h4H2I", b, cards)
         self.card_fields, self.card_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
         self.pads = {}
         for number, at in zip((3, 4, 5), pads):
             pic, hits, end, _, nh, self.pads_top = struct.unpack_from("<2I4H", b, at)
             assert end == self.rows
-            self.pads[number] = (np.stack([self._row(pic, y) for y in range(end)]), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)])
+            self.pads[number] = (self._picture(pic, end), [struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh)], self._picture(pic, end, 0))
 
         pic, hits, high, _, nh, _ = struct.unpack_from("<2I4H", b, conditions)
-        self.filter = np.stack([self._row(pic, y) for y in range(high)])
+        self.filter = self._picture(pic, high)
         self.filter_parts = {tuple(h[12:14]): ((h[4] + h[6]) // 2, (h[5] + h[7]) // 2) for h in (struct.unpack_from("<10hH3B", b, hits + 28 * i) for i in range(nh))}      # (what, which): its centre
         nf, nl, fields, lamps = struct.unpack_from("<2H2I", b, values)
         self.filter_fields, self.filter_lamps = self._fields(fields, nf), self._lamps(lamps, nl)
 
+    def in_theme(self, light):
+        """the same, in this theme"""
+        if light != self.light and not hasattr(self, "other"):
+            self.other = Layout(*self.made, light)
+        return self if light == self.light else self.other
+
     def _fields(self, at, n):
         out = {}
         for i in range(n):
-            f = struct.unpack_from("<4B6hHH", self.b, at + 20 * i)
+            f = struct.unpack_from("<4B6hHH", self.b, at + 20 * (i + self.light * n))
             out.setdefault(f[0], []).append(dict(font=f[1], align=f[2], x=f[4], y=f[5], box=f[6:10], col=f[10]))
         return out
 
     def _lamps(self, at, n):
         out = {}
         for i in range(n):
-            which, x, y, w, h, _, lit = struct.unpack_from("<6HI", self.b, at + 16 * i)
+            which, x, y, w, h, few, lit = struct.unpack_from("<6HI", self.b, at + 16 * i)
+            colours, lit = struct.unpack_from(f"<{few}H", self.b, lit + 2 * few * self.light), lit + 4 * few
             seen, flat = 0, np.zeros(w * h, np.uint16)
             while seen < w * h:
-                many, colour = struct.unpack_from("<HH", self.b, lit)
-                flat[seen:seen + many] = colour
-                seen, lit = seen + many, lit + 4
+                many, colour = self.b[lit:lit + 2]
+                flat[seen:seen + many] = colours[colour]
+                seen, lit = seen + many, lit + 2
             assert seen == w * h
             out[which] = (x, y, w, h, flat.reshape(h, w))
         return out
 
-    def _row(self, pic, y):
-        o, out, x = pic + struct.unpack_from("<I", self.b, pic + 4 * y)[0], np.zeros(800, np.uint16), 0
-        while x < 800:
-            n, c = self.b[o:o + 2]
-            out[x:x + n] = self.colours[c]
-            x, o = x + n, o + 2
+    def _picture(self, pic, high, light=None):
+        """light: not that of this theme, but 0 the dark one"""
+        at, *rows = struct.unpack_from(f"<{1 + high}I", self.b, pic)
+        colours = struct.unpack_from("<256H", self.b, pic + at + 512 * (self.light if light is None else light))
+        out = np.zeros((high, 800), np.uint16)
+        for y, o in enumerate(rows):
+            x, o = 0, pic + o
+            while x < 800:
+                n, c = self.b[o:o + 2]
+                out[y, x:x + n] = colours[c]
+                x, o = x + n, o + 2
         return out
 
     def _glyph(self, font, ch):
@@ -206,14 +226,21 @@ class Layout:
         """(sizes and places by name, fonts, colours, {number of a kind of line: (letter of the pictures, category?, name, label)})"""
         names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text less less_text time time_end bar bar_wide head head_high head_base "
                  "title title_base title_end crumb_base under_base cats_end sort").split()
-        v = struct.unpack_from(f"<{len(names) + 8}h8B12HI", self.b, self.lists)
+        form = f"<{len(names) + 8}h8B22HI"
+        v = struct.unpack_from(form, self.b, self.lists + self.light * struct.calcsize(form))
         n = len(names) + 8
         marks = {}
-        for i in range(v[n + 19]):
-            number, letter, category, _, name, label = struct.unpack_from("<4B16s12s", self.b, v[n + 20] + 32 * i)
+        for i in range(v[n + 28]):
+            number, letter, category, _, name, label = struct.unpack_from("<4B16s12s", self.b, v[n + 30] + 32 * i)
             marks[number] = letter, category, name.split(b"\0")[0].decode(), label.split(b"\0")[0].decode()
         return (dict(zip(names, v)), v[len(names):n], dict(zip(("letters", "heads", "labels", "small", "large"), v[n:])),
-                dict(zip(("odd", "even", "lit", "open", "white", "green", "grey", "hair", "panel", "thumb", "soft"), v[n + 8:])), marks)
+                dict(zip(("odd", "even", "lit", "open", "white", "green", "grey", "hair", "panel", "thumb", "soft",
+                          "played", "sorted", "no cover", "no note", "body", "on", "on green", "on played", "on grey"), v[n + 8:])), marks)
+
+    @staticmethod
+    def _lit(c):
+        """the colours on the line that is lit: blue in both themes"""
+        return {**c, "white": c["on"], "green": c["on green"], "played": c["on played"], "grey": c["on grey"]}
 
     def _say(self, out, font, align, x, base, box, colour, s):
         """a text on what is there already, cut at the box's end if it starts at its left"""
@@ -230,7 +257,9 @@ class Layout:
         e, base = y + g["high"], y + g["base"]
         tracks &= not card
         out[y:e, g["x"]:g["end"]] = c["open"] if stars else c["lit"] if chosen else c["odd"] if r % 2 else c["even"]
-        ink = c["green"] if loaded else 0x65CC if played else c["soft"] if dim else c["white"]
+        if chosen and not stars:
+            c = self._lit(c)
+        ink = c["green"] if loaded else c["played"] if played else c["soft"] if dim else c["white"]
         if text or card:
             less = 0 if tracks else g["icon"] - g["art"] - 12
             three = bpm is not None and wide is not None
@@ -277,7 +306,7 @@ class Layout:
         g, _, _, c, _ = self.geometry()
         out = np.full((7 * g["high"], g["end"] - INFO_END), c["panel"], np.uint16)
         y, x = (7 * g["high"] - 234) // 2, g["end"] - INFO_END - 218 - 8
-        out[y:y + 234, x:x + 218] = 0x2965 if cover is None else twice(cover)
+        out[y:y + 234, x:x + 218] = c["no cover"] if cover is None else twice(cover)
         return slice(g["y"], g["y"] + 7 * g["high"]), slice(INFO_END, g["end"]), out
 
     def info_row(self, r, text, number):
@@ -299,7 +328,9 @@ class Layout:
         out = np.zeros((480, 800), np.uint16)
         x, end = g["sort"], g["end"]
         y, e = (g["y"] + (r - 1) * g["high"], g["y"] + r * g["high"]) if r else (g["head"], g["y"])
+        out[:, :x] = c["body"]
         out[y:e, x:end] = c["open"] if not r else c["lit"] if chosen else c["panel"]
+        c = self._lit(c) if chosen else c
         if not r:
             self._say(out, f["heads"], 0, x + 14, y + g["head_base"] + 1, (x, y, end, e), c["white"], text)
         else:
@@ -337,7 +368,7 @@ class Layout:
     def list_title(self, text, number, above=None, colour=0):
         """the list's name, as far as TRACK FILTER's button may be. above: that of the category it is in, over it; colour: the stick's, 1..8"""
         g, _, f, c, marks = self.geometry()
-        c = {**c, "panel": TINT[colour], "grey": c["white"]} if colour else c
+        c = {**c, "panel": TINT[colour], "grey": c["on"], "white": c["on"]} if colour else c
         out = np.full((480, 800), c["panel"], np.uint16)
         x, base = g["title"], g["under_base"] if above else g["title_base"]
         if number and marks[number][0] < 32 + 30:
@@ -354,7 +385,7 @@ class Layout:
         g, _, f, c, _ = self.geometry()
         out = np.full((480, 800), c["panel"], np.uint16)
         y, e, base = g["head"], g["head"] + g["head_high"], g["head"] + g["head_base"]
-        blue = lambda n: 0x4D7F if n == by else c["white"]
+        blue = lambda n: c["sorted"] if n == by else c["white"]
         self._say(out, f["heads"], 0, g["x"] + 12, base, (g["x"], y, {None: g["end"], "bpm": g["time" if time else "bpm"], "wide": g["wide"], "all": g["less"], "info": g["sort"] - 2}[right], e), c["white"], text)
         if right == "all":
             self._say(out, f["heads"], 0, g["less_text"], base, (g["less"] + 2, y, g["time" if time else "bpm"], e), blue(names[0]), names[0])
@@ -376,13 +407,13 @@ class Layout:
     def categories(self, numbers, now=None, cursor=False, rows=7):
         """the left column with these. now: the one it is in; cursor: it is the list itself"""
         g, cats, f, c, marks = self.geometry()
-        out = np.zeros((480, 800), np.uint16)
+        out = np.full((480, 800), c["body"], np.uint16)
         for i, n in enumerate(numbers):
             y, e, wide = cats[i], cats[i + 1] - 1, g["cats_end"]
             on = n and n == now
             out[y:e, :wide] = (c["lit"] if cursor else c["open"]) if on else c["panel"]
             if n:
-                ink, size = (c["white"] if cursor else c["green"]) if on else c["grey"], self._glyph(f["large"], " ")[5] // 64
+                ink, size = (c["on"] if cursor else c["green"]) if on else c["grey"], self._glyph(f["large"], " ")[5] // 64
                 x = (wide - size) // 2 & ~1
                 self._say(out, f["large"], 0, x, y + 30, (x, y + 3, x + size, y + 31), ink, chr(marks[n][0]))
                 self._say(out, f["labels"], 1, wide // 2, y + 39, (0, y + 31, wide, e), ink, marks[n][3])
@@ -414,7 +445,7 @@ class Layout:
         """the page about the other players, for these: dicts of number, title (None: no track), artist, bpm (x10, None), key, plays, master, sync.
         Without covers: where those are, see card_cover()"""
         out = self.info.copy()
-        out[self.card_top + len(players) * self.card_pitch:] = 0
+        out[self.card_top + len(players) * self.card_pitch:] = self.tones["body"]
         if not players:
             f = self.card_fields[CARD["nobody"]][0]
             x0, y0, x1, y1 = f["box"]
@@ -427,7 +458,7 @@ class Layout:
                 f = self.card_fields[CARD[name]][0]
                 x0, y0, x1, y1 = f["box"]
                 out[y0 + i * self.card_pitch:y1 + i * self.card_pitch, x0:x1] = self._write(
-                    f, s, self.info, None if there or name != "title" else 0x632C, name in ("title", "artist"))
+                    f, s, self.info, None if there or name != "title" else self.tones["nothing"], name in ("title", "artist"))
             for name, on in (("plays", p["plays"]), ("stands", there and not p["plays"]), ("master", p["master"]), ("sync", p["sync"])):
                 x, y, w, h, lit = self.card_lamps[CARD_LAMPS[name]]
                 if on:
@@ -440,17 +471,19 @@ class Layout:
 
     def page(self, values):
         """the page of settings, the upper part of the screen, with these {setting: value}"""
-        out, blue, fill = self.sheet.copy(), (26, 117, 240), 50
+        out, blue, fill = self.sheet.copy(), np.array((26, 117, 240)), 50
         for setting, value, upto, under, x, y, w, h in self.choices:
             now = values[setting]
             if now != value and not (upto and now > value):
                 continue
-            old = out[y:y + h, x:x + w].copy()
-            grey = (old >> 5 & 63) * 255 / 63
-            part, ink = np.clip((grey - 24 * under) / (fill - 24 * under), 0, 1)[..., None], np.clip((grey - fill) / (255 - fill), 0, 1)[..., None]
-            new = packed((24 * under * (1 - part) + np.array(blue) * part) * (1 - ink) + 255 * ink)
-            small = (old >> 11 != old & 31) | (grey < 24 * under - 2)       # the small pictures' colours and black edges stay
-            out[y:y + h, x:x + w] = np.where(small, old, new)
+            place = slice(y, y + h), slice(x, x + w)
+            old, dark = self.sheet[place], self.sheet_greys[place]
+            grey, low = (dark >> 5 & 63) * 255 / 63, 24 * under
+            beside = 255 - 25 * under if self.light else low
+            part, ink = np.clip((grey - low) / (fill - low), 0, 1)[..., None], np.clip((grey - fill) / (255 - fill), 0, 1)[..., None]
+            new = packed((beside * (1 - part) + blue * part) * (1 - ink) + 255 * ink)
+            edge = packed(blue * (grey / max(low, 1))[..., None]) if self.light else old        # the small pictures' colours and black edges stay
+            out[place] = np.where(dark >> 11 != dark & 31, old, np.where(grey < low - 2, edge, new))
         return out
 
     def spot(self, setting, value):
@@ -518,62 +551,63 @@ class Layout:
     def perform(self, page, hots, loop=None, mode=0, pressed=None):
         """the rows with the pads. hots: {1..8: RGB, or None for one that can be called}; loop: the firmware's number of the running
         loop; mode: 1 DELETE, 2 CALL; pressed: (what, index)"""
-        out = self.sheet_of_pads(page).copy()
-        amber, red, frame = 0xBAC2, 0xC0E3, 0xDF1B
+        t = self.tones
+        out, greys, finger = self.pads[page][0].copy(), self.pads[page][2], 0 if self.light else 0xFFFF
+        amber, red = 0xBAC2, 0xC0E3
         for *_, x0, y0, x1, y1, _, _, wide, kind, what, index in self.pads[page][1]:
             if kind != 8:
                 continue
+            place = slice(y0, y1), slice(x0, x1)
             if what == PADS["hot"]:
-                self._hot(out[y0:y1, x0:x1], hots.get(index, False), pressed == (what, index))
+                self._hot(out[place], greys[place], hots.get(index, False), pressed == (what, index), finger)
                 continue
-            own, fill, ink = 12, None, 0xFFFF                       # greys: the pad's own, its letters'
+            own, fill, ink = 12, None, t["ink"]                     # greys: the pad's own, its letters'
             if what == PADS["loop"]:
-                own, fill = 6, amber if wide == loop else None
+                own = 6
+                if wide == loop:
+                    fill, ink = amber, 0xFFFF
             elif what == PADS["hot cue"]:
                 own = 0
                 if mode != 1:
-                    fill, ink = ORANGE if mode else frame, 0
+                    fill, ink = t["orange"] if mode else t["frame"], t["body"]
             elif what == PADS["delete"]:
-                own, fill = 0, red if mode == 1 else None
+                own = 0
+                if mode == 1:
+                    fill, ink = red, 0xFFFF
             if pressed == (what, index):
-                fill = mix({0: 0, 6: 0x18C3, 12: 0x3186}[own] if fill is None else fill, 0xFFFF, 4)
+                fill = mix({0: t["body"], 6: t["panel"], 12: t["button"]}[own] if fill is None else fill, finger, 4)
             if fill is None:
                 continue
-            part = out[y0:y1, x0:x1]
+            part = out[place]
             for j, i in np.ndindex(part.shape):
-                c = int(part[j, i])
+                c = int(greys[place][j, i])
                 if c >> 11 == c & 31:
                     g = c >> 5 & 63
                     if g < own:
-                        part[j, i] = fill if g and what == PADS["loop"] else mix(0, fill, g * 15 // own)
+                        part[j, i] = fill if g and what == PADS["loop"] else mix(t["body"], fill, g * 15 // own)
                     else:
                         part[j, i] = mix(fill, ink, (g - own) * 15 // (63 - own))
         return out[self.pads_top:]
 
-    @staticmethod
-    def _hot(part, cue, pressed):
+    def _hot(self, part, greys, cue, pressed, finger):
         """a hot cue's pad. cue: its RGB, None: it can be called, False: there is none. With a cue: grey, nine rows of its colour at the
-        top, the letter four rows lower"""
+        top, the letter four rows lower. greys: what each point is, see empty() in design.py"""
         if cue is False and not pressed:
             return                                                  # as in the picture
-        light = (lambda c: mix(c, 0xFFFF, 4)) if pressed else lambda c: c
-        empty, high = part.copy(), part.shape[0]
+        t, touched, high = self.tones, (lambda c: mix(c, finger, 4)) if pressed else lambda c: c, part.shape[0]
         if cue:
             r, g, b = cue
-            edge = ground = light(0x3186)
-            colour, ink = light(opaque(r >> 3 << 11 | g >> 2 << 5 | b >> 3)), 0xFFFF
+            edge = ground = touched(t["button"])
+            colour, ink = touched(opaque(r >> 3 << 11 | g >> 2 << 5 | b >> 3)), t["ink"]
         else:
-            edge, ground, ink = light(0x4A29), light(0x18C3), ORANGE if cue is None else 0x630C
+            edge, ground, ink = touched(t["line"]), touched(t["panel"]), t["orange" if cue is None else "dim"]
         for j, i in np.ndindex(part.shape):
             bar = cue and j < 9
-            code = int(empty[j - 4 if cue and 9 <= j < high - 5 else j, i]) >> 5 & 63
-            if code % 2:                                            # the frame, or what is between it and the black around it
-                part[j, i] = mix(0, colour if bar else edge, code * 15 // 17)
-            elif code:
-                part[j, i] = colour if bar else mix(ground, ink, (code - 6) * 15 // 18)
-
-    def sheet_of_pads(self, page):
-        return self.pads[page][0]
+            code = int(greys[j - 4 if cue and 9 <= j < high - 5 else j, i]) >> 5 & 63
+            if code % 2:                                            # the frame, or what is between it and the ground around it
+                part[j, i] = mix(t["body"], colour if bar else edge, code * 15 // 17)
+            else:
+                part[j, i] = t["body"] if not code else colour if bar else mix(ground, ink, (code - 6) * 15 // 18)
 
     def waveform(self, w, tall=196):
         """the big waveform's box for this state of the player (see wave_state in test_wave.py). tall: 72 over the pads"""

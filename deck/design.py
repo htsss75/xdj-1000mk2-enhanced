@@ -16,16 +16,17 @@ File, little endian (read by ui.c):
   s16 overview box x0 y0 x1 y1
   u32 fonts, count; s16 waveform box x0 y0 x1 y1
   u32 waveform look, page of settings; s16 the other player's box x0 y0 x1 y1
-  u32 page about the other players, its cards; the three pages of pads, with loops and twice with jumps; the colours; the letters
+  u32 page about the other players, its cards; the three pages of pads, with loops and twice with jumps; the tones; the letters
   beyond ASCII; the lists; the page TRACK FILTER, its values and lamps
-  picture: u32 row[480] (from the picture's start), rows of {u8 run, u8 number of the colour}
-  colours: u16[256], for all pictures but those of the lamps
+  All that has colours has them twice: for the dark theme, then for the light one.
+  picture: u32 its colours, row[480] (from the picture's start), rows of {u8 run, u8 number of the colour}; u16 colours[2][256]
+  tones  : what the code paints with by itself, see tones()
   field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
-           box x0 y0 x1 y1 (x even); u16 colour, colour behind it
+           box x0 y0 x1 y1 (x even); u16 colour, colour behind it. All of them for one theme, then all for the other
   font   : u32 glyphs (from the file's start), then the 96 glyph heads
            {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
-  lamp   : u16 which, x, y, w, h, pad; u32 lit picture (from the file's start): {u16 pixels, u16 colour}, row after row,
-           w*h pixels. The unlit look is part of the picture.
+  lamp   : u16 which, x, y, w, h, n; u32 lit picture (from the file's start): u16 colours[2][n], {u8 pixels, u8 colour}, row after
+           row, w*h pixels. The unlit look is part of the picture.
   button : s16 touch area x0 y0 x1 y1, box x0 y0 x1 y1, x, y; u16 wide; u8 kind, byte,
            mask, pad[3]. Kind 1: the firmware's own button is at x, y ("byte": the page of ours that opens when it is held); 2: a key, this
            bit of the panel's report; 3: the box stands for x .. x + wide at y; 4: sets
@@ -44,16 +45,17 @@ File, little endian (read by ui.c):
            colour numbers), pad; u8 marker shapes 13 x 13 x 10 (A..H, memory point,
            cue point): high half how much of the colour, low half how much black
   page   : u32 picture, buttons (from the file's start); u16 rows, choices, buttons, first row;
-           u16 lit look[2][64]: the colour for each grey of a button, by its green (0 on
-           black, 1 on a panel); choice: u8 setting, value, lit for higher values too, on a
+           u16 lit look[4][64]: the colour for each grey of a button, by its green in the dark theme (0 on
+           black, 1 on a panel, 2 and 3 those of the light theme); choice: u8 setting, value, lit for higher values too, on a
            panel; u16 x, y, w, h. It takes the place of these rows of the screen.
   letters: u16 count, count of pairs; u32 pairs (from the file's start), then the first font's heads for 128..255, u8 the ASCII letter in
            another font for each of these; {u16 letter, u16 its number, 0 = nothing} in order; pairs {u16 accent, u8 letter, u8 number of both}
-  lists  : see LISTS
+  lists  : see LISTS and pack_lists(), one after the other for the two themes
   filter : u16 fields, lamps; u32 where they are (from the file's start)
   cards  : s16 the first one's y, height, its cover's x, y; u16 from one to the next, fields (the last: what is
-           said when there is none), lamps, pad; u32 fields, lamps (from the file's start), both for the first
+           said when there is none), lamps, pad; u32 fields, lamps (from the file's start), those of the first card
 """
+import collections
 import itertools
 import math
 import os
@@ -72,13 +74,28 @@ FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1
 CAPITAL = 0.714                                 # Helvetica's capitals, of the size
 W, H = 800, 480
 
-BLACK, PANEL, BUTTON = (0, 0, 0), (24, 24, 24), (50, 50, 50)
-WHITE, GREY, DIM = (255, 255, 255), (150, 150, 150), (96, 96, 96)
-SOFT = (190, 190, 190)
-EDGE, LINE_GREY = (120, 120, 120), (70, 70, 70)
+
+class Tone(tuple):
+    """a colour that is another one in the light theme. Plain ones are the same in both"""
+    def __new__(cls, dark, light=None):
+        t = super().__new__(cls, dark)
+        # greys: the other way round, letters not quite black. The display has 32 that are neither green nor pink
+        t.light = light or (round(round((255 - 0.93 * sum(dark) / 3) * 31 / 255) * 255 / 31),) * 3
+        return t
+
+
+BLACK, ON = (0, 0, 0), (255, 255, 255)          # under the waveforms, and letters on something coloured
+BODY, PANEL, BUTTON = Tone(BLACK), Tone((24, 24, 24)), Tone((50, 50, 50))
+WHITE, GREY, DIM = Tone(ON), Tone((150, 150, 150)), Tone((96, 96, 96))
+SOFT = Tone((190, 190, 190))
+EDGE, LINE_GREY = Tone((120, 120, 120)), Tone((70, 70, 70))
+NOCOVER, NOTHING = Tone((58, 58, 58)), Tone((160, 160, 160))                # where a cover would be, and the note on it
+FRAME = Tone((225, 225, 225))                   # around the tempo range, and switches
+FLAT = Tone((34, 34, 34))                       # a button that does nothing now
 USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151, 216)
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 RED, AMBER = (240, 56, 48), (190, 88, 14)
+ORANGE_INK = Tone(ORANGE, (205, 88, 0))         # letters
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "range": 8, "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
@@ -110,7 +127,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
          "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49, "filter off": 50, "filter on": 51,
          "by bpm": 52, "by key": 53, "by rating": 54, "by colour": 55, "follows": 56, "filtering": 57, **{f"{i} stars": 57 + i for i in range(1, 6)}, **{f"colour {i}": 62 + i for i in range(1, 9)}}
-SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14}
+SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14, "theme": 15}
 OTHER = 255         # as a value: the other one of two
 
 
@@ -133,9 +150,19 @@ def font(face, size):
 class Screen:
     SS = 4                                      # shapes are drawn 4x and scaled down
 
-    def __init__(self):
-        self.img = Image.new("RGB", (W, H), BLACK)
+    def __init__(self, ground=BLACK):
+        """img: the dark theme, day: the light one. Both are drawn at once. night: what is drawn now is dark in both"""
+        self.night = False
+        self.img, self.day = (Image.new("RGB", (W, H), c) for c in self.both(ground))
         self.fields, self.fonts, self.lamps, self.hits, self.choices = [], [], [], [], []
+
+    def both(self, c):
+        return tuple(c), c.light if isinstance(c, Tone) and not self.night else tuple(c)
+
+    def put(self, col, at, mask):
+        dark, light = self.both(col)
+        self.img.paste(dark, at, mask)
+        self.day.paste(light, at, mask.point(lambda v: 0 if v < 10 else 255 if v > 245 else v))     # scaling down leaves a trace beside each edge: on white it is seen
 
     def box(self, x0, y0, x1, y1, fill=None, edge=None, rad=0, width=1):
         """x1, y1 are the last pixels inside, like the measured numbers"""
@@ -145,19 +172,19 @@ class Screen:
         d = ImageDraw.Draw(m)
         d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), rad * s, fill=255)
         if edge:
-            self.img.paste(edge, (x0, y0), m.resize((w, h), Image.LANCZOS))
+            self.put(edge, (x0, y0), m.resize((w, h), Image.LANCZOS))
             i = width * s
             m = Image.new("L", (w * s, h * s), 0)
             ImageDraw.Draw(m).rounded_rectangle((i, i, w * s - 1 - i, h * s - 1 - i),
                                                 max(rad - width, 0) * s, fill=255)
         if fill or edge:
-            self.img.paste(fill or PANEL, (x0, y0), m.resize((w, h), Image.LANCZOS))
+            self.put(fill or PANEL, (x0, y0), m.resize((w, h), Image.LANCZOS))
 
     def poly(self, points, fill):
         s = self.SS
         m = Image.new("L", (W * s, H * s), 0)
         ImageDraw.Draw(m).polygon([(x * s, y * s) for x, y in points], fill=255)
-        self.img.paste(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
+        self.put(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
 
     def text(self, x, y, s, face, size, col=WHITE, align=0, track=0.0):
         """y = baseline; track = extra space between letters, px. Drawn 8x and scaled down: at these sizes letters drawn
@@ -171,10 +198,12 @@ class Screen:
         d = ImageDraw.Draw(m)
         for i, c in enumerate(s):
             d.text((round((x - left + track * i) * k + f.getlength(s[:i + 1]) - f.getlength(c)), up * k), c, font=f, fill=255, anchor="ls")
-        self.img.paste(col, (left, y - up), m.resize((m.width // k, m.height // k), Image.BOX))
+        self.put(col, (left, y - up), m.resize((m.width // k, m.height // k), Image.BOX))
 
     def button(self, x0, y0, x1, y1, lines, size=10, fill=BUTTON, edge=None, col=WHITE, track=0.6, rad=3, lead=12):
         self.box(x0, y0, x1, y1, fill, edge, rad, 2 if edge else 1)
+        if col is WHITE and not isinstance(fill, Tone):
+            col = ON
         cap = round(size * CAPITAL)
         y = (y0 + y1 + 1 + cap) / 2 - lead * (len(lines) - 1) / 2
         for ln in lines:
@@ -198,11 +227,11 @@ class Screen:
 
     def lamp(self, which, box, off, on):
         """off() and on() draw the two looks inside box (x0, y0, x1, y1)"""
-        keep = self.img.copy()
+        keep = self.img.copy(), self.day.copy()
         on()
         x0, y0, x1, y1 = box
-        self.lamps.append((LAMPS[which], x0, y0, self.img.crop((x0, y0, x1 + 1, y1 + 1))))
-        self.img = keep
+        self.lamps.append((LAMPS[which], x0, y0, *(i.crop((x0, y0, x1 + 1, y1 + 1)) for i in (self.img, self.day))))
+        self.img, self.day = keep
         off()
 
     def live(self, source, x, y, box, face, size, col=WHITE, align=0, track=0):
@@ -213,9 +242,9 @@ class Screen:
         key = (face, size, track)
         if key not in self.fonts:
             self.fonts.append(key)
-        self.fields.append((SOURCES[source], self.fonts.index(key), align, x, y, box, col))
+        self.fields.append((SOURCES[source], self.fonts.index(key), align, x, y, box, self.both(col)))
 
-    def switch(self, x, y, name, setting, options, under=BLACK, wide=60, high=42):
+    def switch(self, x, y, name, setting, options, under=BODY, wide=60, high=42):
         """one row of buttons of which one is lit: options = (text, value) or (text, value, colours of a small picture)...,
         under the name"""
         n = len(options)
@@ -236,8 +265,8 @@ class Screen:
                 self.text(x0 + wide / 2, top + (high + 8) / 2, text, "regular", 11.5, WHITE, 1, 0 if len(text) > 8 else 0.7)
             self.choice(setting, value, x0, top, wide, high, under, area=(x0 - (x0 > 0), top - 18, x0 + wide, top + high + (10 if high > 40 else 8)))
 
-    def choice(self, setting, value, x, y, w, h, under=BLACK, upto=False, area=None):
-        self.choices.append((SETTINGS[setting], value, upto, under != BLACK, x, y, w, h))
+    def choice(self, setting, value, x, y, w, h, under=BODY, upto=False, area=None):
+        self.choices.append((SETTINGS[setting], value, upto, under != BODY, x, y, w, h))
         self.touch((x, y, x + w - 1, y + h - 1), choice=(SETTINGS[setting], value), area=area)
 
 
@@ -245,7 +274,7 @@ def menu_icon(s, area):
     """as on the 1500X, the menu of the screen one is on: the firmware's own button for that, and UTILITY when it is held"""
     s.touch((763, 0, 799, 52), (567, 37), area=area)
     for y in (16, 26, 36):
-        s.box(767, y, 791, y + 1, (190, 190, 190))
+        s.box(767, y, 791, y + 1, SOFT)
 
 
 def note(s, x, y, col=WHITE):
@@ -257,7 +286,7 @@ def note(s, x, y, col=WHITE):
     p.ellipse((0, 10.5 * k, 5 * k, 14.5 * k), fill=255)
     p.rectangle((3.8 * k, 1 * k, 5 * k, 12.5 * k), fill=255)
     p.polygon([(4.2 * k, 1 * k), (9.4 * k, 5.2 * k), (8.4 * k, 9 * k), (7.6 * k, 9 * k), (7.6 * k, 6 * k), (4.2 * k, 4.4 * k)], fill=255)
-    s.img.paste(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
+    s.put(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
 
 
 def tick(s, x, y, col=WHITE):
@@ -281,12 +310,13 @@ def eye(s, x, y, open_):
     if not open_:
         d.line([v * k for v in (3.6, h - .4, w - 2.4, 0.4)], fill=0, width=round(3.4 * k))
         d.line([v * k for v in (3, h - 1, w - 3, 1)], fill=255, width=round(1.5 * k))
-    s.img.paste(WHITE if open_ else ORANGE, (x - w // 2, y - h // 2), m.resize((w, h), Image.LANCZOS))
+    s.put(WHITE if open_ else ORANGE, (x - w // 2, y - h // 2), m.resize((w, h), Image.LANCZOS))
 
 
 def corner(s):
     """top left: the stick the track is on. Opens the list of the one that is in this player"""
     s.box(0, 0, 799, 52, PANEL)
+    s.night = True
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
     s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
@@ -299,6 +329,7 @@ def corner(s):
         s.box(10, 39, 43, 50, USB)
         s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
     s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
+    s.night = False
     s.touch((0, 0, 53, 52), (51, 262), grow=0)
 
 
@@ -307,8 +338,8 @@ def build():
     s.fonts = [LETTERS]
     # ---- top bar
     corner(s)
-    s.box(62, 6, 101, 46, (58, 58, 58))                         # for a track without a cover: cover.c draws it here
-    note(s, 77, 34, (160, 160, 160))
+    s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
+    note(s, 77, 34, NOTHING)
     s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
     s.live("title", 124, 26, (122, 4, 439, 32), *LETTERS[:2], track=LETTERS[2])
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
@@ -332,7 +363,8 @@ def build():
             s.button(x, 6, x + w - 1, 46, name, 9.5, track=0.3)
         x += w + 3
     menu_icon(s, (760, 0, W, 57))
-    # ---- phase row
+    # ---- phase row. From here to the info row it is dark in both themes, as what the waveforms are drawn on
+    s.night = True
     def call(looping):                                          # in a loop the same two buttons halve and double it
         s.text(44.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
         for x, d, size in ((6, -1, "1/2X"), (46, 1, "2X")):
@@ -393,12 +425,13 @@ def build():
                 s.box(x + 17, 318, x + 18, 329, WHITE)
     s.lamp("keys", (73, 313, 190, 334), lambda: None, steps)
     s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
-    for name, look in (("none", dict(fill=(34, 34, 34), col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
+    for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
         s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
     s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
     for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
         s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
     # ---- info row
+    s.night = False
     s.box(0, 337, 799, 479, PANEL)
     s.box(6, 344, 53, 391, PANEL, EDGE)
     s.text(30, 359, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
@@ -422,7 +455,7 @@ def build():
     s.live("slider", 417, 356, (416, 345, 491, 359), "regular", 9.5, WHITE, 0, 0.5)    # or the word TEMPO
     s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
     s.text(481, 382, "%", "light", 10)
-    s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
+    s.button(492, 353, 543, 382, [], fill=PANEL, edge=FRAME)
     s.touch((492, 353, 543, 382), key=(0x14, 0x02), area=(411, 337, 546, 396))      # a finger on the tempo itself as well
     s.live("range", 518, 373, (496, 357, 540, 379), "bold", 13, WHITE, 1)
     s.touch((548, 353, 598, 382), key=(0x14, 0x04), area=(546, 341, 607, 396))
@@ -448,7 +481,7 @@ def build():
     # while it is chosen with TAG TRACK and the rotary selector it has a frame, like a pad
     s.lamp("choosing", (3, 421, 54, 453), lambda: s.text(29, 430, "BEAT LOOP", "regular", 8, GREY, 1, 0.2),
            lambda: (s.box(3, 421, 54, 453, PANEL, ORANGE, 4, 2), s.text(29, 431, "BEAT LOOP", "regular", 7.5, WHITE, 1, 0.1)))
-    s.live("loop", 29, 449, (8, 433, 50, 451), "regular", 18, ORANGE, 1)            # grey when no loop is running
+    s.live("loop", 29, 449, (8, 433, 50, 451), "regular", 18, ORANGE_INK, 1)        # grey when no loop is running
     s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
            lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
     s.touch((3, 456, 54, 475), (51, 427), area=(0, 437, 62, H))
@@ -474,7 +507,8 @@ LISTS = dict(y=120, high=40, x=64, end=784,     # the lines: first row, how high
              cats=60, sort=440)                                                   # the left column: how wide
 CATS = [96 + 304 * k // 7 for k in range(8)]    # its seven places
 HEADS, LABELS, SMALL, LARGE = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 26, 0)
-ODD, EVEN, LIT, CHOSEN, GREEN, HAIR = (33, 36, 33), BLACK, BLUE, (74, 78, 78), (72, 232, 72), (72, 72, 72)
+ODD, EVEN, LIT, CHOSEN, HAIR = Tone((33, 36, 33)), BODY, BLUE, Tone((74, 78, 78)), Tone((72, 72, 72))
+GREEN, PLAYED, SORTED = Tone((72, 232, 72), (0, 132, 36)), Tone((99, 186, 99), (72, 150, 84)), Tone((74, 174, 255), (0, 86, 204))     # the loaded track, one that was played, the column a list is sorted by
 ROW, CATEGORIES, SCROLL, JUMPTO = 1, 2, 3, 4      # what a finger touches of a list
 FUNNEL = 716                                    # from this column on is TRACK FILTER's button, beside the list's name
 F_FUNNEL, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER = range(1, 10)      # and what of it a finger touches
@@ -482,14 +516,14 @@ F_FUNNEL, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER = r
 
 def build_lists(s):
     """the screen of the lists. s: the playing screen, for its fonts. Lines, columns' names and categories are painted by lists.c"""
-    p, g = Screen(), LISTS
+    p, g = Screen(BODY), LISTS
     p.fonts = s.fonts
     corner(p)
     p.fonts += [f for f in (HEADS, LABELS, SMALL, LARGE) if f not in p.fonts]
     def top(x, w, name, lit, spot):
         look = lambda on: lambda: (p.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
-                                   (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, WHITE, 1, 0.3),
-                                    p.box(x + 14, 32, x + w - 15, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, WHITE, 1, 0.3)))
+                                   (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, ON, 1, 0.3),
+                                    p.box(x + 14, 32, x + w - 15, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
         p.lamp(lit, (x, 6, x + w - 1, 46), look(False), look(True))
         p.touch((x, 6, x + w - 1, 46), spot, area=(x - 2, 0, x + w + 1, 57))
     top(62, 96, "BROWSE", "browsing", (165, 37))
@@ -507,13 +541,13 @@ def build_lists(s):
     p.box(0, 54, 799, 94, PANEL)
     p.box(6, 58, 66, 90, BUTTON, None, 14)
     p.box(30, 58, 66, 90, BUTTON, None, 3)
-    p.img.paste(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
+    p.put(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
     p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
     p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
     def funnel(on):                                             # as on the 1500X. A touch: on or off; held: the page
         p.box(722, 58, 793, 90, BLUE if on else BUTTON, None, 3)
-        p.img.paste(WHITE, (749, 60), marks.drawn(marks.funnel, 18))
-        p.text(757.5, 87, "\u2013 EDIT", "bold", 8.5, WHITE, 1, 0.3)
+        p.put(ON if on else WHITE, (749, 60), marks.drawn(marks.funnel, 18))
+        p.text(757.5, 87, "\u2013 EDIT", "bold", 8.5, ON if on else WHITE, 1, 0.3)
     for on in (False, True):
         p.lamp("filter on" if on else "filter off", (FUNNEL, 54, 799, 94), lambda: None, lambda: funnel(on))
     p.touch((722, 58, 793, 90), filters=(F_FUNNEL, 0), area=(FUNNEL - 8, 54, W, 96))
@@ -522,7 +556,8 @@ def build_lists(s):
     p.touch((g["bar"], g["y"], W - 1, CATS[7] - 1), lines=(SCROLL, 0), area=(g["end"] - 14, g["y"] - 8, W, CATS[7]))
     p.touch((g["x"], g["y"], g["end"], CATS[7] - 1), lines=(ROW, 0), area=(g["x"], g["head"], g["end"] - 14, CATS[7]))
     # ---- the player, in one row
-    p.box(5, 409, 50, 454, BLACK, EDGE)
+    p.box(204, 400, 595, 479, BLACK)                            # under the overview
+    p.box(5, 409, 50, 454, BODY, EDGE)
     p.text(28.5, 421, "PLAYER", "regular", 9, WHITE, 1, 0.3)
     p.live("player", 28, 446, (10, 426, 47, 451), "regular", 24, WHITE, 1)
     def clock(played):
@@ -531,19 +566,19 @@ def build_lists(s):
     p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
     p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
     p.touch((56, 409, 174, 461), choice=(SETTINGS["time"], OTHER), area=(52, 400, 196, H))
-    p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, (70, 70, 70), 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
+    p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, LINE_GREY, 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
     p.over = 204, 400, 596, 480
     p.touch((204, 404, 591, 474), strip=(116, 440, 500), area=(196, 400, 604, H))
-    p.box(610, 409, 654, 428, BLACK, (225, 225, 225), 3)
+    p.box(610, 409, 654, 428, BODY, FRAME, 3)
     p.live("range", 632, 424, (613, 411, 652, 427), "bold", 13, WHITE, 1)
-    p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, (70, 70, 70), 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
+    p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, LINE_GREY, 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
     p.live("tempo", 682, 454, (608, 434, 683, 458), "light", 20, WHITE, 2)
     p.text(684, 454, "%", "light", 10)
-    p.box(700, 409, 794, 458, BLACK, EDGE, 3)
+    p.box(700, 409, 794, 458, BODY, EDGE, 3)
     def leads(on):
         p.text(706, 421, "BPM", "regular", 9.5, WHITE, 0, 0.5)
         if on:
-            p.text(788, 421, "MASTER", "bold", 9, ORANGE, 2, 0.2)
+            p.text(788, 421, "MASTER", "bold", 9, ORANGE_INK, 2, 0.2)
     p.lamp("master", (736, 411, 790, 422), lambda: leads(False), lambda: leads(True))
     p.live("playbpm", 760, 452, (704, 426, 761, 456), "light", 28, WHITE, 2)
     p.live("playbpm10", 761, 452, (760, 426, 784, 456), "light", 18, WHITE)
@@ -551,15 +586,17 @@ def build_lists(s):
 
 
 def pack_lists(fonts, at):
-    """at: where it will be in the file. s16: LISTS, CATS; u8 number of a font: letters, columns' names, labels, small and large pictures, pad[3];
-    u16 colours: odd and even lines, the lit one, category that is open, letters, green ones, grey ones, lines between columns, panel, bar, softer letters;
-    u16 count; u32 where: {u8 number, letter of the pictures' fonts, category, pad, char name[16], label[12]}, in order"""
+    """at: where it will be in the file. For the dark theme, then for the light one: s16: LISTS, CATS; u8 number of a font: letters, columns' names,
+    labels, small and large pictures, pad[3]; u16 colours: odd and even lines, the lit one, category that is open, letters, green ones, grey ones, lines
+    between columns, panel, bar, softer letters, played tracks, the column it is sorted by, no cover and the note there, between two boxes, and on the lit line: letters, green,
+    played, grey ones; u16 count; u32 where: {u8 number, letter of the pictures' fonts, category, pad, char name[16], label[12]}, in order"""
     g = struct.pack(f"<{len(LISTS)}h8h", *LISTS.values(), *CATS)
     f = bytes(map(fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE))) + bytes(3)
-    c = struct.pack("<11H", *map(c565, (ODD, EVEN, LIT, CHOSEN, WHITE, GREEN, GREY, HAIR, PANEL, (110, 110, 110), (190, 190, 190))))
-    out = g + f + c
-    assert (len(out) + 2) % 4 == 0      # lists_t would have a hole
-    out += struct.pack("<HI", len(marks.MARKS), at + len(out) + 6)
+    tones = (ODD, EVEN, LIT, CHOSEN, WHITE, GREEN, GREY, HAIR, PANEL, Tone((110, 110, 110)), SOFT, PLAYED, SORTED, Tone((41, 44, 41)), Tone((123, 126, 123)), BODY,
+             ON, tuple(GREEN), tuple(PLAYED), tuple(GREY))
+    half = len(g + f) + 2 * len(tones) + 8
+    assert half % 4 == 0 and len(tones) % 2 == 0                # lists_t would have a hole
+    out = b"".join(g + f + struct.pack(f"<{len(tones)}H2HI", *(c565(t.light if day and isinstance(t, Tone) else t) for t in tones), len(marks.MARKS), 0, at + 2 * half) for day in (0, 1))
     for n, (draw, name, *cat) in sorted(marks.MARKS.items()):
         out += struct.pack("<4B16s12s", n, 32 + marks.ICONS.index(draw) if draw else 32 + len(marks.ICONS), len(cat), 0, name.encode(), cat[0].encode() if cat else b"")
     return out
@@ -585,7 +622,7 @@ ROWS = 337                                      # of the page of settings: down 
 def head(p, name):
     """a page's title, and what closes it"""
     p.box(0, 0, 799, 52, PANEL)
-    p.box(14, 13, 40, 39, (58, 58, 58), None, 13)
+    p.box(14, 13, 40, 39, NOCOVER, None, 13)
     for d in (-1, 1):
         p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
     p.touch((0, 0, 53, 52), page=0, grow=0)
@@ -598,7 +635,7 @@ CARD_ART = 78, 74
 
 def build_cards(s):
     """the page about the other players: three cards that look alike. s: the screen, for its fonts"""
-    p = Screen()
+    p = Screen(BODY)
     p.fonts = s.fonts
     head(p, "LINK INFO")
     template = p.fields, p.lamps
@@ -611,13 +648,13 @@ def build_cards(s):
         p.text(40, y + 35, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
         p.live("its number", 40, y + 59, (20, y + 39, 60, y + 64), "regular", 24, WHITE, 1)
         x, t = CARD_ART[0], CARD_ART[1] + i * CARD_PITCH
-        p.box(x, t, x + 53, t + 57, (58, 58, 58))
-        note(p, x + 21, t + 37, (160, 160, 160))
+        p.box(x, t, x + 53, t + 57, NOCOVER)
+        note(p, x + 21, t + 37, NOTHING)
         p.live("its title", 146, y + 38, (144, y + 14, 500, y + 45), *LETTERS[:2], track=LETTERS[2])
         p.live("its artist", 146, y + 65, (144, y + 48, 500, y + 71), "regular", 14, SOFT)
         def state(plays):
             if plays:
-                p.poly([(516, y + 32), (516, y + 56), (536, y + 44)], (40, 200, 70))
+                p.poly([(516, y + 32), (516, y + 56), (536, y + 44)], Tone((40, 200, 70), (0, 150, 50)))
             else:
                 p.box(518, y + 34, 523, y + 53, GREY)
                 p.box(529, y + 34, 534, y + 53, GREY)
@@ -629,10 +666,10 @@ def build_cards(s):
         p.text(656, y + 26, "KEY", "regular", 9.5, WHITE, 0, 0.5)
         p.live("its key", 656, y + 62, (654, y + 42, 708, y + 68), "regular", 18)
         for name, text, at, fill, edge in (("is master", "MASTER", y + 13, AMBER, ORANGE), ("is synced", "SYNC", y + 46, BLUE, None)):
-            p.lamp(name, (718, at, 781, at + 28), lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=(34, 34, 34), col=DIM, track=0.3),
+            p.lamp(name, (718, at, 781, at + 28), lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=FLAT, col=DIM, track=0.3),
                    lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=fill, edge=edge, track=0.3))
     p.fields, p.lamps = template
-    empty = Screen()                                            # what is behind that text: no card
+    empty = Screen(BODY)                                        # what is behind that text: no card
     empty.fonts = s.fonts
     empty.live("nobody", 400, 190, (200, 170, 600, 200), "regular", 18, GREY, 1)
     p.nobody = empty.fields[0]
@@ -640,7 +677,7 @@ def build_cards(s):
 
 
 def build_page():
-    p = Screen()
+    p = Screen(BODY)
     head(p, "SHORTCUT")
     p.box(452, 64, 789, 325, PANEL)
     one, two, three = 80, 168, 256
@@ -652,14 +689,15 @@ def build_page():
     p.switch(20, three, "Quantize Beat Value", "quantize", (("1/8", 3), ("1/4", 2), ("1/2", 1), ("1", 0)))
     p.switch(312, three, "Hot Cue Color", "hotcolour", (("OFF", 0), ("ON", 1)))
     p.switch(472, 77, "Waveform Color", "wave", (("BLUE", 2, [(43, 102, 178)]), ("RGB", 1, RAINBOW),
-                                                 ("3BAND", 0, [WHITE, (247, 157, 29), (30, 110, 180)])), PANEL, high=38)
+                                                 ("3BAND", 0, [ON, (247, 157, 29), (30, 110, 180)])), PANEL, high=38)
     p.switch(472, 141, "Phase Meter", "phase", (("WAVE", 0), ("TYPE 1", 1), ("TYPE 2", 2)), PANEL, high=38)
     p.switch(472, 205, "Key", "key", (("AUTO", 0), ("Am", 1), ("8A", 2)), PANEL, high=38)
     p.switch(664, 205, "Vinyl Release", "vinyl", (("KNOB", 0), ("INSTANT", 1)), PANEL, high=38)
     p.switch(664, 77, "Artist in Lists", "artists", (("OFF", 0), ("ON", 1)), PANEL, high=38)
     p.switch(664, 141, "Time in Lists", "times", (("OFF", 0), ("ON", 1)), PANEL, high=38)
     p.text(473, 270, "LCD Brightness", "regular", 11, SOFT)
-    for x, k in ((478, 0), (762, 1)):                           # a small sun and a large one
+    p.switch(664, 269, "Theme", "theme", (("DARK", 0), ("LIGHT", 1)), PANEL, high=38)
+    for x, k in ((478, 0), (642, 1)):                           # a small sun and a large one
         r = 2 + k
         p.box(x - r, 286 - r, x + r, 286 + r, SOFT, None, r + .5)
         for a in range(8):
@@ -668,9 +706,9 @@ def build_page():
             p.poly([(x + .5 + c * near - i * .5, 286.5 + i * near + c * .5), (x + .5 + c * near + i * .5, 286.5 + i * near - c * .5),
                     (x + .5 + c * far + i * .5, 286.5 + i * far - c * .5), (x + .5 + c * far - i * .5, 286.5 + i * far + c * .5)], SOFT)
     for i in range(5):
-        x = 472 + 60 * i
-        p.box(x, 303, x + 57, 308, BUTTON)
-        p.choice("light", i + 1, x, 303, 58, 6, PANEL, True, (x - 1, 260, x + 59, 325))
+        x = 472 + 36 * i
+        p.box(x, 303, x + 33, 308, BUTTON)
+        p.choice("light", i + 1, x, 303, 34, 6, PANEL, True, (x - 1 - 11 * (not i), 260, x + 35, 325))
     return p
 
 
@@ -683,11 +721,10 @@ SIZES = ("1/4", 3, 8), ("1/2", 5, 10), ("1", 7, 12), ("2", 8, 13), ("4", 10, 14)
 JUMPS = (1, 2, 4, 8), (4, 8, 16, 32)            # beats, on two pages. The firmware's table goes on to 64, but it jumps only where it
                                                 # has read the music already: 29 s ahead while it plays, 16 s while it is stopped
 HOT, LOOP, JUMP, HOTPLAY, HOTDELETE, ASDRAWN = 1, 2, 3, 4, 5, 6                    # what a pad is, see pads.c
-FRAME = (225, 225, 225)                         # as around the tempo range
 PADS, PERFORM, LASTJUMPS = 3, 6, 7              # pages: 3 with loops, 4 and 5 with jumps; 6 opens the one that was up last, or closes it; 7 the last one with jumps
 
 
-def empty(img, x0, y0):
+def empty(img, x0, y0):                         # (of the dark theme: in the light one it is as it is drawn)
     """an empty hot cue's pad says by its greys (six bits of them) what each point is, so that pads.c can give it other colours: odd
     ones up to 17 the frame and its round corners, even ones from 6 to 24 the ground and the letter. No eye sees the difference"""
     for y, x in itertools.product(range(PAD_HIGH), range(PAD_WIDE)):
@@ -705,7 +742,7 @@ def empty(img, x0, y0):
 
 def build_pads(jumps):
     """PERFORM: hot cues, and loops (0) or jumps (1, 2: their two pages) under the waveform. Everything above and below stays"""
-    p = Screen()
+    p = Screen(BODY)
     low = PADS_TOP + PAD_HIGH + PAD_GAP
     middle = low - PAD_GAP // 2
     right = PAD_X + 8 * (PAD_WIDE + PAD_GAP)
@@ -738,7 +775,7 @@ def build_pads(jumps):
         p.poly([(c - 27, low), (c + 27, low), (c + 19, low + 14), (c - 19, low + 14)], FRAME)
         for d in (-1, 1):
             for near in (4, 11):
-                p.poly([(c + d * near, low + 3), (c + d * near, low + 11), (c + d * (near + 6), low + 7)], BLACK)
+                p.poly([(c + d * near, low + 3), (c + d * near, low + 11), (c + d * (near + 6), low + 7)], BODY)
             left, right_ = (x + 2, c - 2) if d < 0 else (c + 1, x + w - 3)
             p.text(c + d * w / 4, low + (PAD_HIGH + round(24 * CAPITAL)) / 2 + 4, str(beats), "medium", 24, WHITE, 1)
             p.touch((left, low + 2, right_, end - 2), (748, 190), pad=(JUMP, 2 * beats.bit_length() - 2 + (d > 0)),
@@ -751,9 +788,9 @@ def build_pads(jumps):
         p.box(6, y, x, y + PAD_HIGH - 1, FRAME, None, 4)
         for i, name in enumerate(names):
             top, end = y + (half if i else 2), y + (PAD_HIGH - 3 if i else half - 1)
-            p.box(8, top, x - 2, end, FRAME if i == on else BLACK)
+            p.box(8, top, x - 2, end, FRAME if i == on else BODY)
             call = name == "DELETE"
-            p.text((7 + x) / 2, (top + end + 9) / 2 - 4 * call, name, "bold", 10.5 if y < low else 12, BLACK if i == on else WHITE, 1, 0.2)
+            p.text((7 + x) / 2, (top + end + 9) / 2 - 4 * call, name, "bold", 10.5 if y < low else 12, BODY if i == on else WHITE, 1, 0.2)
             if call:                                            # what it does when it is held, as on the original
                 p.text((7 + x) / 2, top + 28, "\u2013 CALL", "regular", 8.5, SOFT, 1, 0.2)
     p.touch((8, PADS_TOP + 2, x - 2, PADS_TOP + half - 1), (748, 190), pad=(HOTPLAY, 0), area=(0, 0, 0, 0))
@@ -763,8 +800,8 @@ def build_pads(jumps):
         p.box(right + 4, low, 793, low + PAD_HIGH - 1, FRAME, None, 4)
         for i in (0, 1):
             x0 = right + 6 + 31 * i
-            p.box(x0, low + 2, x0 + 30, low + PAD_HIGH - 3, FRAME if i == jumps - 1 else BLACK)
-            p.text(x0 + 15.5, low + (PAD_HIGH + round(20 * CAPITAL)) / 2, str(i + 1), "medium", 20, BLACK if i == jumps - 1 else WHITE, 1)
+            p.box(x0, low + 2, x0 + 30, low + PAD_HIGH - 3, FRAME if i == jumps - 1 else BODY)
+            p.text(x0 + 15.5, low + (PAD_HIGH + round(20 * CAPITAL)) / 2, str(i + 1), "medium", 20, BODY if i == jumps - 1 else WHITE, 1)
         p.touch((right + 4, low, 793, low + PAD_HIGH - 1), page=PADS + 3 - jumps, area=area(right - PAD_GAP // 2, W, low))
     for y, name, spot in ((PADS_TOP, "MEMORY", (748, 190)), (low, "DELETE", (675, 190)))[:1 if jumps else 2]:
         p.box(right + 4, y, 793, y + PAD_HIGH - 1, BUTTON, None, 5)
@@ -780,7 +817,7 @@ FILTER_TOP, FILTER_HIGH, FILTER_PITCH = 58, 80, 85
 
 def build_filter(s):
     """TRACK FILTER: what the list is to have only. A row for each condition, 15 mm high, a finger anywhere left of its values turns it on or off"""
-    p = Screen()
+    p = Screen(BODY)
     p.fonts = s.fonts
     head(p, "TRACK FILTER")
     p.live("filter count", 622, 33, (440, 14, 624, 40), "regular", 18, SOFT, 2)
@@ -789,8 +826,8 @@ def build_filter(s):
         for i, name in enumerate(("OFF", "ON")):
             x = 642 + 75 * i
             fill = None if i != on else BLUE if on else FRAME
-            p.box(x, 8, x + 74, 44, fill or BLACK)
-            p.text(x + 37.5, 31, name, "bold", 13, BLACK if fill == FRAME else WHITE, 1, 0.3)
+            p.box(x, 8, x + 74, 44, fill or BODY)
+            p.text(x + 37.5, 31, name, "bold", 13, BODY if fill == FRAME else ON if fill else WHITE, 1, 0.3)
     p.lamp("filtering", (640, 6, 793, 46), lambda: switch(0), lambda: switch(1))
     p.touch((640, 6, 793, 46), filters=(F_ON, 0), area=(620, 0, W, 55))
 
@@ -806,9 +843,9 @@ def build_filter(s):
         y = FILTER_TOP + FILTER_PITCH * i
         p.box(6, y, 793 if i > 1 else 632, y + FILTER_HIGH - 1, PANEL, None, 4)
         def check(on):
-            p.box(16, y + 24, 47, y + 55, BLUE if on else BLACK, None if on else EDGE, 4)
+            p.box(16, y + 24, 47, y + 55, BLUE if on else BODY, None if on else EDGE, 4)
             if on:
-                p.poly([(16 + a, y + 24 + b) for a, b in ((6, 16), (9.5, 12.5), (13.5, 16.5), (22.5, 7.5), (26, 11), (13.5, 23.5))], WHITE)
+                p.poly([(16 + a, y + 24 + b) for a, b in ((6, 16), (9.5, 12.5), (13.5, 16.5), (22.5, 7.5), (26, 11), (13.5, 23.5))], ON)
         p.lamp(lamp, (16, y + 24, 47, y + 55), lambda: check(False), lambda: check(True))
         p.text(58, y + 46, name, "medium", 16, WHITE, 0, 0.2)
         p.touch((6, y, 138, y + FILTER_HIGH - 1), filters=(F_CHECK, bit), area=(0, y - 2, 141, y + FILTER_PITCH - 2))
@@ -830,39 +867,40 @@ def build_filter(s):
                 x = 146 + 129 * (n - 1)
                 p.box(x, y + 10, x + 123, y + FILTER_HIGH - 11, BUTTON, None, 5)
                 def star(col):
-                    p.img.paste(col, (x + 44, y + 21), marks.drawn(marks.star, 36))
-                p.lamp(f"{n} stars", (x + 44, y + 21, x + 79, y + 56), lambda: star((96, 96, 96)), lambda: star((255, 205, 40)))
+                    p.put(col, (x + 44, y + 21), marks.drawn(marks.star, 36))
+                p.lamp(f"{n} stars", (x + 44, y + 21, x + 79, y + 56), lambda: star(DIM), lambda: star(Tone((255, 205, 40), (222, 142, 0))))
                 p.touch((x, y + 10, x + 123, y + FILTER_HIGH - 11), filters=(F_RATING, n), area=(x - 3 - 2 * (n == 1), y - 2, x + 127 if n < 5 else W, y + FILTER_PITCH - 2))
         else:
             for n, col in enumerate(MEMORY[1:], 1):
                 x = 146 + 81 * (n - 1)
                 def tile(on):
-                    dark = tuple(v * 2 // 5 for v in col)
+                    dark = Tone((v * 2 // 5 for v in col), tuple(round(v * .3 + 178) for v in col))
                     p.box(x, y + 10, x + 74, y + FILTER_HIGH - 11, col if on else dark, WHITE if on else None, 5, 3)
                     if on:
-                        p.poly([(x + 21 + a, y + 24 + b) for a, b in ((4, 16.5), (8, 12.5), (13.5, 17.5), (25, 6), (29, 10), (13.5, 25.5))], WHITE if n in (1, 2, 7, 8) else BLACK)
+                        p.poly([(x + 21 + a, y + 24 + b) for a, b in ((4, 16.5), (8, 12.5), (13.5, 17.5), (25, 6), (29, 10), (13.5, 25.5))], ON if n in (1, 2, 7, 8) else BLACK)
                 p.lamp(f"colour {n}", (x, y + 10, x + 74, y + FILTER_HIGH - 11), lambda: tile(False), lambda: tile(True))
                 p.touch((x, y + 10, x + 74, y + FILTER_HIGH - 11), filters=(F_COLOUR, 1 << n - 1), area=(x - 3 - 2 * (n == 1), y - 2, x + 78 if n < 8 else W, H - 80))
     y, end = FILTER_TOP, FILTER_TOP + FILTER_PITCH + FILTER_HIGH - 1
     def master(on):                                             # BPM and key as the tempo master has them, from now on
         p.box(640, y, 793, end, AMBER if on else BUTTON, ORANGE if on else None, 5, 2)
-        p.text(717, y + 72, "MASTER", "bold", 17, WHITE, 1, 0.4)
-        p.text(717, y + 92, "PLAYER", "bold", 17, WHITE, 1, 0.4)
-        p.text(717, y + 114, "BPM AND KEY", "regular", 10, WHITE if on else SOFT, 1, 0.3)
+        p.text(717, y + 72, "MASTER", "bold", 17, ON if on else WHITE, 1, 0.4)
+        p.text(717, y + 92, "PLAYER", "bold", 17, ON if on else WHITE, 1, 0.4)
+        p.text(717, y + 114, "BPM AND KEY", "regular", 10, ON if on else SOFT, 1, 0.3)
     p.lamp("follows", (640, y, 793, end), lambda: master(False), lambda: master(True))
     p.touch((640, y, 793, end), filters=(F_MASTER, 0), area=(636, 55, W, end + 4))
     return p
 
 
-def lit_look():
-    """a button is grey: what is under it, its fill, its letters, and what is between them. Lit, its fill is blue"""
+def lit_look(day):
+    """a button is grey: what is under it, its fill, its letters, and what is between them. Lit, its fill is blue. By the greys of the dark theme, for both"""
     out = []
-    for under in (0, PANEL[0]):
+    for under in (BODY, PANEL):
         for g in range(64):
-            v = g * 255 / 63
-            a, b, t = ((under,) * 3, BLUE, (v - under) / (BUTTON[0] - under)) if v <= BUTTON[0] else (BLUE, WHITE, (v - BUTTON[0]) / (255 - BUTTON[0]))
-            if v < under - 2:                                   # darker than what is under it: a black edge, it stays
-                a = b = (round(v),) * 3
+            v, low = g * 255 / 63, under[0]
+            beside = under.light if day else tuple(under)
+            a, b, t = (beside, BLUE, (v - low) / (BUTTON[0] - low)) if v <= BUTTON[0] else (BLUE, ON, (v - BUTTON[0]) / (255 - BUTTON[0]))
+            if v < low - 2:                                     # darker than what is under it: a black edge, it stays
+                a, b, t = BLACK, BLUE if day else (low,) * 3, v / low
             t = min(max(t, 0), 1)
             if abs(v - BUTTON[0]) < 2.1:                        # the fill itself, as 6 bits have it
                 t, a = 0, BLUE
@@ -872,13 +910,13 @@ def lit_look():
 
 def page_head(p, pic, hits, top=0, high=ROWS):
     """pic, hits: where they will be in the file; top: the first row it covers, high: the one after its last"""
-    return struct.pack("<2I4H128H", pic, hits, high, len(p.choices), len(p.hits), top, *lit_look())
+    return struct.pack("<2I4H256H", pic, hits, high, len(p.choices), len(p.hits), top, *lit_look(0), *lit_look(1))
 
 
 def pack_page(p, at, high=ROWS):
     """at: where it will be in the file"""
-    size = 16 + 256 + 12 * len(p.choices)
-    pic = picture(p.img, high)
+    size = 16 + 512 + 12 * len(p.choices)
+    pic = picture(p, high)
     return page_head(p, at + size, at + size + len(pic), 0, high) + b"".join(struct.pack("<4B4H", *c) for c in p.choices) + pic + pack_hits(p)
 
 
@@ -889,15 +927,19 @@ def pack_hits(p):
 def pack_pads(pages, at):
     """pages that are half the same: as one picture, for rows that look alike to be there once. And where each is"""
     n = len(pages)
-    both = Image.new("RGB", (W, n * ROWS))
+    tall = Screen()
+    tall.img, tall.day = (Image.new("RGB", (W, n * ROWS)) for _ in "12")
     for i, p in enumerate(pages):
-        both.paste(p.img, (0, i * ROWS))
-    pic = picture(both, n * ROWS)
-    rows = struct.unpack_from(f"<{n * ROWS}I", pic)
-    pic = struct.pack(f"<{n * ROWS}I", *(v - 4 * ROWS * (y // ROWS) for y, v in enumerate(rows))) + pic[4 * n * ROWS:]
-    hits, size = [pack_hits(p) for p in pages], 16 + 256
+        tall.img.paste(p.img, (0, i * ROWS))
+        tall.day.paste(p.day, (0, i * ROWS))
+    pic = picture(tall, n * ROWS)
+    colours, *rows = struct.unpack_from(f"<{1 + n * ROWS}I", pic)
+    more, each = 4 * (n - 1), 4 * (1 + ROWS)                    # each page has a table of its own, and all of it is that much further on
+    tables = b"".join(struct.pack(f"<{1 + ROWS}I", *(v + more - each * i for v in (colours, *rows[i * ROWS:(i + 1) * ROWS]))) for i in range(n))
+    pic = tables + pic[4 * (1 + n * ROWS):]
+    hits, size = [pack_hits(p) for p in pages], 16 + 512
     at_hits = [at + n * size + sum(map(len, hits[:i])) for i in range(n + 1)]
-    heads = b"".join(page_head(p, at_hits[n] + 4 * ROWS * i, at_hits[i], PADS_TOP) for i, p in enumerate(pages))
+    heads = b"".join(page_head(p, at_hits[n] + each * i, at_hits[i], PADS_TOP) for i, p in enumerate(pages))
     return heads + b"".join(hits) + pic, [at + size * i for i in range(n)]
 
 
@@ -905,24 +947,53 @@ def c565(c):
     return (c[0] * 31 + 127) // 255 << 11 | (c[1] * 63 + 127) // 255 << 5 | (c[2] * 31 + 127) // 255
 
 
-PALETTE = {}                                    # every colour of the pictures, by its number
+def colour_numbers(img, day, most=256):
+    """{(dark, light): its number}, no more than most, and the two lists. What there is too much of, the light theme gets a colour next to it"""
+    count = collections.Counter(zip(map(c565, img.get_flattened_data()), map(c565, day.get_flattened_data())))
+    split = lambda c: (c >> 11, c >> 6 & 31, c & 31)
+    apart = lambda a, b: sum((x - y) ** 2 for x, y in zip(split(a), split(b)))
+    use = {c: c for c in count}
+    def same(c):
+        while use[c] != c:
+            c = use[c]
+        return c
+    kept = sorted(count)
+    if len(kept) > most:
+        pairs = sorted((apart(a[1], b[1]), a, b) for _, g in itertools.groupby(kept, lambda c: c[0]) for a, b in itertools.combinations(list(g), 2))
+        left = len(kept)
+        for far, a, b in pairs:
+            a, b = same(a), same(b)
+            if left == most:
+                break
+            if a != b:
+                a, b = sorted((a, b), key=lambda c: -count[c])
+                use[b] = a
+                left -= 1
+        assert left <= most and far <= 12, f"{left} colours, the last ones {far} apart"
+    kept = sorted(c for c in kept if same(c) == c)
+    number = {c: i for i, c in enumerate(kept)}
+    return {c: number[same(c)] for c in count}, [c[0] for c in kept], [c[1] for c in kept]
 
 
-def picture(img, high=H):
-    px, rows, runs, seen = img.load(), [], b"", {}
+def picture(p, high=H):
+    """both themes in one: u32 where its colours are, u32[high] where each row is, all from its own start; rows of {u8 so many, u8 colour};
+    u16 colours[2][256]"""
+    number, dark, light = colour_numbers(p.img.crop((0, 0, W, high)), p.day.crop((0, 0, W, high)))
+    px, day, rows, runs, seen = p.img.load(), p.day.load(), [], b"", {}
     for y in range(high):
-        x, row = 0, b""
-        while x < W:
-            c, n = c565(px[x, y]), 1
-            while x + n < W and n < 254 and c565(px[x + n, y]) == c:
-                n += 1
-            row += struct.pack("<BB", n, PALETTE.setdefault(c, len(PALETTE)))
-            x += n
+        row = b""
+        for c, g in itertools.groupby(number[c565(px[x, y]), c565(day[x, y])] for x in range(W)):
+            n = len(list(g))
+            while n:
+                row += struct.pack("<BB", min(n, 254), c)
+                n -= min(n, 254)
         if row not in seen:                     # many rows look alike
-            seen[row] = 4 * high + len(runs)
+            seen[row] = 4 * (1 + high) + len(runs)
             runs += row
         rows.append(seen[row])
-    return struct.pack(f"<{high}I", *rows) + runs + bytes(-len(runs) % 4)     # what comes after it has 32-bit words
+    runs += bytes(-len(runs) % 4)               # what comes after it has 32-bit words
+    return (struct.pack(f"<{1 + high}I", 4 * (1 + high) + len(runs), *rows) + runs +
+            struct.pack("<512H", *dark, *[0] * (256 - len(dark)), *light, *[0] * (256 - len(light))))
 
 
 def coverage(im):
@@ -1041,36 +1112,52 @@ def look():
             struct.pack("<14H", *marks) + shapes() + bytes(2))
 
 
-def pack_fields(fields, img):
+def pack_fields(fields, *imgs):
+    """imgs: what is behind them in the dark theme, and in the light one. First all for that, then all for this"""
     out = b""
-    for src, fo, al, x, y, box, col in fields:
-        behind = {c565(c) for _, c in img.crop(box).getcolors(1 << 16)}
-        assert len(behind) == 1, f"value {src}: something is drawn behind it"
-        out += struct.pack("<4B6hHH", src, fo, al, 0, x, y, *box, c565(col), behind.pop())
+    for day, img in enumerate(imgs):
+        for src, fo, al, x, y, box, col in fields:
+            behind = {c565(c) for _, c in img.crop(box).getcolors(1 << 16)}
+            assert len(behind) == 1, f"value {src}: something is drawn behind it"
+            out += struct.pack("<4B6hHH", src, fo, al, 0, x, y, *box, c565(col[day]), behind.pop())
     return out
 
 
 def pack_lamps(lamps, at):
-    """at: where they will be in the file"""
+    """at: where they will be in the file. u16 which, x, y, w, h, n; u32 where its picture is: u16 colours[2][n], {u8 so many, u8 colour}..."""
     at_pics = at + 16 * len(lamps)
     la, pics, seen = b"", b"", {}
-    for which, x, y, im in lamps:
-        b = b"".join(struct.pack("<HH", len(list(g)), c) for c, g in itertools.groupby(c565(im.getpixel((i, j))) for j in range(im.height) for i in range(im.width)))
+    for which, x, y, im, day in lamps:
+        number, dark, light = colour_numbers(im, day)
+        b = struct.pack(f"<{2 * len(dark)}H", *dark, *light)
+        for c, g in itertools.groupby(number[c565(im.getpixel((i, j))), c565(day.getpixel((i, j)))] for j in range(im.height) for i in range(im.width)):
+            n = len(list(g))
+            while n:
+                b += struct.pack("<BB", min(n, 255), c)
+                n -= min(n, 255)
         if b not in seen:                       # the beats look alike
             seen[b] = at_pics + len(pics)
             pics += b + bytes(-len(b) % 4)
-        la += struct.pack("<6HI", which, x, y, *im.size, 0, seen[b])
+        la += struct.pack("<6HI", which, x, y, *im.size, len(dark), seen[b])
     return la + pics
 
 
+def tones():
+    """what the code paints by itself, for each theme: behind everything, letters, panels, buttons, frames, dim letters, white frames, orange letters, where nothing is said, pad"""
+    return struct.pack("<20H", *(c565(t.light if day else t) for day in (0, 1) for t in
+                                 (BODY, WHITE, PANEL, BUTTON, LINE_GREY, DIM, FRAME, ORANGE_INK, Tone((99, 101, 99)), BODY)))
+
+
 def pack_cards(p, at):
-    fields = pack_fields(p.fields, p.img) + pack_fields([p.nobody], Image.new("RGB", (W, H), BLACK))
+    one, none = pack_fields(p.fields, p.img, p.day), pack_fields([p.nobody], *(Image.new("RGB", (W, H), c) for c in p.both(BODY)))
+    half = len(one) // 2, len(none) // 2
+    fields = one[:half[0]] + none[:half[1]] + one[half[0]:] + none[half[1]:]
     head = struct.pack("<4h4H2I", CARD_TOP, CARD_HIGH, *CARD_ART, CARD_PITCH, len(p.fields) + 1, len(p.lamps), 0, at + 24, at + 24 + len(fields))
     return head + fields + pack_lamps(p.lamps, at + 24 + len(fields))
 
 
 def pack_filter(p, at):
-    fields = pack_fields(p.fields, p.img)
+    fields = pack_fields(p.fields, p.img, p.day)
     return struct.pack("<2H2I", len(p.fields), len(p.lamps), at + 12, at + 12 + len(fields)) + fields + pack_lamps(p.lamps, at + 12 + len(fields))
 
 
@@ -1086,7 +1173,7 @@ def pack(s, p, k, pads, v, t):
         return places[-1]
 
     here = lambda: len(out)
-    screens = [struct.pack("<7I4h", add(picture(q.img)), add(pack_fields(q.fields, q.img)), len(q.fields), add(pack_lamps(q.lamps, here())), len(q.lamps),
+    screens = [struct.pack("<7I4h", add(picture(q)), add(pack_fields(q.fields, q.img, q.day)), len(q.fields), add(pack_lamps(q.lamps, here())), len(q.lamps),
                            add(pack_hits(q)), len(q.hits), *q.over) for q in (s, v)]
     words = {f[1] for f in s.fields + k.fields + [k.nobody] + v.fields + t.fields if f[0] not in map(SOURCES.get, ONLY_NUMBERS)}
     words |= set(map(s.fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE)))
@@ -1108,9 +1195,9 @@ def pack(s, p, k, pads, v, t):
     add(pages)
     at_lists = add(pack_lists(s.fonts, here()))
     at_filter, at_filters = add(pack_page(t, here(), FILTER_ROWS)), add(pack_filter(t, here()))
-    at_colours = add(struct.pack("<256H", *PALETTE, *[0] * (256 - len(PALETTE))))
+    at_tones = add(tones())
     out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h10I", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
-                             *at_each, at_colours, at_letters, at_lists, at_filter, at_filters)
+                             *at_each, at_tones, at_letters, at_lists, at_filter, at_filters)
     return bytes(out)
 
 

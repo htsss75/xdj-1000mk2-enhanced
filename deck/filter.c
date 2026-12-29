@@ -260,7 +260,7 @@ static void filter_paint(u32 again)
     const page_t *p = sheet(FILTER);
     const filters_t *f = (const filters_t *)(BLOB + B->filters);
     const lamp_t *l = (const lamp_t *)(BLOB + f->lamps);
-    const field_t *d = (const field_t *)(BLOB + f->fields);
+    const field_t *d = fields_at(f->fields, f->nf);
     const hit_t *h = held;
     const wish_t w = filter_is();
     u32 lit = 0, change;
@@ -284,7 +284,7 @@ static void filter_paint(u32 again)
     if ((u32)h != filters.held) {                               /* minus or plus, while a finger is on it */
         const hit_t *was = (const hit_t *)filters.held;
         if (was) rows(BLOB + p->pic, was->box[0], was->box[1], was->box[2], was->box[3], 0);
-        if (h) rows(BLOB + p->pic, h->box[0], h->box[1], h->box[2], h->box[3], p->lit[1]);
+        if (h) rows(BLOB + p->pic, h->box[0], h->box[1], h->box[2], h->box[3], p->lit[1u + 2u * light]);
         filters.held = (u32)h;
     }
     for (u32 i = 0; i < f->nf && i < 8u; i++, d++) {

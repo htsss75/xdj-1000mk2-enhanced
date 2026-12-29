@@ -8,7 +8,9 @@
  *
  * Those of ours are kept with them. The firmware packs its own into 8 bytes, of
  * which it never uses the last and writes it back as it was. There: all of ours
- * in one number, FIRST + key + 3 * (waveform + 3 * (phase meter + 3 * ...)).
+ * in one number, FIRST + key + 3 * (waveform + 3 * (phase meter + 3 * ...)). That
+ * byte is full: the theme is a bit of the one before it, of which the firmware
+ * has four, and leaves the others as they are.
  * (PACKED holds the bytes twice, for STORE to see what is new.) */
 #define TIMEMODE  0x0E341338u       /* 1: the time left, 0: the time played */
 #define SETTIME   0x09547F90u       /* (that) */
@@ -21,7 +23,7 @@
 #define TURN      0x13BC8304u       /* 0 or 1: the one STORE fills next; the other is the latest */
 #define WRITE     0x09390FE8u       /* (4 half words): the 8 bytes to the flash. Does not wait */
 
-enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE, S_PHASE, S_VINYL, S_TIMES, S_ARTISTS };  /* as in design.py */
+enum { S_TIME = 1, S_ACUE, S_KEY, S_LOCK, S_HOTLOAD, S_HOTCOLOUR, S_QUANTIZE, S_SLIPFLASH, S_LIGHT, S_WAVE, S_PHASE, S_VINYL, S_TIMES, S_ARTISTS, S_THEME };  /* as in design.py */
 static const struct { u32 at, set; } SET[] = {
     [S_LOCK] = {0x0C7A48C0u, 0x0943E64Cu},      /* EJECT/LOAD LOCK */
     [S_HOTLOAD] = {0x0C7A48CCu, 0x0943E6E6u},   /* 0 off, 1 on, 2 as set in rekordbox */
@@ -36,12 +38,15 @@ static u32 chosen[2];               /* one bit per lit button */
 
 #define FIRST 20u                   /* a byte below, or from FIRST + EVERY on, was not written by us: 0 and 0xFF are not */
 #define EVERY 216u
-static const u8 of_ours[] = {[S_KEY] = OWN_KEY + 1, [S_WAVE] = OWN_WAVE + 1, [S_PHASE] = OWN_PHASE + 1, [S_VINYL] = OWN_VINYL + 1, [S_TIMES] = OWN_TIMES + 1, [S_ARTISTS] = OWN_ARTISTS + 1};
+static const u8 of_ours[] = {[S_KEY] = OWN_KEY + 1, [S_WAVE] = OWN_WAVE + 1, [S_PHASE] = OWN_PHASE + 1, [S_VINYL] = OWN_VINYL + 1, [S_TIMES] = OWN_TIMES + 1, [S_ARTISTS] = OWN_ARTISTS + 1, [S_THEME] = OWN_THEME + 1};
 static const u8 worth[] = {[OWN_KEY] = 1, [OWN_WAVE] = 3, [OWN_PHASE] = 9, [OWN_VINYL] = 27, [OWN_TIMES] = 54, [OWN_ARTISTS] = 108};
+
+#define LIGHTBIT 0x10u              /* of the byte before ours */
 
 static u32 own(u32 which)           /* 0..2, from OWN_VINYL on 0 or 1 */
 {
     u32 v = R8(PACKED + 7u) - FIRST;
+    if (which == OWN_THEME) return v < EVERY && R8(PACKED + 6u) & LIGHTBIT;
     return v < EVERY ? v / worth[which] % (which < OWN_VINYL ? 3u : 2u) : 0;
 }
 
@@ -63,8 +68,10 @@ static void set(u32 s, u32 v)
         ((void (*)(u32))SETACUE)(v);
     } else if (of_ours[s]) {
         u32 which = of_ours[s] - 1u, all = R8(PACKED + 7u) - FIRST;
+        u32 day = which == OWN_THEME ? v : own(OWN_THEME);
         if (all >= EVERY) all = 0;
-        all += (v - own(which)) * worth[which];
+        if (which != OWN_THEME) all += (v - own(which)) * worth[which];
+        for (u32 at = PACKED + 6u; at < PACKED + 2u * NEXTPACK; at += NEXTPACK) R8(at) = (u8)((R8(at) & ~LIGHTBIT) | (day ? LIGHTBIT : 0));
         const u16 *p = (const u16 *)(PACKED + (R32(TURN) ? 0 : NEXTPACK));
         R8(PACKED + 7u) = R8(PACKED + NEXTPACK + 7u) = (u8)(FIRST + all);
         ((void (*)(u32, u32, u32, u32))WRITE)(R16(p), R16(p + 1), R16(p + 2), R16(p + 3));
@@ -89,7 +96,7 @@ static u32 page_turn(void)
     if (from < top) picture(0, from, 800, top);
     if (ui_page) { rows(BLOB + sheet(ui_page)->pic, 0, top, 800, high, 0); chosen[0] = chosen[1] = 0; }
     if (up) {                                   /* the lists go on under it */
-        if (ui_page) fill(0, high, 800, V->over[1], 0); else picture(0, high, 800, V->over[1]);
+        if (ui_page) fill(0, high, 800, V->over[1], T->body); else picture(0, high, 800, V->over[1]);
         lists_renew();
     }
     if (tall != much) { tall = much; wave.valid = 0; }
@@ -110,6 +117,6 @@ static void page_paint(void)
         u32 v = setting(c->setting), on = c->upto ? v >= c->value : v == c->value;
         if (on == (chosen[i >> 5] >> (i & 31u) & 1u)) continue;
         chosen[i >> 5] ^= 1u << (i & 31u);
-        rows(BLOB + s->pic, c->x, c->y, c->x + c->w, c->y + c->h, on ? s->lit[c->under] : 0);
+        rows(BLOB + s->pic, c->x, c->y, c->x + c->w, c->y + c->h, on ? s->lit[c->under + 2u * light] : 0);
     }
 }

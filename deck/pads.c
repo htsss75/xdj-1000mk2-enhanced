@@ -20,7 +20,6 @@
 #define KEYDELETE 0x09542AC0u       /* (0, 1, 1): the hot cues' DELETE; again: off; held: CALL, for the track's own ones */
 
 #define PAD_LOOP   0xBAC2u
-#define FRAME      0xDF1Bu
 #define PAD_DELETE 0xC0E3u
 #define MOSTPADS 24u
 #define PAINTED  0x10000u           /* how a pad looks: its colour (a hot cue's: its bar's), or as in the picture; dark letters; a finger on it */
@@ -38,7 +37,7 @@ static u32 pad_wants(const hit_t *h)
         return s == 2u || s == 3u ? l | WAITS : l;
     }
     if (h->byte == P_LOOP && R8(LOOPON) == 1 && R32(LOOPSIZE) == h->wide) return l | PAINTED | PAD_LOOP;
-    if (h->byte == P_HOTPLAY && R32(DELETING) != 1u) return l | PAINTED | DARK | (R32(DELETING) ? ORANGE : FRAME);
+    if (h->byte == P_HOTPLAY && R32(DELETING) != 1u) return l | PAINTED | DARK | (R32(DELETING) ? T->orange : T->frame);
     if (h->byte == P_HOTDELETE && R32(DELETING) == 1u) return l | PAINTED | PAD_DELETE;
     return l;
 }
@@ -52,13 +51,13 @@ static u32 pad_wants(const hit_t *h)
 static void hot_paint(const page_t *s, const hit_t *h, u32 l)
 {
     u16 map[64], bar[64];
-    u16 edge = 0x4A29, ground = 0x18C3, colour = (u16)l, ink = l & PAINTED ? 0xFFFFu : l & WAITS ? ORANGE : 0x630Cu;
-    if (l & PAINTED) edge = ground = 0x3186;
-    if (l & PRESSED) edge = mix(edge, 0xFFFF, 4), ground = mix(ground, 0xFFFF, 4), colour = mix(colour, 0xFFFF, 4);
+    u16 edge = T->line, ground = T->panel, colour = (u16)l, ink = l & PAINTED ? T->ink : l & WAITS ? T->orange : T->dim, finger = light ? 0 : 0xFFFF;
+    if (l & PAINTED) edge = ground = T->button;
+    if (l & PRESSED) edge = mix(edge, finger, 4), ground = mix(ground, finger, 4), colour = mix(colour, finger, 4);
     for (u32 g = 0; g < 64u; g++) {
         u32 frame = g & 1u && g < 18u;
-        map[g] = frame ? mix(0, edge, g * 15u / 17u) : g < 6u ? 0 : mix(ground, ink, g >= 24u ? 15u : (g - 6u) * 15u / 18u);
-        bar[g] = frame ? mix(0, colour, g * 15u / 17u) : g < 6u ? 0 : colour;
+        map[g] = frame ? mix(T->body, edge, g * 15u / 17u) : g < 6u ? T->body : mix(ground, ink, g >= 24u ? 15u : (g - 6u) * 15u / 18u);
+        bar[g] = frame ? mix(T->body, colour, g * 15u / 17u) : g < 6u ? T->body : colour;
     }
     u32 pic = BLOB + s->pic;
     int x0 = h->box[0], y0 = h->box[1], x1 = h->box[2], y1 = h->box[3];
@@ -76,9 +75,9 @@ static void pad_paint(const page_t *s, const hit_t *h, u32 l)
 {
     u16 map[64];
     u32 k = h->byte, own = k == P_LOOP ? 6u : k == P_HOTPLAY || k == P_HOTDELETE ? 0 : 12u;
-    u16 fill = (u16)(l & PAINTED ? l : own << 5 | (own >> 1) * 0x801u), ink = l & DARK ? 0 : 0xFFFFu;
-    if (l & PRESSED) fill = mix(fill, 0xFFFF, 4);
-    for (u32 g = 0; g < 64u; g++) map[g] = g < own ? k == P_LOOP && g ? fill : mix(0, fill, g * 15u / own) : mix(fill, ink, (g - own) * 15u / (63u - own));
+    u16 fill = (u16)(l & PAINTED ? l : k == P_LOOP ? T->panel : own ? T->button : T->body), ink = l & DARK ? T->body : l & PAINTED ? 0xFFFFu : T->ink;
+    if (l & PRESSED) fill = mix(fill, light ? 0 : 0xFFFF, 4);
+    for (u32 g = 0; g < 64u; g++) map[g] = g < own ? k == P_LOOP && g ? fill : mix(T->body, fill, g * 15u / own) : mix(fill, ink, (g - own) * 15u / (63u - own));
     rows(BLOB + s->pic, h->box[0], h->box[1], h->box[2], h->box[3], l ? map : 0);
 }
 

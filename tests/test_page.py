@@ -3,19 +3,19 @@ import struct
 import time
 
 import pytest
-from conftest import LENMS, MODEW, POSMS
-from layout import INFO, OWN, SETTINGS, SOON, TAG_LIST, near, own
+from conftest import LENMS, MODEW, PACKED, POSMS
+from layout import INFO, LIGHT, OWN, SETTINGS, SOON, TAG_LIST, near, own, themed
 from test_screen import NAV, clock, lamp, shows
 
 PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
-PACKED, SLIP, QUANTIZE = 0x0D737C88, 0x0D5AE8DC, 0x0C7A485C                       # the settings as they go to the flash, twice: 40 bytes apart
+SLIP, QUANTIZE = 0x0D5AE8DC, 0x0C7A485C
 WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolour": 0x0C7A48D0, "quantize": 0x0C7A48C8,
          "slipflash": 0x0C7A48A4, "light": 0x0C7A4854}
 CHOICES = {"time": (0, 1), "autocue": (1, 0), "key": (1, 2, 0), "lock": (1, 0), "hotload": (0, 1, 2), "hotcolour": (1, 0),
            "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3),
-           "wave": (1, 2, 0), "phase": (1, 2, 0), "vinyl": (1, 0), "times": (1, 0), "artists": (1, 0)}       # the last: as the player comes
+           "wave": (1, 2, 0), "phase": (1, 2, 0), "vinyl": (1, 0), "times": (1, 0), "artists": (1, 0), "theme": (1 - LIGHT, LIGHT)}       # the last: as the player comes
 # in the 8 packed bytes: byte, mask, and what is there for each value
-KEPT = {"lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
+KEPT = {"theme": (6, 0x10, (0, 0x10)), "lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
         "hotcolour": (6, 0x80, (0, 0x80)), "slipflash": (2, 0x04, (0, 4)), "light": (0, 0xE0, (None, 0x20, 0x40, 0x60, 0x80, 0xA0))}
 
 
@@ -24,6 +24,8 @@ def value(player, name):
         return player.bytes(0x0D5B0E51, 1)[0]
     if name in OWN:
         return own(player.bytes(PACKED + 7, 1)[0], name)
+    if name == "theme":
+        return themed(player.bytes(PACKED, 8))
     return player.u32(WORDS[name])
 
 
@@ -37,7 +39,8 @@ def is_up(player):
 
 def shown(player, layout):
     """all of the page, as it has to be with the settings of now"""
-    got, want = player.screen()[:layout.rows], layout.page(values(player))
+    now = values(player)
+    got, want = player.screen()[:layout.rows], layout.in_theme(now[SETTINGS["theme"]]).page(now)
     got[1, 1] = want[1, 1]                                  # black in some pictures, page or not, and by none of the drawing lists
     return near(got, want)
 
@@ -79,15 +82,17 @@ def test_opens_and_closes(player, layout, button):
 @pytest.mark.parametrize("name", CHOICES)
 def test_each_choice_is_the_players_own(player, layout, name):
     show(player, layout)
-    came, others = value(player, name), {n: value(player, n) for n in OWN if n != name}
+    others = [n for n in (*OWN, "theme") if n != name]
+    came, there = value(player, name), [value(player, n) for n in others]
     for v in CHOICES[name]:
         player.touch(*layout.spot(name, v))
         player.wait(lambda: value(player, name) == v and shown(player, layout), f"{name} = {v}", 4)
         if name in KEPT:
             byte, mask, want = KEPT[name]
             player.wait(lambda: want[v] in [player.bytes(PACKED + at + byte, 1)[0] & mask for at in (0, 40)], f"{name} = {v} to be kept", 4)
-        if name in OWN:                                     # both copies, and nothing else of ours has changed
-            assert [own(player.bytes(PACKED + at + 7, 1)[0], name) for at in (0, 40)] == [v, v] and {n: value(player, n) for n in OWN if n != name} == others
+        if name in OWN:                                     # both copies
+            assert [own(player.bytes(PACKED + at + 7, 1)[0], name) for at in (0, 40)] == [v, v]
+        assert [value(player, n) for n in others] == there, "nothing else of ours changes"
     assert came in (CHOICES[name][-1], value(player, name))
 
 
@@ -205,7 +210,7 @@ def test_a_new_track_does_not_come_through(player, layout):
 def test_settings_outlive_the_power(start, layout):
     """switched off and on: the firmware starts anew, from what it has in its flash"""
     player = start()
-    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "wave": 1, "key": 2, "times": 1, "artists": 1}       # the last four share a byte
+    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "wave": 1, "key": 2, "times": 1, "artists": 1, "theme": 1 - LIGHT}       # those of ours share a byte, but for the theme
     show(player, layout)
     for name, v in want.items():
         player.touch(*layout.spot(name, v))

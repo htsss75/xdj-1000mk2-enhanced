@@ -92,7 +92,7 @@ static void card_values(u32 slot, const cards_t *c)
 {
     u32 n = cards.who[slot];
     const detail_t *t = about_track(n, n);
-    const field_t *d = (const field_t *)(BLOB + c->fields);
+    const field_t *d = fields_at(c->fields, c->nf);
     u32 bpm = cards_bpm(n), id = R32(SAID(n) + ID), news = about[n].news << 3 | 4u;
     for (u32 i = 0; i + 1u < c->nf && i < 8u; i++, d++) {
         u32 k = 2u * d->src;
@@ -112,7 +112,7 @@ static void card_values(u32 slot, const cards_t *c)
         switch (d->src - 40u) {
         case 0: *o++ = (char)('0' + n); break;
         case 1:
-            if (!id) { f.col = 0x632Cu; for (const char *r = "No track"; *r; ) *o++ = *r++; }
+            if (!id) { f.col = T->nothing; for (const char *r = "No track"; *r; ) *o++ = *r++; }
             else if (t) o = letters(t->title, 64, o);
             break;
         case 2: if (t) o = letters(t->artist, 64, o); break;
@@ -173,10 +173,10 @@ static void cards_paint(u32 again)
         for (u32 k = 0; k < 8u; k++) cards.last[i][k] = 0;
         int y = c->top + (int)(i * c->pitch), e = y + c->high;
         if (who[i]) rows(BLOB + sheet(2)->pic, 0, y, 800, e, 0);
-        else for (; y < e; y++) for (int x = 0; x < 800; x += 2) *(volatile u32 *)(L + y * 800 + x) = 0;
+        else fill(0, y, 800, e, T->body);
     }
     if (new && !n) {
-        const field_t *d = (const field_t *)(BLOB + c->fields) + c->nf - 1;
+        const field_t *d = fields_at(c->fields, c->nf) + c->nf - 1;
         char s[] = "No other player is linked";
         field(d, s);
     }

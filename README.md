@@ -61,6 +61,12 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 |:---:|:---:|
 | *BPM and key of the master player, in one touch* | *What is left of the list. The button at the top right turns it on and off* |
 
+### Light, for daylight
+
+| ![The deck screen in the light theme](docs/light-playing.png) | ![A list of tracks in the light theme](docs/light-browse.png) |
+|:---:|:---:|
+| *Light panels, and the waveforms still on black* | *The lists too. One switch on the settings page changes it, even while the track plays* |
+
 ## Why you might like it
 
 - **See the sound, not just the volume.** Bass is blue, mids are orange, highs are white. You see the kick, the bassline and the breakdown coming.
@@ -75,7 +81,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Search results look the same, right above the keyboard.
 - **Only the tracks that fit.** One touch, and a list keeps what goes with the BPM and key of the master player. When the next track comes in, the list follows. Or filter by rating, colour, or a BPM and key of your own.
 - **Loops without looking for a pad.** Hold TAG TRACK and turn the rotary selector: the length changes, even while the loop runs. A push starts it, another one ends it.
-- **Your settings, one press away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, columns of the lists, brightness and more on one page, on the player's SHORTCUT button, while the track keeps playing below. The player remembers them.
+- **Your settings, one press away.** Waveform colours, phase meter, quantize, auto cue, time, key notation, columns of the lists, brightness, a light or dark theme and more on one page, on the player's SHORTCUT button, while the track keeps playing below. The player remembers them.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are on the PERFORM page, one tap away.
 
 ## What works today
@@ -139,15 +145,11 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Keys that match the track you are playing, in green | ✅ | ⏳ |
 | Artist and length of the tracks as extra columns, if you want them | ✅ | ⏳ |
 | Search results in the same look, with artist, BPM and key | ✅ | ⏳ |
-| Full-screen lists | ⬜ | ⬜ |
-| Covers in the album list | ⬜ | ⬜ |
 | The tracks you loaded before, one tap away on the deck screen | ✅ | ⏳ |
 | More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⏳ |
 | Full page of information about the track you play, with a large cover. Tap its artist, album or key to see what else there is | ✅ | ⏳ |
 | Track filter: show only the tracks with this BPM, key, rating or colour. One button turns it on or off, hold it to choose | ✅ | ⏳ |
 | Find tracks that match the master player's BPM and key, and keep following it | ✅ | ⏳ |
-| rekordbox My Tags in the track filter | ⬜ | ⬜ |
-| Reverse the order of a list | ⬜ | ⬜ |
 | Library opens by itself when you plug in a stick, unless a track is loaded | ✅ | ⏳ |
 
 ### Settings, sticks and files
@@ -158,10 +160,9 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
 | One menu button, the three lines at the top right, for the menu of each screen | ✅ | ⏳ |
-| Light theme | ⬜ | ⬜ |
+| Light theme: light panels and lists, for daylight. The waveforms stay on black | ✅ | ⏳ |
 | The title bar in the colour you gave your stick in rekordbox | ✅ | ⏳ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
-| New screens in several languages | ⬜ | ⬜ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
 | Your own start-up picture, up to 800 × 356 | ✅ | ⏳ |
 | A way back at any time: hold SHORTCUT while the player starts, and the original screens stay until you switch it off | ✅ | ⏳ |

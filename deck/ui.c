@@ -102,20 +102,26 @@ typedef struct {
     s16 wave[4];
     u32 look, page;
     s16 mate[4];
-    u32 info, cards, pads[3], colours, letters, lists, filter, filters;
+    u32 info, cards, pads[3], tones, letters, lists, filter, filters;
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
-typedef struct { u16 which, x, y, w, h, pad; u32 lit; } lamp_t;
+typedef struct { u16 which, x, y, w, h, n; u32 lit; } lamp_t;                /* n: how many colours */
 typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, pad3;
                u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
 typedef struct { s16 area[4], box[4], x, y; u16 wide; u8 kind, byte, mask, pad[3]; } hit_t;
 typedef struct { u8 setting, value, upto, under; u16 x, y, w, h; } choice_t;     /* upto: lit for higher values too; under: which lit[] */
-typedef struct { u32 pic, hits; u16 rows, n, nhits, top; u16 lit[2][64]; choice_t choice[]; } page_t;
+typedef struct { u32 pic, hits; u16 rows, n, nhits, top; u16 lit[4][64]; choice_t choice[]; } page_t;      /* lit: dark theme, light theme */
 typedef struct { u16 n, npairs; u32 pairs; glyph_t head[128]; u8 plain[128]; u16 table[][2]; } letters_t;     /* see marks.py */
 #define B ((const blob_t *)BLOB)
 static u32 up;                      /* the screen that is painted: 0 the playing one, 1 the lists */
 #define V (&B->view[up])
+
+/* The light theme. Each picture has its colours twice, and so have lamps, values (all of them for one theme, then for the other)
+ * and lists. What the waveforms are drawn on is dark in both */
+typedef struct { u16 body, ink, panel, button, line, dim, frame, orange, nothing, pad; } tones_t;
+static u32 light;                   /* 1: that theme is what is painted, see page.c */
+#define T ((const tones_t *)(BLOB + B->tones) + light)
 
 /* 1: the screen is ours. Every other number: the original's. STARTING until the start-up picture is over; ASIDE until the
  * player is switched off, see asleep() in panel.c; 0 for a test */
@@ -158,17 +164,17 @@ static int typing(void) { return R32(KEYBOARD) == 1u && R32(MODEW) == 2u; }     
 static int active(void) { return screen() == 1u; }
 
 /* ------------------------------------------------------------- painting -- */
-/* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green, or 0 */
+/* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green in the dark theme, or 0 */
 static void moved(u32 pic, int x0, int y0, int x1, int y1, const u16 *map, int down)      /* down: this many rows lower than it is in the picture */
 {
-    const u16 *colour = (const u16 *)(BLOB + B->colours);
+    const u16 *dark = (const u16 *)(pic + R32(pic)), *colour = dark + (light << 8);
     for (int y = y0; y < y1; y++) {
-        const u8 *r = (const u8 *)(pic + R32(pic + 4u * (u32)(y - down)));
+        const u8 *r = (const u8 *)(pic + R32(pic + 4u + 4u * (u32)(y - down)));
         u16 *row = L + y * 800;
         for (int x = 0; x < x1; r += 2) {
             int e = x + r[0], a = x > x0 ? x : x0, b = e < x1 ? e : x1;
-            u32 c = colour[r[1]];
-            if (map && c >> 11 == (c & 31u)) c = map[c >> 5 & 63u];
+            u32 c = colour[r[1]], g = dark[r[1]];
+            if (map && g >> 11 == (g & 31u)) c = map[g >> 5 & 63u];
             if (a < b && a & 1) row[a++] = (u16)c;
             for (c |= c << 16; a + 1 < b; a += 2) *(volatile u32 *)(row + a) = c;      /* two at a time: past the cache each write counts */
             if (a < b) row[a] = (u16)c;
@@ -178,6 +184,17 @@ static void moved(u32 pic, int x0, int y0, int x1, int y1, const u16 *map, int d
 }
 static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map) { moved(pic, x0, y0, x1, y1, map, 0); }
 static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + V->pic, x0, y0, x1, y1, 0); }
+
+static void fill(int x0, int y0, int x1, int y1, u32 c)
+{
+    for (int y = y0; y < y1; y++) {
+        u16 *row = L + y * 800;
+        int x = x0;
+        if (x < x1 && x & 1) row[x++] = (u16)c;
+        for (; x + 1 < x1; x += 2) *(volatile u32 *)(row + x) = c | c << 16;
+        if (x < x1) row[x] = (u16)c;
+    }
+}
 
 /* the display shows nothing of ours where this magenta is: colours that come with a track go one step beside it */
 static u32 opaque(u32 c) { return c == 0xF81Fu ? 0xF83Fu : c; }
@@ -220,7 +237,7 @@ static int step(u32 f, const char *s)       /* from this letter to the next */
 
 /* --------------------------------------------------------------- values -- */
 #include "key.c"
-enum { OWN_KEY, OWN_WAVE, OWN_PHASE, OWN_VINYL, OWN_TIMES, OWN_ARTISTS };
+enum { OWN_KEY, OWN_WAVE, OWN_PHASE, OWN_VINYL, OWN_TIMES, OWN_ARTISTS, OWN_THEME };
 static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours, how the other player is shown, the instant release, two more columns in lists */
 static struct { u32 who, known; int ms; } partner;     /* see mate.c. Whose waveform or beats are seen, 0: nobody's; our beat so much after its beat, known for so many pictures */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
@@ -266,11 +283,12 @@ typedef struct { u32 len, clock, follows; int tempo; } now_t;        /* clock: t
 #define ORANGE 0xF425u               /* design.py's */
 static u16 tone(int src, u16 col)
 {
-    if (src == 18 || src == 23) return shifted() ? ORANGE : col;
+    if (src == 18) return shifted() ? T->orange : col;
+    if (src == 23) return shifted() ? ORANGE : col;
     if (src == 2 || src == 3) return ending ? SOON : col;
     if (src == 22) return partner.ms < 6 && partner.ms > -6 ? GREEN : col;
-    if (src == 21) return R32(FOLLOWS) ? ORANGE : col;
-    if (src == 13) return R8(LOOPON) == 1 ? col : choosing() ? 0xFFFFu : look()->beat;         /* no loop running: its length in grey */
+    if (src == 21) return R32(FOLLOWS) ? T->orange : col;
+    if (src == 13) return R8(LOOPON) == 1 ? col : choosing() ? T->ink : look()->beat;         /* no loop running: its length in grey */
     if (src == 20) return R8(QUANTON) == 1 ? look()->on : col;
     if (src == 14 || src == 16) return R32(COUNT) <= 16u ? SOON : R32(NEEDLED) == 1 ? GREEN : col;
     if (src == 15 || src == 17) return R32(MCOUNT) <= 16u ? SOON : R32(MASTER) >= 5u ? 0xFFFFu : col;
@@ -436,14 +454,16 @@ static void field(const field_t *d, char *s)
     }
 }
 
-/* its picture is packed: {so many pixels, colour}, row after row */
+/* its picture is packed: its colours for each theme, then {so many pixels, colour}, row after row */
 static void stamp_lamp(const lamp_t *l, u32 down)
 {
-    const u16 *p = (const u16 *)(BLOB + l->lit);
+    const u16 *colour = (const u16 *)(BLOB + l->lit);
+    const u8 *p = (const u8 *)(colour + 2u * l->n);
     u32 n = 0, c = 0;
+    if (light) colour += l->n;
     for (u32 y = l->y + down; y < l->y + down + l->h; y++)
         for (u32 x = l->x; x < (u32)l->x + l->w; x++) {
-            if (!n) { n = *p++; c = *p++; }
+            if (!n) { n = p[0]; c = colour[p[1]]; p += 2; }
             n--;
             L[y * 800u + x] = (u16)c;
         }
@@ -475,6 +495,8 @@ static u32 lit(u32 which)
     if (which > 31u) return partner.who == which - 31u && R32(MASTER) != partner.who;            /* 32..35: as the master there is a lamp for it already */
     return which == 27u ? R32(GRIDON) == 1 : R16(KEYTEXT) != 0;         /* 28: the line in front of the key */
 }
+
+static const field_t *fields_at(u32 at, u32 n) { return (const field_t *)(BLOB + at) + light * n; }      /* n values, as they are in this theme */
 
 /* what is painted over: its values have to be painted again */
 static void refresh(int x0, int y0, int x1, int y1)
@@ -563,9 +585,10 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     ending = near_end(n.len, pos);
     mate_frame(moves, n.tempo);
     shift_frame();
-    u32 keys = view && typing(), what = view + 1u + 2u * keys;
+    light = own(OWN_THEME);
+    u32 keys = view && typing(), what = view + 1u + 2u * keys + 4u * light;
     if (painted != what) {
-        page_want = view ? 0 : pads;
+        if ((painted ^ what) != 4u) page_want = view ? 0 : pads;        /* only another theme: the page it was chosen on stays */
         up = view;
         shown_keys = keys;
         picture(0, 0, 800, keys ? KEYS_TOP : 480);
@@ -589,7 +612,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
     int now = (int)(settled - ui_count[0]) > 0;
-    const field_t *d = (const field_t *)(BLOB + V->fields);
+    const field_t *d = fields_at(V->fields, V->nf);
     for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) {
         if (covered(d->y0)) continue;
         /* often enough: title and key 4 times a second, the milliseconds 30 times */

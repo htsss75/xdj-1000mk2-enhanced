@@ -131,7 +131,7 @@ void ui_touch(int *x, int *y)
     if (ui_on != ASIDE) SAFELY(IN_TOUCH, touched, x, y);
 }
 
-/* the look of a pressed button: lighter, for as long as the finger is on it */
+/* the look of a pressed button: lighter, for as long as the finger is on it. In the light theme a little nearer to grey, which shows on all of them */
 static const hit_t *glowing, *stale;        /* stale: a finger is still on it, but it was a button of the screen before this one */
 
 static void unglow(void)            /* before the values and lamps are looked at */
@@ -158,5 +158,5 @@ static void glow(void)              /* after them */
     if (!h || h == glowing || glowing || h == stale || h->kind == STRIP || h->kind == PAD || (h->kind == LIST && h->byte != JUMPTO) || (h->kind == FILTERS && h->byte != F_FUNNEL)) return;       /* pads, lines and the filter's page do it themselves */
     glowing = h;
     for (int y = h->box[1]; y < h->box[3]; y++)
-        for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], 0xFFFF, 4);
+        for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], light ? 0x8410 : 0xFFFF, 4);
 }
