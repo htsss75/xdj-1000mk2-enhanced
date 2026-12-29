@@ -284,7 +284,7 @@ static u32 key(int src, const now_t *n)
     case 8: v = R8(RANGE) & 3u; break;
     case 9: v = R32(PLAYERNO); break;
     case 19: v = link_player() << 16 | (R32(PLAYERNO) & 0xFFFFu); break;
-    case 10: v = ok << 16 | (R32(TRACKNO) & 0xFFFFu); break;
+    case 10: v = R32(TRACKNO) & 0xFFFFu; break;
     case 11: case 12: v = ok << 16 | (R32(PLAYBPM) & 0xFFFFu); break;
     case 13: v = choosing(); v = v ? v << 8 | 2u | R8(LOOPON) : R32(LOOPSIZE) << 8 | R8(LOOPON); break;
     case 14: v = R32(COUNT) << 1 | (R32(NEEDLED) == 1); break;
@@ -334,7 +334,7 @@ static void value(int src, const now_t *n, char *o)
         while (*r) *o++ = *r++;
         break;
     }
-    case 10: if (ok && no < 10000u) o = no > 99u ? num(o, no) : two(o, no); else { *o++ = '-'; *o++ = '-'; } break;
+    case 10: if (no - 1u < 9999u) o = no > 99u ? num(o, no) : two(o, no); else { *o++ = '-'; *o++ = '-'; } break;
     case 13: {                          /* its number for a length in beats; never seen: 2, 3, 9 and 11 */
         static const char size[22][5] = {"--", "--", "--", "--", "1/64", "1/32", "1/16", "1/8", "1/4", "--", "1/2", "--",
                                          "1", "2", "4", "8", "16", "32", "64", "128", "256", "512"};
@@ -509,6 +509,7 @@ static void lamps(void)
 #include "shift.c"
 #include "pads.c"
 #include "lists.c"
+#include "why.c"
 #include "page.c"
 #include "drive.c"
 #include "panel.c"
@@ -559,7 +560,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
         ui_page = 0;                        /* the pads come over it, below */
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown[0] = shown[1] = 0;
-        over_shown = 0;
+        over_shown = 0; over.told = 0;
         over.serial = 0;                    /* its marks are in other columns */
         stem = 0xFFFF;
         glowing = 0;
@@ -617,9 +618,10 @@ static void live(volatile u32 *q)
 #define FIT(sw, sh) (fx = ((b[2] - b[0]) * (1 << 20) + sw - 1) / sw, fy = ((b[3] - b[1]) * (1 << 20) + sh - 1) / sh)
     if (size == 0x0210002Bu && x0 == 108 && y0 == 380) {    /* a message: same size, middle of the overview */
         u32 l = (u32)MSG_X, t = (u32)(V->over[1] + 14), r = l + (u32)MSG_W - 1u, e = t + (u32)MSG_W * 43u / 528u - 1u;
-        over.said = 1;
-        q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         ui_count[3]++;
+        over.said = why();
+        if (over.said > 1u) { for (u32 k = 0; k < 8u; k++) q[k] = NOP; return; }        /* we write it, and more */
+        q[4] = l << 16 | t; q[5] = r << 16 | t; q[6] = r << 16 | e; q[7] = l << 16 | e;
         return;
     }
     s16 wide[4] = {B->wave[0], B->wave[1], B->wave[2], (s16)(B->wave[1] + tall)};

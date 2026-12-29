@@ -157,7 +157,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Your own start-up picture | ⬜ | ⬜ |
 | More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ⏳ |
 | Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
-| Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
+| Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
 | **An update you can install** | ⬜ | ⬜ |
 
 The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. The search keyboard, the INFO screen of the loaded track, that track's menu and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.

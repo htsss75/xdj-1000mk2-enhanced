@@ -311,6 +311,16 @@ class Layout:
             out[at:at + size] = c["thumb"]
         return slice(g["y"], g["y"] + high), slice(g["bar"], g["bar"] + g["bar_wide"]), out
 
+    def reason(self, said, why):
+        """(rows, columns, picture) of the overview's middle when a track does not load: the firmware's message, and what it means"""
+        f, (x0, y0, x1, _) = self.geometry()[2], self.over
+        middle, half = (x0 + x1) // 2, min(x1 - x0, 528) // 2
+        out, a, b = np.zeros((480, 800), np.uint16), middle - half, middle + half
+        self._say(out, f["letters"], 1, middle, y0 + 31, (a, y0 + 14, b, y0 + 37), SOON, said)
+        self._say(out, f["heads"], 1, middle, y0 + 51, (a, y0 + 37, b, y0 + 57), 0xFFFF, why)
+        place = slice(y0 + 14, y0 + 57), slice(a, b)
+        return (*place, out[place])
+
     def link_info(self, players):
         """the page about the other players, for these: dicts of number, title (None: no track), artist, bpm (x10, None), key, plays, master, sync.
         Without covers: where those are, see card_cover()"""

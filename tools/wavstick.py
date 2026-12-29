@@ -64,6 +64,6 @@ def make(out, kind=KIND):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) != 2 or sys.argv[1].startswith("-"):
         sys.exit(__doc__)
     make(sys.argv[1])

@@ -32,7 +32,8 @@ static struct {
     u32 serial;                     /* the track they belong to */
     int head;                       /* the playhead's column, from X0 */
     u16 colour;
-    u32 said, message;              /* a message was in the lists of this picture; the bands are out of its way */
+    u32 said, message;              /* a message was in the lists of this picture, see why.c; the bands are out of its way */
+    u32 told, wet;                  /* the one that is written here; columns were painted over it */
     u32 sum;                        /* of the firmware's table, if that is drawn */
     u32 looks;                      /* wave.looks when it was painted */
     u32 bar;                        /* "ending" when the bar was painted */
@@ -41,6 +42,8 @@ static struct {
 
 static int over_ours(void) { return wave.kind && wave.small && wave.nsmall && wave.len; }
 static void over_look(void) { over.next = 0; over.n[!over.shown] = 0; over.hurry = 1; }
+
+static void tell(u32 which);        /* why.c */
 
 static u16 strip[ROWS][CHUNK];
 
@@ -131,6 +134,7 @@ static void over_range(int a, int b)
 {
     int lo = (X0 - 8) & ~1, hi = (X0 + WIDTH + 9) & ~1;
     a = a < lo ? lo : a & ~1; b = b > hi ? hi : (b + 1) & ~1;
+    if (a < MSG_X + MSG_W && b > MSG_X) over.wet = 1;
     for (; a < b; a += CHUNK) over_cols(a, a + CHUNK < b ? a + CHUNK : b);
 }
 
@@ -180,15 +184,9 @@ static void gather(void)
     over.n[!to] = 0; over.next = 0; over.hurry = 0;
 }
 
-static void over_paint(void)
+static void over_track(u32 said)
 {
-    u32 pos = R32(WAVEPOS), said = over.said;
-    over.said = 0;
-    if (!over_ours()) {                     /* no data, or none any more: the stick was pulled. The firmware shows its own */
-        if (over_shown) picture((X0 - 8) & ~1, Y0, (X0 + WIDTH + 9) & ~1, Y0 + ROWS);
-        over_shown = 0;
-        return;
-    }
+    u32 pos = R32(WAVEPOS);
     if (wave.smallkind < 4u) {              /* it can come after the rest of the track, and nothing says so */
         u32 sum = 0;
         for (int i = NSMALL * 6 / 4 - 1; i >= 0; i -= 29) sum = sum * 31u ^ ((const u32 *)wave.small)[i];
@@ -217,4 +215,18 @@ static void over_paint(void)
         if (over.drawn) over_range(is - 1, is + 3);
     }
     gather();
+}
+
+static void over_paint(void)
+{
+    u32 said = over.said, ours = over_ours();
+    over.said = 0;
+    if (ours) over_track(said);             /* else no data, or none any more: the stick was pulled. The firmware shows its own */
+    else {
+        if (over_shown || (over.told && over.told != said)) { picture((X0 - 8) & ~1, Y0, (X0 + WIDTH + 9) & ~1, Y0 + ROWS); over.told = 0; }
+        over_shown = 0;
+    }
+    if (said < 2u) over.told = 0;
+    else if (over.told != said || over.wet) { tell(said); over.told = said; }
+    over.wet = 0;
 }

@@ -3,7 +3,7 @@
 
   beforeafter.py base [--track FOLDER]     once: every screen of the original, kept in work/ref/base-1.45/
   beforeafter.py base PART...              these again, or for the first time; the others stay
-  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, lists, settings, exfat, link, sync, other, cards, shift, boot
+  beforeafter.py NAME [PART...]            ours now, next to those. PART: playing (if none is given), selector, pads, colours, title, end, screens, lists, settings, exfat, trouble, link, sync, other, cards, shift, boot
 
 Each picture is taken at the same step of the same story: a stick with keys and covers, two hot cues, a
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
@@ -11,6 +11,7 @@ on the overview while playing, and a loop with AUTO CUE on. selector: a loop wit
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: a stick with more tracks, all of
 them, sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
+trouble: the stick is pulled out while its track plays; then one without the file of the track that is to be loaded.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
 track in step, at two places; the three ways ours shows the other player. cards: LINK INFO, with that player playing.
@@ -34,6 +35,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import bootscreen
+import brokenstick
 import coverstick
 import deck
 import demostick
@@ -60,7 +62,7 @@ STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
-         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "link": ("par-link",), "sync": ("sync-slider",),
+         "exfat": ("exfat-branchee", "exfat-liste", "exfat-morceau"), "trouble": ("cle-retiree", "fichier-absent"), "link": ("par-link",), "sync": ("sync-slider",),
          "other": ("autre-lecteur", "autre-lecteur-type-1", "autre-lecteur-type-2"), "cards": ("page-link-info",),
          "shift": ("tonalite-decalee", "tonalite-key-sync"), "boot": ("demarrage",)}
 LINKED = "link", "sync", "other", "cards", "shift"
@@ -121,8 +123,8 @@ def swap_track(folder, stick, to=deck):
         assert f.read().count("wrote ") == 3, "the stick was not changed"
 
 
-def run(build, out, folder, covers, exfat, demo, parts):
-    """build: the folder with our code, None for the original firmware. covers, exfat, demo: the images of the sticks"""
+def run(build, out, folder, covers, exfat, demo, broken, parts):
+    """build: the folder with our code, None for the original firmware. covers, exfat, demo, broken: the images of the sticks"""
     def key(spec, wait=.6, ms=150):
         deck.key(f"{spec}:{ms}")
         time.sleep(wait)
@@ -418,6 +420,16 @@ def run(build, out, folder, covers, exfat, demo, parts):
         if name:
             shot(name + "-morceau")
 
+    def trouble():
+        play(True)
+        time.sleep(3)
+        deck.unplug()
+        time.sleep(4)
+        shot("cle-retiree")
+        other_stick(broken)
+        key("0x12:0x02", 3)
+        shot("fichier-absent")
+
     deck.stop()
     time.sleep(1)
     deck.start("loaded")
@@ -426,7 +438,7 @@ def run(build, out, folder, covers, exfat, demo, parts):
         if build:
             tryui.install(build)
         time.sleep(.5)
-        if set(parts) - {"exfat", "lists"}:
+        if set(parts) - {"exfat", "lists", "trouble"}:
             other_stick(covers)
             key("0x12:0x02", 3.5)               # the second track, with the real waveforms
             playing()
@@ -445,6 +457,8 @@ def run(build, out, folder, covers, exfat, demo, parts):
             lists()
         if "exfat" in parts:
             other_stick(exfat, "exfat")
+        if "trouble" in parts:
+            trouble()
     finally:
         deck.stop()
 
@@ -622,19 +636,21 @@ def main(name, parts, folder, again=False):
                        ["sh", "exfat/build.sh", deck.RUN], ["sh", "keyshift/build.sh", deck.RUN]):
             subprocess.run(script, cwd=ROOT, env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as t:
-        covers, exfat, demo = (os.path.join(t, n) for n in ("covers.img", "exfat.img", "demo.img"))
+        covers, exfat, demo, broken = (os.path.join(t, n) for n in ("covers.img", "exfat.img", "demo.img", "broken.img"))
         coverstick.make(covers)
         if "exfat" in parts:
             exfatstick.make(exfat)
         if "lists" in parts:
             demostick.make(demo)
+        if "trouble" in parts:
+            brokenstick.make(broken)
         new = os.path.join(t, "new")
         os.makedirs(new)
         what = None if base else deck.RUN, new, folder and os.path.join(ROOT, folder), covers
         if "boot" in parts:
             boot(*what[:2])
         if set(parts) - set(LINKED) - {"boot"}:
-            run(*what, exfat, demo, [p for p in parts if p not in LINKED + ("boot",)])
+            run(*what, exfat, demo, broken, [p for p in parts if p not in LINKED + ("boot",)])
         if set(parts) & set(LINKED):
             linked(*what, parts)
         if not again:

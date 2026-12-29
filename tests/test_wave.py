@@ -10,6 +10,7 @@ import pytest
 from conftest import LENMS, POSMS, STICK
 from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, RGB, SOON, SPLIT, STEM, own
 from test_screen import clock, shows
+from test_why import LOOP
 
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
@@ -535,7 +536,8 @@ def test_a_pulled_stick_leaves_no_remains(start, layout, stick):
 
     def bottom():
         return player.screen()[BOTTOM[1]:BOTTOM[3], BOTTOM[0]:BOTTOM[2]]
-    player.wait(lambda: (bottom() == RED).sum() > 500, "the message", 6)
+    rows, cols, picture = layout.reason(*LOOP)
+    player.wait(lambda: np.array_equal(player.screen()[rows, cols], picture), "the message", 6)
     time.sleep(1)
     bands = struct.unpack_from("<3H", layout.b, layout.look + 22)
     assert not np.isin(bottom(), bands[:2]).any()
