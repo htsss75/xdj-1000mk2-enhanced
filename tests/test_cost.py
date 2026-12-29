@@ -13,8 +13,8 @@ from test_screen import lamp
 from test_wave import choose, play
 
 PICTURE = 3_300_000
-OURS, UNCACHED = 60_000, 1_200  # our code alone (57,000 and 950; PERFORM 58,100): instructions, memory accesses past the cache. 5,300 of
-                                # them are the way out of a mistake, rescue.c
+OURS, UNCACHED = 63_000, 1_200  # our code alone (58,200 and 950; RGB 59,900, PERFORM 61,000): instructions, memory accesses past the cache,
+                                # from the cue point on; up to 68,000 where the music is louder. 5,300 are the way out of a mistake, rescue.c
 LINKED = 64_000                 # and with another player's waveform above ours (61,400)
 
 
@@ -29,24 +29,33 @@ def measured(seconds, limit, run=None):
     return ours / n
 
 
+def again(player):
+    """from its cue point on, so that all are measured with the same music: what is drawn costs up to a fifth more elsewhere in it"""
+    player.key("0x10:0x02")
+    time.sleep(.6)
+    play(player)
+    time.sleep(1)
+
+
 def test_a_picture_stays_cheap(start, layout):
     player = start(args=cost.args())
     player.wait(lambda: os.path.exists(cost.out()), "the counter", 5)
     player.next_track()
     time.sleep(2.5)                             # loading a track costs too, once
+    again(player)
     playing = measured(4, OURS)
     for look in (1, 2, 0):                      # RGB and BLUE are not to cost more than three bands. The same look twice: up to 3 % apart
         choose(player, layout, look)
-        time.sleep(1)
+        again(player)
         assert not look or measured(4, OURS) < playing * 1.05
     player.shortcut()                     # with the page of settings up it has to be less
-    time.sleep(1)
+    again(player)
     page = measured(4, OURS)
     assert player.u32(player.u32(PAGE)) == 1 and page < playing
     player.touch(*CLOSE)
     time.sleep(1)
     player.touch(*PERFORM)                      # no more with the pads up: the waveform is lower
-    time.sleep(1)
+    again(player)
     pads = measured(4, OURS)
     assert player.u32(player.u32(PAGE)) == 3 and pads < playing * 1.05
 
