@@ -149,7 +149,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
 | Light theme | ⬜ | ⬜ |
 | Coloured title bar and headers | ⬜ | ⬜ |
-| Shortcuts: tap the time, the tempo or the key to change them | ⬜ | ⬜ |
+| Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
 | New screens in several languages | ⬜ | ⬜ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
 | Your own start-up picture | ⬜ | ⬜ |

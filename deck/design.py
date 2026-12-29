@@ -107,6 +107,7 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "grid": 27, "with key": 28, "over link": 29, "time played": 30, "title hidden": 31, **{f"shows {i}": 31 + i for i in (1, 2, 3, 4)},
          "keys": 36, "key sync none": 37, "key sync off": 38, "key sync on": 39, "pads": 44, "choosing": 45, "tagged": 46, "browsing": 47, "tag list": 48, "info": 49}
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12}
+OTHER = 255         # as a value: the other one of two
 
 
 def rows_high(face, size):
@@ -413,12 +414,13 @@ def build():
     s.lamp("time played", (249, 343, 331, 354), lambda: clock(False), lambda: clock(True))
     s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
     s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
+    s.touch((244, 343, 406, 391), choice=(SETTINGS["time"], OTHER), area=(220, 337, 411, 396))
     s.box(411, 344, 603, 391, PANEL, EDGE, 3)
     s.live("slider", 417, 356, (416, 345, 491, 359), "regular", 9.5, WHITE, 0, 0.5)    # or the word TEMPO
     s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
     s.text(481, 382, "%", "light", 10)
     s.button(492, 353, 543, 382, [], fill=PANEL, edge=(225, 225, 225))
-    s.touch((492, 353, 543, 382), key=(0x14, 0x02), area=(484, 341, 546, 396))
+    s.touch((492, 353, 543, 382), key=(0x14, 0x02), area=(411, 337, 546, 396))      # a finger on the tempo itself as well
     s.live("range", 518, 373, (496, 357, 540, 379), "bold", 13, WHITE, 1)
     s.touch((548, 353, 598, 382), key=(0x14, 0x04), area=(546, 341, 607, 396))
     s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
@@ -518,6 +520,7 @@ def build_lists(s):
             p.text(x, 419, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
     p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
     p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
+    p.touch((56, 409, 174, 461), choice=(SETTINGS["time"], OTHER), area=(52, 400, 196, H))
     p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, (70, 70, 70), 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
     p.over = 204, 400, 596, 480
     p.touch((204, 404, 591, 474), strip=(116, 440, 500), area=(196, 400, 604, H))

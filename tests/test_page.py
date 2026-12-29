@@ -120,6 +120,17 @@ def test_time_played(player, layout):
                 player.wait(lambda: not is_up(player), "the playing screen", 4)
 
 
+def test_a_finger_on_the_time(player, layout):
+    """the other of the two, once, however long it stays there: AUTO CUE is only on the key"""
+    for ms in (150, 2500):
+        was, auto = value(player, "time"), value(player, "autocue")
+        player.touch(320, 372, ms)
+        player.wait(lambda: value(player, "time") == 1 - was, "the other time", 4)
+        player.wait(lambda: lamp(player.screen(), layout, "time played") == was, "its name", 4)
+        time.sleep(.6)
+        assert value(player, "time") == 1 - was and value(player, "autocue") == auto
+
+
 def test_quantize_says_its_beat(player, layout):
     lit = struct.unpack_from("<H", layout.b, layout.look + 38)[0]
     show(player, layout)

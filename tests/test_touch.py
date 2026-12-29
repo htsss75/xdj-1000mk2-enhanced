@@ -73,8 +73,8 @@ def test_menu_short_and_long(player, layout):
 
 
 @pytest.mark.parametrize("spot,at,presses", [((709, 368), SYNC, 2), ((29, 466), SLIP, 2), ((573, 368), MT, 2),
-                                             ((29, 409), QUANTIZE, 2), ((517, 368), RANGE, 4)],
-                         ids=["sync", "slip", "master tempo", "quantize", "tempo range"])
+                                             ((29, 409), QUANTIZE, 2), ((517, 368), RANGE, 4), ((440, 372), RANGE, 4)],
+                         ids=["sync", "slip", "master tempo", "quantize", "tempo range", "tempo range by the tempo"])
 def test_switches(player, spot, at, presses):
     seen = [player.bytes(at, 1)[0]]
     for _ in range(presses):

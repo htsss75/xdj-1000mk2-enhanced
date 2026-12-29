@@ -393,6 +393,15 @@ def test_the_pads_wait_under_a_list(browse, look):
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 0, "no pads", 3)
 
 
+def test_a_finger_on_the_time(browse, look):
+    """under a list as well"""
+    for _ in range(2):
+        was = lamp(browse.screen(), look, "time played")
+        browse.touch(110, 440, 150)
+        browse.wait(lambda: lamp(browse.screen(), look, "time played") != was, "the other time", 4)
+        time.sleep(.5)
+
+
 def test_search(browse, look):
     """what is found looks as in every list, five lines of it; the keyboard under it is the original's, and so is what it does"""
     def found(*titles, at):

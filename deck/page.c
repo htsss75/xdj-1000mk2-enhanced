@@ -31,6 +31,7 @@ static const struct { u32 at, set; } SET[] = {
     [S_LIGHT] = {0x0C7A4854u, 0x0943E610u},
 };
 
+#define OTHER 255u                  /* as a value: on if it is off, and off if it is on */
 static u32 chosen[2];               /* one bit per lit button */
 
 static u32 own(u32 shift)           /* 0..2 each. A byte that starts with neither was not written by us */
@@ -77,7 +78,7 @@ static void set(u32 s, u32 v)
 static u32 page_turn(void)
 {
     u32 ask = page_ask;
-    if (ask) { page_ask = 0; set(ask >> 8 & 255u, ask & 255u); }
+    if (ask) { u32 s = ask >> 8 & 255u, v = ask & 255u; page_ask = 0; set(s, v == OTHER ? !setting(s) : v); }
     if (shown_keys) page_want = 0;              /* no room for one over the keyboard */
     if (ui_page == page_want) return 0;
     int high = sheet(1)->rows, old = ui_page ? sheet(ui_page)->top : high;      /* all end in the same row */
