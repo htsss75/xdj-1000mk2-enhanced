@@ -124,3 +124,35 @@ def test_cues_are_saved(start, exfat, saved_on_fat, tmp_path, scattered):
     assert changed == {n for n in saved_on_fat if saved_on_fat[n] != before.get(n)}, "other files than on a FAT stick"
     different = [n for n in changed if after[n] != saved_on_fat[n]]
     assert not [n for n in different if "ANLZ" in n], different
+
+
+@pytest.mark.parametrize("cluster,scattered", [(4096, False), (4096, True), (32768, True)], ids=["whole files", "files in pieces", "large clusters"])
+def test_a_stick_that_fails(tmp_path, cluster, scattered):
+    """the layer alone, on this computer: reads, writes and allocations fail, sticks are pulled in the middle of a save. Nothing that was
+    saved is lost, no other file changes, no memory stays behind. See exfat/test/faults.c"""
+    import random
+    import subprocess
+
+    import exfatstick
+    from conftest import ROOT
+    r, folder, image = random.Random(5), tmp_path / "files", str(tmp_path / "stick.img")
+
+    def put(name, size):
+        os.makedirs(os.path.dirname(folder / name), exist_ok=True)
+        (folder / name).write_bytes(r.randbytes(size))
+    for i in range(36):
+        for e in ("DAT", "EXT", "2EX"):
+            put(f"PIONEER/USBANLZ/P{i:03X}/{i * 7919:08X}/ANLZ0000.{e}", r.choice([90, 512, 4096, 5000, 17000, 40000]))
+    put("PIONEER/rekordbox/export.pdb", 300000)
+    put("empty.txt", 0)
+    for i in range(60):
+        put(f"Contents/Artist {i % 9}/Album \u00e9 {i % 3}/{i:02d} A rather long name for a track, number {i}.mp3", r.randrange(60000))
+    for i in range(160):
+        put(f"many/file {i}.txt", r.randrange(700))
+    exfatstick.make(image, "none", scattered, "48m" if cluster == 4096 else "96m", folder=str(folder), cluster=cluster, piece=cluster)
+    layer = os.environ.get("EXFAT_SRC", os.path.join(ROOT, "exfat"))
+    subprocess.run(["clang", "-O1", "-g", "-fsanitize=address,undefined", "-Wall", "-Wextra", "-Werror", "-o", str(tmp_path / "faults"),
+                    f"{layer}/test/faults.c", *(f"{layer}/src/{n}.c" for n in ("x2f", "x2w", "exfat_ro"))], check=True)
+    said = subprocess.run([str(tmp_path / "faults"), image, "1", "60"], capture_output=True, text=True)
+    print(said.stdout)
+    assert said.returncode == 0, said.stdout + said.stderr[:3000]

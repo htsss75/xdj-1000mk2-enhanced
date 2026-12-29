@@ -130,6 +130,8 @@ $PY tools/cost.py ours               # instructions per picture, per function ("
 
 The tests run the real firmware in the emulator with our code in it, press its keys, touch its screen and compare the display, pixel by pixel, with a second implementation in Python ([tests/layout.py](../tests/layout.py)). Others fail when a picture becomes too expensive, or when loading tracks loses memory or leaves files open. For exFAT they make sticks (image files), play from them, save cues, and compare the result with what the firmware writes to a FAT stick, byte for byte; `fsck_exfat` has to find nothing wrong. Those need macOS.
 
+The exFAT layer also runs on its own, on this computer ([exfat/test/faults.c](../exfat/test/faults.c)): reads, writes and allocations fail at random, sticks are pulled in the middle of a save, and afterwards everything that was said to be saved has to be there, and nothing else may have changed. The test does 180 such rounds; for more: `faults IMAGE SEED ROUNDS`.
+
 ```sh
 $PY -m pip install pytest pytest-xdist
 $PY -m pytest tests -n 4 --dist worksteal     # some ten minutes. Each emulator needs two processor cores, a linked pair four

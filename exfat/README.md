@@ -8,10 +8,23 @@ This folder is **GPL-2.0-only** ([LICENSE](LICENSE)), unlike the rest of the rep
 
 | Files | Origin |
 |---|---|
-| `src/`, `shinc/`, `LICENSE` | [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus), folder `exfat-layer`, commit `4d1fc46` (1.3.4), **not changed** |
-| `entry.S`, `build.sh`, this file | written for this repository |
+| `src/`, `shinc/`, `LICENSE` | [xdj-1000mk2-plus](https://github.com/spotdgtl/xdj-1000mk2-plus), folder `exfat-layer`, commit `4d1fc46` (1.3.4). **Changed here**: `x2f.c`, `x2f.h` and `x2w.c`, see [below](#what-was-changed-here) |
+| `entry.S`, `build.sh`, `test/`, this file | written for this repository |
 
 The layer was written by Audi Étoffe for the [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) and extended by spotdgtl, among other things with the saving. Each source file says at its top who changed what, and when.
+
+## What was changed here
+
+What happens when a read fails, memory is refused or the stick is pulled out. `test/faults.c` makes all of that happen on purpose, thousands of times, on this computer; it found these:
+
+- **A wild pointer.** When the memory for a folder was refused, its place in the table kept whatever was there before, and that was used, and freed, later.
+- **Zeros over a file.** After a failed read, a place in an existing file could pass for a new one: it was filled with zeros, and the player was told that all was saved.
+- **A second file of the same name.** When the read failed inside a name, the file counted as not found, and a new one was made beside it.
+- **Free space that was not free.** Short of memory, a sector of the FAT could say "free" for clusters in use.
+- **A file cut short.** After one failed read, a file in pieces ended there until the stick was taken out.
+- Memory that was read just after it had been freed.
+
+The writer now says "failed" when it could not find something out, and leaves the stick as it is.
 
 ## How it works
 

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 Audi Étoffe
  * Modified for XDJ-1000MK2 Plus by spotdgtl, November-December 2026: the functions the writer (x2w) and the memory caps need.
+ * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: x2f_unsure.
  * See the LICENSE file in this folder. */
 /*
  * x2f - present a mounted exFAT volume to a FAT32 driver as a virtual, read-only FAT32 volume.
@@ -75,6 +76,7 @@ int      x2f_cut(x2f_t *x, uint32_t vc);                                  /* hol
 int      x2f_cut_next(x2f_t *x, uint32_t vc);                             /* the clusters after vc in its file or folder */
 void     x2f_cut_real(x2f_t *x, uint32_t rfirst, uint32_t vfc, uint32_t keep);
 void     x2f_claim(x2f_t *x, uint32_t vc);
+int      x2f_unsure(x2f_t *x);                                            /* 1: an answer since the last call was "could not find out" */
 uint32_t x2f_fat_synth(x2f_t *x, uint32_t vc);
 uint32_t x2f_vshift(const x2f_t *x);
 uint32_t x2f_fend(const x2f_t *x);

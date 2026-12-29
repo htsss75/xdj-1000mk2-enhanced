@@ -35,19 +35,23 @@ def files(folder, stick=STICK):
             f.write(fs.readbytes(p))
 
 
-def make(out, table="mbr", scattered=False, size="64m", stick=STICK):
+def make(out, table="mbr", scattered=False, size="64m", stick=STICK, folder=None, cluster=None, piece=40000):
+    """folder: its files, not a stick's. cluster: bytes in one. piece: how much of a file stays together at least when they are scattered"""
     with tempfile.TemporaryDirectory() as t:
-        folder, image, at = (os.path.join(t, n) for n in ("files", "a.dmg", "at"))
-        files(folder, stick)
+        image, at = (os.path.join(t, n) for n in ("a.dmg", "at"))
+        if not folder:
+            folder = os.path.join(t, "files")
+            files(folder, stick)
         os.makedirs(at)
-        hdiutil("create", "-size", size, "-fs", "ExFAT", "-volname", "EXFAT TEST", "-layout", LAYOUT[table], image)
+        hdiutil("create", "-size", size, "-fs", "ExFAT", *(("-fsargs", f"-b {cluster}") if cluster else ()), "-volname", "EXFAT TEST",
+                "-layout", LAYOUT[table], image)
         hdiutil("attach", image, "-nobrowse", "-noautoopen", "-mountpoint", at)
         try:
             if scattered:                                   # fill it with small files, then take out every second one
-                for i in range(100000):
+                for i in range(3000 if piece < 40000 else 100000):
                     try:
                         with open(os.path.join(at, f"fill{i}"), "wb") as f:
-                            f.write(bytes(40000))
+                            f.write(bytes(piece))
                     except OSError:
                         break
                 for n in os.listdir(at):

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 Audi Étoffe
  * Modified for XDJ-1000MK2 Plus by spotdgtl, November-December 2026: compact folder index (about 24 bytes plus a varint per child) so large libraries fit in memory; real 8.3 short names; capped heap use; listings read again from the stick when needed; support for the writer (x2w).
+ * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: a refused allocation or a failed read no longer leaves a wild pointer, a wrong FAT sector or a shortened file behind; the writer can tell "nothing there" from "could not find out" (x2f_unsure).
  * See the LICENSE file in this folder. */
 /* x2f - virtual read-only FAT32 view of an exFAT volume. See x2f.h.
  *
@@ -104,6 +105,7 @@ struct x2f {
                                              * copying, 2.5x its size for a moment) */
     x2f_body **bs; uint32_t nbs, cbs;       /* hx_audit exlimit: the bodies in memory, by slot */
     uint32_t body_bytes, body_cap, n_drop, n_rebuild, lerr;   /* their bytes, its cap; bodies dropped, read again; locate's error */
+    uint32_t unsure;                        /* an answer to the writer is only "could not find out" (x2f_unsure) */
     x2f_lst *lc; uint32_t nlc, clc;
     x2f_hld *hd; uint32_t nhd, chd;
     x2f_rcc rc[NRC];
@@ -250,10 +252,11 @@ static uint8_t list_chk(uint32_t np, const uint8_t *t, uint32_t lb) {
 static uint32_t body_size(uint32_t lb) { return (uint32_t)sizeof(x2f_body) + lb + 8u; }   /* as the heap counts it (8-byte header) */
 static void body_drop(x2f_t *x, uint32_t k) {
     x2f_body *b = x->bs[k];
-    XG(x, b->g).slot = NOSLOT;
+    uint32_t g = b->g;
+    XG(x, g).slot = NOSLOT;
     x->body_bytes -= body_size(b->lb);
     xfree(x, b); x->bs[k] = 0; x->n_drop++;
-    if (x->lvalid && x->lg == b->g) x->lvalid = 0;      /* (its list offset stays right, but keep the cache honest) */
+    if (x->lvalid && x->lg == g) x->lvalid = 0;         /* (its list offset stays right, but keep the cache honest) */
 }
 /* a new body for generation g with an lb-byte list. Bodies that may go (not the root, not held, pinned or grown) are dropped,
  * oldest first, until it fits under body_cap. No caller holds a body pointer across a call that can get here. */
@@ -277,6 +280,7 @@ static x2f_body *body_new(x2f_t *x, uint32_t g, uint32_t lb) {
             if (x->bs) { mcpy(t, x->bs, x->nbs * (uint32_t)sizeof(void *)); xfree(x, x->bs); }
             x->bs = t; x->body_bytes += (nc - x->cbs) * (uint32_t)sizeof(void *); x->cbs = nc;
         }
+        x->bs[x->nbs] = 0;                               /* nothing there yet: the memory for it may be refused below */
         slot = x->nbs++;
     }
     if (!(b = (x2f_body *)xalloc(x, need - 8u))) return 0;
@@ -313,7 +317,7 @@ static int locate(x2f_t *x, uint32_t vc, x2f_loc *L) {
     g = gen_at(x, vc);
     if (g == NONE) return L_NONE;
     G = &XG(x, g);
-    if ((e = gen_body(x, g, &B)) != 0) { x->lerr = (uint32_t)-e; return L_NONE; }   /* exlimit: read again failed (x2f_read reports it) */
+    if ((e = gen_body(x, g, &B)) != 0) { x->lerr = (uint32_t)-e; x->unsure = 1; return L_NONE; }   /* exlimit: read again failed (x2f_read reports it) */
     if (x->lvalid && x->lg == g && vc >= x->ls + x->ln) { i = x->li + 1; s = x->ls + x->ln; off = x->lo; }
     else { i = 0; s = G->base; off = 0; }
     for (p = BPL(B) + off; i < B->nch; i++) {
@@ -449,13 +453,15 @@ static int body_rebuild(x2f_t *x, uint32_t g, x2f_body **out) {
     x2f_loc L;
     x2f_rec *r;
     x2f_body *B;
-    uint32_t first, len, np = 0, lb = 0, cd = 0, cap = 0;
+    uint32_t first, len, np = 0, lb = 0, cd = 0, cap = 0, was;
     uint8_t nofat, *t = x->scr;
     int e;
     if (g == 0 || g >= x->ng) return X2F_ERR_CORRUPT;     /* the root's body never goes */
+    was = x->lerr;                                        /* kept: whoever asked for a whole FAT sector looks at it only at the end */
     x->lerr = 0;
-    if (locate(x, G->dv, &L) != L_CHILD || L.start != G->dv || !L.dir) return x->lerr ? -(int)x->lerr : X2F_ERR_CORRUPT;
-    if ((e = child(x, L.g, L.i, L.start, L.n, &r)) != 0) return e;
+    e = locate(x, G->dv, &L) != L_CHILD || L.start != G->dv || !L.dir ? x->lerr ? -(int)x->lerr : X2F_ERR_CORRUPT : 0;
+    x->lerr = was;
+    if (e || (e = child(x, L.g, L.i, L.start, L.n, &r)) != 0) return e;
     if (!r->dir) return X2F_ERR_CORRUPT;
     first = r->rfirst; len = r->len; nofat = r->nofat;
     if ((e = list_walk(x, first, len, nofat, 0, G->base, &t, &lb, &np, &cd, &cap)) != 0) goto out;
@@ -922,7 +928,7 @@ static uint32_t fat_value(x2f_t *x, uint32_t c) {
 static void synth_fat_sector(x2f_t *x, uint32_t idx, uint8_t *out) {
     uint32_t i;
     if (idx > 0 && idx * 128 >= x->dnext) { mset(out, 0, SS); return; }   /* hx_exfat: past the bump pointer nothing is placed (a free-space scan reads the whole FAT) */
-    for (i = 0; i < 128; i++) put32(out + 4 * i, fat_value(x, idx * 128 + i));
+    for (i = 0; i < 128 && !x->lerr; i++) put32(out + 4 * i, fat_value(x, idx * 128 + i));   /* (an error: x2f_read fails, no use trying the rest) */
 }
 
 static void synth_bpb(x2f_t *x, uint8_t *s) {
@@ -967,18 +973,22 @@ static int rec_bad(const x2f_t *x, const x2f_rec *e) {
     return e->rfirst < 2 || e->rfirst - 2 >= x->ccount || (e->nofat && e->nreal > x->ccount - (e->rfirst - 2));
 }
 
-/* a fragmented file's exFAT chain as runs (a broken link ends it early) */
+/* a fragmented file's exFAT chain as runs (a broken link ends it early; a FAT sector that cannot be read does not: the runs
+ * are kept as long as the stick is in, so there are none then, and the next read asks again) */
 static int file_runs(x2f_t *x, x2f_rec *e) {
     uint32_t i, c, raw, nr = 1, k = 0, *p;
+    int r;
     for (i = 0, c = e->rfirst; i + 1 < e->nreal; i++, c = raw) {
-        if (exfat_fat_entry(x->v, c, &raw) || raw < 2 || raw - 2 >= x->ccount) break;
+        if ((r = exfat_fat_entry(x->v, c, &raw)) == EXFAT_ERR_IO) return X2F_ERR_IO;
+        if (r || raw < 2 || raw - 2 >= x->ccount) break;
         if (raw != c + 1) nr++;
     }
     p = (uint32_t *)xalloc(x, (1 + 2 * nr) * 4);
     if (!p) return X2F_ERR_NOMEM;
     p[1] = e->rfirst; p[2] = 1;
     for (i = 0, c = e->rfirst; i + 1 < e->nreal; i++, c = raw) {
-        if (exfat_fat_entry(x->v, c, &raw) || raw < 2 || raw - 2 >= x->ccount) break;
+        if ((r = exfat_fat_entry(x->v, c, &raw)) == EXFAT_ERR_IO) { xfree(x, p); return X2F_ERR_IO; }
+        if (r || raw < 2 || raw - 2 >= x->ccount) break;
         if (raw == c + 1) p[2 + 2 * k]++;
         else { if (++k >= nr) { k--; break; } p[1 + 2 * k] = raw; p[2 + 2 * k] = 1; }
     }
@@ -1122,12 +1132,17 @@ uint32_t x2f_data_map(x2f_t *x, uint32_t lba, uint32_t n, uint32_t *real_out) {
     x2f_rec *e;
     if (!n || lba < x->Sd || (uint64_t)lba + n > x->total) return 0;
     rel = lba - x->Sd; vc = (rel >> x->spc_shift) + 2; off = rel & (x->spc - 1);
-    if (locate(x, vc, &L) != L_CHILD || L.dir || child(x, L.g, L.i, L.start, L.n, &e)) return 0;
+    if (locate(x, vc, &L) != L_CHILD || L.dir) return 0;
+    if (child(x, L.g, L.i, L.start, L.n, &e)) { x->unsure = 1; return 0; }
     if (vc - L.start >= e->cut) return 0;
     left = ((L.start + e->cut - vc) << x->spc_shift) - off;
-    if (file_map(x, e, ((vc - L.start) << x->spc_shift) + off, n < left ? n : left, real_out, &run)) return 0;
+    if (file_map(x, e, ((vc - L.start) << x->spc_shift) + off, n < left ? n : left, real_out, &run)) { x->unsure = 1; return 0; }
     return run;
 }
+/* For the writer. x2f_data_map, x2f_where, x2f_file_rfirst and x2f_fat_synth say "nothing" both when there is nothing and when
+ * they could not find out (a read failed, no memory). 1 = the second, at least once since the last call: whoever writes to the
+ * stick must not go on then. It would take a file's own cluster for a new one, and fill it with zeros. */
+int x2f_unsure(x2f_t *x) { int u = x->unsure != 0; x->unsure = 0; return u; }
 
 /* hx_fixc3 C3 (A4): 1 when virtual cluster vc is a listed file's data (below its cut, as x2f_data_map asks) but the file's
  * clusters are not on the stick: the writer refuses such a sector instead of staging it. */
@@ -1226,13 +1241,15 @@ uint32_t x2f_fat_sectors(const x2f_t *x) { return x->F; }
  * could not be listed. */
 int x2f_where(x2f_t *x, uint32_t c, x2f_where_t *w) {
     x2f_loc L;
-    int k = locate(x, c, &L);
+    int k;
+    x->lerr = 0;
+    k = locate(x, c, &L);
     if (k == L_ROOT) {
         if (c - 2 >= x->root_cut) return X2F_W_NONE;
         w->idx = 0; w->start = 2; w->n = x->root_res;
         return X2F_W_DIR;
     }
-    if (k != L_CHILD) return X2F_W_NONE;
+    if (k != L_CHILD) return x->lerr ? X2F_W_ERR : X2F_W_NONE;
     {
         x2f_rec *h = held_of(x, L.g);
         if (h && c - L.start >= h[L.i].cut) return X2F_W_NONE;
@@ -1250,16 +1267,19 @@ int x2f_where(x2f_t *x, uint32_t c, x2f_where_t *w) {
 uint32_t x2f_file_rfirst(x2f_t *x, uint32_t vfc) {
     x2f_loc L;
     x2f_rec *e;
-    if (locate(x, vfc, &L) != L_CHILD || L.dir || L.start != vfc || child(x, L.g, L.i, L.start, L.n, &e)) return 0;
+    if (locate(x, vfc, &L) != L_CHILD || L.dir || L.start != vfc) return 0;
+    if (child(x, L.g, L.i, L.start, L.n, &e)) { x->unsure = 1; return 0; }
     return e->cut ? e->rfirst : 0;                           /* (cut from its first cluster: no longer the file's) */
 }
 /* cluster c and the ones after it in its file or folder are no longer that file's or folder's (its folder is held from now on) */
 int x2f_cut(x2f_t *x, uint32_t c) {
     x2f_loc L;
     x2f_rec *h;
-    int k = locate(x, c, &L), r;
+    int k, r;
+    x->lerr = 0;
+    k = locate(x, c, &L);
     if (k == L_ROOT) { if (c - 2 < x->root_cut) x->root_cut = c - 2; return X2F_OK; }
-    if (k != L_CHILD) return X2F_OK;
+    if (k != L_CHILD) return -(int)x->lerr;
     if ((r = hold(x, L.g)) != 0) return r;
     if ((h = held_of(x, L.g)) != 0 && c - L.start < h[L.i].cut) h[L.i].cut = c - L.start;
     return X2F_OK;
@@ -1267,8 +1287,11 @@ int x2f_cut(x2f_t *x, uint32_t c) {
 /* the player's chain leaves after cluster c (or ends there): the clusters after c in its file or folder are no longer its own */
 int x2f_cut_next(x2f_t *x, uint32_t c) {
     x2f_loc L;
-    int k = locate(x, c, &L);
-    if (k == L_NONE || c - L.start + 1 >= L.n) return X2F_OK;
+    int k;
+    x->lerr = 0;
+    k = locate(x, c, &L);
+    if (k == L_NONE) return -(int)x->lerr;
+    if (c - L.start + 1 >= L.n) return X2F_OK;
     return x2f_cut(x, c + 1);
 }
 /* the listed file whose exFAT data starts at real cluster rfirst: only its first `keep` virtual clusters stay its data (the rest

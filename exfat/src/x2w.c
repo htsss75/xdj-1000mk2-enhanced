@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 spotdgtl (XDJ-1000MK2 Plus), written December 2026; builds on exfat_ro and x2f, Copyright (C) 2026 Audi Étoffe.
+ * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: after a failed read or a refused allocation it says so and stops, instead of taking what it could not find for new.
  * See the LICENSE file in this folder. */
 /*
  * x2w - writes for the x2f view. What the player writes to the virtual FAT32 volume becomes the same change on the exFAT stick.
@@ -490,7 +491,8 @@ static int xd_find(x2w_t *w, const w_xd *d, const uint16_t *nm, uint32_t n, uint
         for (i = 1; i <= cnt; i++) {
             r = it_next(w, d, &it, &lba, &off);
             if (r < 0) return FAIL;
-            if (!r || !(e = ent_at(w, lba, off))) break;
+            if (!r) break;
+            if (!(e = ent_at(w, lba, off))) return FAIL;     /* not read is not "no such name": a second file of that name would be made */
             if (!(e[0] & 0x80)) break;
             mcpy(s->e + 32 * i, e, 32); s->lba[i] = lba; s->off[i] = (uint16_t)off; s->n++;
         }
@@ -781,9 +783,11 @@ static uint32_t prev_lba(const x2w_t *w, uint32_t lba) {
 /* the two sectors before lba in its folder, as the player sees them: pv = [two before][one before]; returns how many there are */
 static uint32_t dir_prev(x2w_t *w, uint32_t lba, uint8_t *pv) {
     uint32_t a = prev_lba(w, lba), b;
-    if (a == NONE || x2w_read(w, a, 1, pv + SS)) return 0;
+    if (a == NONE) return 0;
+    if (x2w_read(w, a, 1, pv + SS)) { w->xerr = 1; return 0; }   /* a long name may start there: not known, not absent */
     b = prev_lba(w, a);
-    if (b == NONE || x2w_read(w, b, 1, pv)) return 1;
+    if (b == NONE) return 1;
+    if (x2w_read(w, b, 1, pv)) { w->xerr = 1; return 1; }
     return 2;
 }
 
@@ -803,7 +807,8 @@ static void pend_whole(x2w_t *w, const w_bk *b) {
     uint32_t s, k;
     if (!b->rsec) return;
     for (s = 0; s < w->vspc; s++) {
-        if (!((b->mask >> s) & 1) || vrd(w, b->rsec + s, 1, w->s_cp)) continue;
+        if (!((b->mask >> s) & 1)) continue;
+        if (vrd(w, b->rsec + s, 1, w->s_cp)) { w->xerr = 1; continue; }
         for (k = 0; k < 16 && !live(w->s_cp + 32 * k); k++) {}
         if (k < 16) pend_add(w, vlba(w, b->vc) + s, WHOLE);
     }
@@ -868,6 +873,7 @@ static int place(x2w_t *w, uint32_t fc, uint32_t nv, uint32_t size, uint32_t ofi
             if (ns > w->vspc) ns = w->vspc;
             if (b) { src = b->rsec; mask = b->rsec ? b->mask : 0; }
             else if (x2f_data_map(w->x, vlba(w, v), w->vspc, &src)) mask = full;
+            else if (x2f_unsure(w->x)) return FAIL;          /* perhaps the file's own data: never zeros over it */
             for (s = 0; s < ns; s++) {
                 int has = (int)((mask >> s) & 1);
                 if (has && src == dest) continue;
@@ -910,6 +916,7 @@ static int release(x2w_t *w, uint32_t ofirst, uint32_t vfc, uint32_t onofat, uin
     uint32_t j, R, i, k, n = mold > mnew ? mold - mnew : 0;
     if (ofirst >= 2) {
         int at = x2f_file_rfirst(w->x, vfc) == ofirst;
+        if (x2f_unsure(w->x)) return FAIL;
         if (!at || n) x2f_cut_real(w->x, ofirst, vfc, n ? mnew << w->d : NONE);
     }
     if (!n) return 0;
@@ -943,9 +950,10 @@ static int file_sync(x2w_t *w, uint32_t fid, const w_xd *d, int found, const uin
     int onofat = 0, nofat = 0;
     uint8_t keep[64];
     for (i = 0, v = fc; i < nv; i++) {                       /* the player's chain must be all there */
-        if (v < 2 || v >= w->fend) return 1;
+        if (v < 2 || v >= w->fend) return x2f_unsure(w->x) ? FAIL : 1;
         if (i + 1 < nv) v = fat_next(w, v);
     }
+    if (x2f_unsure(w->x)) return FAIL;
     if (found) {
         if (s->e[32] != 0xC0 || (s->e[4] & 0x10) || le32(s->e + 60)) return FAIL;   /* a folder, or 4 GB and over */
         ofirst = le32(s->e + 52); olen = le32(s->e + 56); onofat = (s->e[33] & 2) != 0;
@@ -1084,9 +1092,10 @@ static int del_entry(x2w_t *w, uint32_t fid, const uint8_t *o, uint32_t n) {
 static int retry(x2w_t *w, uint32_t lba, uint32_t slot) {   /* 0 done (or gone), 1 still waiting, <0 failed */
     uint32_t fid = dir_of(w, vc_of(w, lba)), k, k0 = slot, k1 = slot + 1, npv;
     int r, wait = 0;
-    if (!fid) return 0;
+    if (!fid) return w->xerr ? FAIL : 0;
     if (x2w_read(w, lba, 1, w->p_sec)) return FAIL;
     npv = dir_prev(w, lba, w->p_prev);
+    if (w->xerr) return FAIL;
     if (slot == WHOLE) { k0 = 0; k1 = 16; }
     for (k = k0; k < k1; k++) {
         if (!live(w->p_sec + 32 * k)) continue;
@@ -1121,7 +1130,7 @@ static int data_write(x2w_t *w, uint32_t lba, const uint8_t *s) {
     w_stg *g;
     if (b && b->rsec) { if (vwr(w, b->rsec + so, 1, s)) return FAIL; b->mask |= 1u << so; return 0; }
     if (!b && x2f_data_map(w->x, lba, 1, &real)) { w->st.inplace++; return vwr(w, real, 1, s); }
-    if (!b && x2f_file_bad(w->x, vc)) return FAIL;           /* hx_fixc3 C3 (A4): a damaged file's data is not staged */
+    if (!b && (x2f_unsure(w->x) || x2f_file_bad(w->x, vc))) return FAIL;   /* hx_fixc3 C3 (A4): a damaged file's data is not staged */
     if (zero(s, SS)) return 0;                               /* the view of such a sector is zeros already */
     x2f_claim(w->x, vc);
     /* stage it: next to the cluster before it when that one was staged last, else at the start of a fresh staging cluster */
@@ -1209,6 +1218,7 @@ static int dir_write(x2w_t *w, uint32_t lba, const uint8_t *s, uint32_t fid) {
     if (k0 == X2F_W_ERR || x2w_read(w, lba, 1, w->s_old)) return FAIL;
     if (same(w->s_old, s, SS)) return 0;
     npv = dir_prev(w, lba, w->s_prev);
+    if (w->xerr) return FAIL;
     if (inx ? ovl_put(w, lba, s) : data_write(w, lba, s)) return FAIL;   /* the player's copy of the sector */
     w->touched = 1;
     for (k = 0; k < 16; k++) {                               /* entries that are new or changed */
@@ -1246,6 +1256,7 @@ int x2w_write(x2w_t *w, uint32_t lba, uint32_t n, const void *vbuf) {
     if (!w->ok || lba >= w->total || n > w->total - lba) { w->st.failed++; return FAIL; }
     w->touched = 0;
     w->xerr = 0;
+    x2f_unsure(w->x);
     while (i < n && !r) {
         uint32_t L = lba + i, fid;
         const uint8_t *s = buf + i * SS;
@@ -1255,8 +1266,8 @@ int x2w_write(x2w_t *w, uint32_t lba, uint32_t n, const void *vbuf) {
         else if (w->xerr) r = FAIL;
         else i += data_run(w, L, n - i, s, &r);
     }
-    if (w->xerr) r = -1;
     if (w->touched && w->npd && pend_run(w)) r = -1;
+    if (w->xerr || x2f_unsure(w->x)) r = -1;
     if (fat_flush(w)) r = -1;
     if (r && w->dirty_on) w->broken = 1;                     /* the stick may be half way: leave VolumeDirty set */
     clean(w);
