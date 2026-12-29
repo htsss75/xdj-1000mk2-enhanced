@@ -9,6 +9,8 @@
  *  - a finger that moves takes the list with it; on the bar at the right it goes
  *    through all of it;
  *  - a category leads there from anywhere: back to the first level, to its line, push;
+ *  - in a window of the menu one touch chooses and does it. Only OK, for deleting, wants a second one;
+ *  - LOAD PREVIOUS TRACK closes once a track is being loaded from it: on the original it stays;
  *  - on INFO of the loaded track a second touch opens too: the artist's albums, the album, the keys that go with
  *    it, as a push of the selector does. While the stars are changed with that one, a finger does nothing;
  *  - a stick that goes in while no track is loaded opens its lists by itself. Whoever has a track on the player is
@@ -29,7 +31,7 @@
 #define MEDIA     0x6Cu             /* in SAID(0), what this player says of itself: 0 a stick is in and has been read, 3 it is going, 4 none */
 #define USB_X     51                /* the original's USB button: at once to the first level of this player's stick */
 #define USB_Y     262
-#define MENU_X    567               /* and its MENU, for us the three lines: opens SORT, and closes it */
+#define MENU_X    567               /* and its MENU, for us the three lines: opens a window, and closes it */
 #define MENU_Y    37
 #define INFO_X    433               /* and INFO, which closes it too. BACK does not on the original: here it does */
 #define INFO_Y    37
@@ -90,9 +92,9 @@ static void plug_step(u32 now)
 
 static u32 driving(void) { return way.what && R32(CLOCK) - way.since < GIVE_UP; }
 
-static int cursor(void) { u32 r = chosen_line(sorting() ? 1 : 0); return r ? (int)(line_top() + r) - 1 : -1; }
+static int cursor(void) { u32 r = chosen_line((u32)window()); return r ? (int)(line_top() + r) - 1 : -1; }
 
-static u32 top_now(void) { return sorting() ? 0 : top_seen(); }      /* the first line that is seen */
+static u32 top_now(void) { return window() ? line_top() : top_seen(); }      /* the first line that is seen */
 
 static void drive_to(int line, u32 push)
 {
@@ -108,7 +110,7 @@ static void drive_to(int line, u32 push)
 
 static void drive_top(int top)      /* the list moves so that this line is the first: the cursor pushes at the edge */
 {
-    int rows = (int)rows_seen(), most = (int)R32(TOTAL) - rows;
+    int rows = (int)rows_seen(), most = (int)line_count() - rows;
     top = top > most ? most : top;
     if (top < 0) top = 0;
     int now = drive.to < 0 ? (int)top_now() : drive.top;
@@ -187,7 +189,7 @@ static int way_touch(int *x, int *y)
 
 static int tip_down(const hit_t *h, int x, int y)
 {
-    tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)top_seen();
+    tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)top_now();
     tip.moved = tip.lifted = 0;
     tip.hit = h;
     return 1;
@@ -201,33 +203,42 @@ static void tip_step(u32 now)
     if (!h) return;
     const lists_t *g = lists();
     int far = tip.y - tip.y0;
-    if (sorting()) {                /* a finger beside the window closes it, in it chooses */
-        if (!tip.lifted) return;
-        tip.hit = 0;
-        int r = (tip.y0 - g->y) / g->high;
-        if (tip.x < g->sort) press_at(MENU_X, MENU_Y, now);
-        else if (tip.y0 >= g->y && r < (int)line_count()) drive_to(r, 1);
+    int over = sorting() && h->byte != JUMPTO, r = (tip.y0 - g->y) / g->high;        /* a window is there */
+    if (over && !tip.moved && tip.x < g->sort) {                /* a finger beside it closes it */
+        if (tip.lifted) { tip.hit = 0; press_at(MENU_X, MENU_Y, now); }
         return;
     }
-    if (h->byte == ROW) {
-        if (!tip.moved && (far > PLAIN_TAP || far < -PLAIN_TAP)) { tip.moved = 1; tip.top0 = (int)top_seen(); tip.y0 += far > 0 ? PLAIN_TAP : -PLAIN_TAP; far = tip.y - tip.y0; }
-        if (tip.moved && !seen.first) drive_top(tip.top0 - (far + (far < 0 ? -g->high / 2 : g->high / 2)) / g->high);
+    if (over || h->byte == ROW) {
+        if (!tip.moved && (far > PLAIN_TAP || far < -PLAIN_TAP)) { tip.moved = 1; tip.top0 = (int)top_now(); tip.y0 += far > 0 ? PLAIN_TAP : -PLAIN_TAP; far = tip.y - tip.y0; }
+        if (tip.moved && (over || !seen.first)) drive_top(tip.top0 - (far + (far < 0 ? -g->high / 2 : g->high / 2)) / g->high);
     } else if (h->byte == SCROLL && !seen.first) {
-        int rows = (int)rows_seen(), most = (int)R32(TOTAL) - rows, high = rows * g->high - 30, at = tip.y - g->y - 15;
+        int rows = (int)rows_seen(), most = (int)line_count() - rows, high = rows * g->high - 30, at = tip.y - g->y - 15;
         if (most > 0) drive_top((at < 0 ? 0 : at > high ? high : at) * most / high);
     }
     if (!tip.lifted) return;
     tip.hit = 0;
     if (tip.moved) return;
-    if (h->byte == ROW) {
+    if (over) {
+        u32 t = TEXT(1, (u32)r + 1u);
+        if (tip.y0 < g->y || r >= (int)LINES || r + (int)line_top() >= (int)line_count() || R32(t - INK) == 1u) return;      /* grey: that cannot be done now */
+        drive_to((int)line_top() + r, picture_no(1, (u32)r + 1u) != PIC_OK || R32(t - CHOSENAT) & 8u);
+    } else if (h->byte == ROW) {
         if (tip.x >= (seen.info ? g->sort : seen.card ? CARD_END : g->end)) return;               /* what is told there is of the line that is chosen already */
-        int r = (tip.y0 - g->y) / g->high;
         if (seen.first) { if (seen.chosen) way_start(seen.chosen, now); return; }     /* what is in the chosen category */
-        if (tip.y0 < g->y || r >= (int)rows_seen() || (r += seen.from) >= (int)R32(TOTAL)) return;       /* one of the firmware's seven */
-        drive_to((int)R32(TOP) + r, (!seen.card && (!seen.tracks || !is_track(picture_no(0, (u32)r + 1u)))) || chosen_line(0) == (u32)r + 1u);
+        if (tip.y0 < g->y || r >= (int)rows_seen() || (r += seen.from) >= (int)line_count()) return;       /* one of the firmware's seven */
+        drive_to((int)line_top() + r, (!seen.card && !seen.past && (!seen.tracks || !is_track(picture_no(0, (u32)r + 1u)))) || chosen_line((u32)window()) == (u32)r + 1u);
     } else if (h->byte == CATEGORIES) {
         for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
     } else if (h->byte == JUMPTO) way_start(h->mask, now);
+}
+
+static void past_step(u32 now)      /* what was pushed there is being loaded: the list has done its work */
+{
+    static u8 pushed, loads;
+    if (!earlier()) { pushed = loads = 0; return; }
+    if (R8(AT_PUSH) & 1u) pushed = 1;
+    if (pushed && R32(STATE) == 2u) loads = 1;
+    else if (loads) { pushed = loads = 0; press_at(MENU_X, MENU_Y, now); }
 }
 
 /* with every report of the panel, after our other keys have been looked at */

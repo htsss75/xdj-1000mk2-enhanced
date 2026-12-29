@@ -9,7 +9,7 @@ Each picture is taken at the same step of the same story: a stick with keys and 
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: INFO of the track; then a stick with more tracks, all of
-them, sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
+them, in the colour the stick is given, sorted by artist, BPM and key, the window for that, with all the columns ours can have, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 trouble: the stick is pulled out while its track plays; then one without the file of the track that is to be loaded.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
@@ -52,13 +52,13 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("info", (433, 37), 250), ("link-info", (433, 37), 1500), ("menu", (567, 37), 250), ("utility", (567, 37), 1500),
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
-OURS = {2: (110, 26), 3: (209, 26), 4: (694, 26)}                                                               # and where that is on ours
+OURS = {1: (769, 26), 2: (110, 26), 3: (209, 26), 4: (694, 26)}                                                  # and where that is on ours
 SONGS, SEARCH, SORT_LINE = 0x83, 0x91, {"ARTIST": 3, "BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "lists": ("info-du-morceau", "liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-colonnes", "liste-recherche"),
+         "lists": ("info-du-morceau", "liste-premier-niveau", "couleur-choix", "couleur-message", "couleur-liste", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-colonnes", "liste-recherche"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -313,7 +313,7 @@ def run(build, out, folder, covers, exfat, demo, broken, parts):
                 shot("perform-beat-jump")
                 deck.touch(52, 50)
                 time.sleep(.6)
-            until(lambda: deck.touch(*(CLOSE | (OURS if build and not deck.peek(POPUP)[0] & 8 else {})).get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
+            until(lambda: deck.touch(*(CLOSE | (OURS if build else {})).get(deck.peek(MODEW)[0], (165, 37))), closed, "leaving " + name)
 
     def lists():
         """with the rotary selector and the original's buttons on both sides"""
@@ -347,6 +347,23 @@ def run(build, out, folder, covers, exfat, demo, broken, parts):
         until(lambda: key("0x13:0x04", 1.5), lambda: deck.peek(MODEW)[0] == 2, "BROWSE")
         key("0x13:0x04", 3)                     # BACK
         shot("liste-premier-niveau")
+
+        def colour(which):                      # the stick's: 0 none, 2 red
+            until(lambda: deck.touch(*((769, 26) if build else (567, 37))), lambda: deck.peek(POPUP)[0] & 8, "MENU")
+            turn(3 - line(1))
+            key("0x11:0x01", 2, 300)
+            turn(9 * (1 if which else -1))      # to one end, for it opens at the one that is chosen
+            turn(which - 8 if which else 0)
+        colour(2)
+        shot("couleur-choix")
+        key("0x11:0x01", 1, 300)
+        shot("couleur-message")
+        time.sleep(5)
+        key("0x11:0x01", 3, 300)
+        shot("couleur-liste")
+        key("0x13:0x04", 3)
+        colour(0)
+        key("0x11:0x01", 6, 300)
         key("0x11:0x01", 3, 300)
         shot("liste-morceaux")
         turn(9)

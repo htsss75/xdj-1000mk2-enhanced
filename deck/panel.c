@@ -96,6 +96,7 @@ u32 ui_panel(void)
     plug_step(now);
     back_key(now);
     drive_all(now, loop_key(now));
+    past_step(now);
     menu_key(now);
     vinyl_knob();
     return ((u32 (*)(void))PANEL)();

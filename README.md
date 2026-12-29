@@ -134,6 +134,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Search results in the same look, with artist, BPM and key | ✅ | ⏳ |
 | Full-screen lists | ⬜ | ⬜ |
 | Covers in the album list | ⬜ | ⬜ |
+| The tracks you loaded before, one tap away on the deck screen | ✅ | ⏳ |
 | More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⏳ |
 | Full page of information about the track you play, with a large cover. Tap its artist, album or key to see what else there is | ✅ | ⏳ |
 | Full-screen track filter, with rekordbox My Tags | ⬜ | ⬜ |
@@ -150,7 +151,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ⏳ |
 | One menu button, the three lines at the top right, for the menu of each screen | ✅ | ⏳ |
 | Light theme | ⬜ | ⬜ |
-| Coloured title bar and headers | ⬜ | ⬜ |
+| The title bar in the colour you gave your stick in rekordbox | ✅ | ⏳ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ⏳ |
 | New screens in several languages | ⬜ | ⬜ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
@@ -160,7 +161,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
 | **An update you can install** | ⬜ | ⬜ |
 
-The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. The search keyboard, the menu of the playing screen and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+The three lines at the top right open the menu of the screen you are on, like on the CDJ-1500X. Hold them for UTILITY. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Questions
 

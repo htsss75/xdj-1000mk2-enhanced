@@ -38,10 +38,11 @@ typedef unsigned int u32;
 #define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
 #define KEYBOARD 0x0DA77DB0u        /* 1: SEARCH's is up, in BROWSE */
 #define KEYS_TOP 320                /* the first row of it */
-#define WINDOWIS 0x0DA78F04u        /* u16, what the window is: the picture of its title, 0xA6 = SORT */
+#define COLOUR   0x0DA77D98u        /* of the title bar, a choice kept on each stick: 0 none, 1 pink .. 8 purple */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
 #define TITLE    0x0DA77E0Eu        /* UTF-16: what the header of the firmware's screen says */
 #define TITLEICON 0x0DA77DF8u       /* what stands in front of it: 4 a note, 0x5E a tick, for a track in the tag list */
+#define MESSAGE  0x0DA45848u        /* the number of what it has to say, 0 nothing; from 0x64 to 0xA4 in a blue box over any screen */
 #define KEYTEXT  0x0DA78F1Au        /* the same, on the right in it */
 #define BPM100   0x0D5B0E98u        /* the track's own BPM, x100; 0 none */
 #define RANGE    0x0D5AEA84u        /* tempo range: 0 +-6, 1 +-10, 2 +-16, 3 WIDE */
@@ -142,7 +143,7 @@ static inline __attribute__((always_inline)) u32 screen_now(void)
 {
     u32 m = R32(MODEW);
     if (ui_on != 1 || B->magic != 0x31304B44u) return 0;
-    if (R8(POPUP) & 8u) return m == 2u && R16(WINDOWIS) == 0xA6u ? 2u : 0;      /* of the windows only SORT in a list is ours */
+    if (R8(POPUP) & 8u) return m - 1u < 3u ? 2u : 0;        /* a window over a list. That over the playing screen has the tracks loaded before: a list too */
     return m == 1u ? 1u : m - 2u < 3u ? 2u : 0;
 }
 static u32 screen(void) { return screen_now(); }
@@ -594,8 +595,9 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     else if (view) lists_paint();
     else {
         if (ui_page) pads_paint(turned);
-        cover_paint(); stem_paint();
+        cover_paint(); stem_paint(); tint_line();
     }
+    if (view || (ui_page && ui_page < PADS)) tinted = 0;
     if (!keys) over_paint();
 }
 
@@ -606,6 +608,14 @@ static int overview(volatile u32 *q)    /* waveform, bar, playhead, minutes, cue
     int x0 = (s16)(q[4] >> 16), y0 = (s16)q[4], x1 = (s16)(q[6] >> 16), y1 = (s16)q[6];
     return (size == 0x01F80022u || size == 0x02000005u || size == 0x0008002Bu || size == 0x01F40006u ||
             size == 0x0210003Cu) && x0 >= 100 && x1 < 640 && y0 >= 380 && y1 < 450;
+}
+
+/* the blue box of a message: as large as its text, always around the same place. It stays until it is touched, most only for
+ * some 4 s, and takes that touch: so it has to be seen. We leave it as it is, in the language that is set */
+static int boxed(volatile u32 *q)
+{
+    u32 a = q[4], b = q[6];
+    return (a >> 16) + (b >> 16) - 796u < 3u && (a & 0xFFFFu) + (b & 0xFFFFu) - 414u < 3u && a >> 16;
 }
 
 /* a live picture the firmware lays over the screen: into our boxes */
@@ -660,7 +670,7 @@ static void list(u32 req)
         if (op == 0x82) {
             if (w[i + 2] == 0x01F8008Fu && ui_page && ui_page < PADS) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
-            if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u) {   /* covers and bars of the original's lists */
+            if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u && !boxed(&w[i])) {      /* covers and bars of the original's lists */
                 for (u32 k = 0; k < len; k++) w[i + k] = NOP;
                 continue;
             }

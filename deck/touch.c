@@ -9,7 +9,10 @@
  *
  * What is under the finger when it comes down stays the target until it leaves:
  * a press that opens another screen must not go on there as a second one.
- * INFO is held for LINK INFO: that is a page of ours, see cards.c. */
+ * INFO is held for LINK INFO: that is a page of ours, see cards.c.
+ *
+ * While the firmware shows a message in its blue box, a finger closes that, as on the original, and does nothing else.
+ * One that stays all the same is not in the way: the next finger is for our buttons again. */
 #define CALIBRATE 0x0950D29Cu       /* (&x, &y): raw to pixels, in place; outside 1..799, 1..479 = no finger */
 #define PANEL     0x09248BE4u       /* the first thing the panel report's decoder calls */
 #define REPORT    0x0D5C4938u       /* the report it is about to decode */
@@ -32,6 +35,10 @@ static int way_touch(int *x, int *y);
 static void way_from(const hit_t *h);
 static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
 
+static const hit_t aside = {.kind = SPOT, .x = 400, .y = 240};          /* nothing of the original's is there */
+static u32 closed;                  /* the message a finger was for */
+static u32 message(void) { u32 id = R32(MESSAGE); return id - 0x64u <= 0x40u ? id : 0; }
+
 static u32 beneath(void) { return screen() == 2u ? 0 : pads; }      /* what is seen when a page closes */
 
 /* The pads close. On the original that ends the deleting of hot cues: here this same touch counts as one on
@@ -53,6 +60,7 @@ void ui_touch(int *x, int *y)
         if (pen && h && h->kind == SPOT && h->byte) { late = h; down = R32(CLOCK); }
         if (pen && h && h->kind == LIST) tip_up();
         pen = 0; held = 0;
+        if (!message()) closed = 0;
         if (way_touch(x, y) || !late) return;
         if (!screen() || R32(CLOCK) - down > AGAIN) late = 0; else { *x = late->x; *y = late->y; }
         return;
@@ -68,6 +76,8 @@ void ui_touch(int *x, int *y)
         pen = 1;
         if (!now || (now == 2u && py >= KEYS_TOP && typing())) return;          /* a finger on the firmware's keyboard */
         pen = 2;
+        u32 said = message();
+        if (said && said != closed) { closed = said; held = &aside; h = end; }
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
             if (h->kind == CHOICE) page_ask = 0x10000u | (u32)h->byte << 8 | h->mask;   /* done at once, by the drawing task */

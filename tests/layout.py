@@ -53,6 +53,7 @@ def own(byte, name):
     return (byte - 20) // worth % few if 20 <= byte < 236 else 0
 
 
+TINT = (0, 0xA8F2, 0xB0A3, 0xBAA0, 0x8BE0, 0x2BE5, 0x0BEF, 0x1A78, 0x69B4)       # the title's colour, by the number the stick has for it: none, pink, red .. purple
 INFO_END = 540                                              # INFO of the loaded track: where its lines end
 
 
@@ -283,9 +284,32 @@ class Layout:
         place = slice(y, y + g["high"]), slice(x, end)
         return (*place, out[place])
 
-    def list_title(self, text, number, above=None):
-        """the list's name. above: that of the category it is in, over it"""
+    def window_line(self, r, text, number=0, chosen=False, grey=False, arrow=None):
+        """line r, 1..7, of a window of the menu, or 0 its name. grey: it cannot be chosen now; arrow: another window opens, or there are more lines there"""
         g, _, f, c, marks = self.geometry()
+        out = np.zeros((480, 800), np.uint16)
+        x, end = g["sort"], g["end"]
+        y, e = (g["y"] + (r - 1) * g["high"], g["y"] + r * g["high"]) if r else (g["head"], g["y"])
+        out[y:e, x:end] = c["open"] if not r else c["lit"] if chosen else c["panel"]
+        if not r:
+            self._say(out, f["heads"], 0, x + 14, y + g["head_base"] + 1, (x, y, end, e), c["white"], text)
+        else:
+            bare = number in (0, 1, 0x63, 0x9D, 0x9E)
+            if not bare and text and number != 0x64:
+                self._say(out, f["small"], 0, x + 14, y + 30, (x + 14, y + 9, x + 34, y + 31), c["white"] if chosen else c["grey"], chr(marks[number][0]))
+            at = x + (14 if bare else 44)
+            self._say(out, f["letters"], 0, at, y + g["base"], (at, y, end - 36 if arrow else end, e - 1), c["grey"] if grey else c["white"], text)
+            if arrow:
+                self._say(out, f["letters"], 1, end - 20, y + g["base"], (end - 36, y, end, e - 1), c["white"] if chosen else c["grey"], arrow)
+            if not chosen:
+                out[e - 1, x:end] = c["hair"]
+        place = slice(y, e), slice(x - 2, end)
+        return (*place, out[place])
+
+    def list_title(self, text, number, above=None, colour=0):
+        """the list's name. above: that of the category it is in, over it; colour: the stick's, 1..8"""
+        g, _, f, c, marks = self.geometry()
+        c = {**c, "panel": TINT[colour], "grey": c["white"]} if colour else c
         out = np.full((480, 800), c["panel"], np.uint16)
         x, base = g["title"], g["under_base"] if above else g["title_base"]
         if number and marks[number][0] < 32 + 30:
@@ -337,7 +361,7 @@ class Layout:
         place = slice(cats[0], cats[rows]), slice(0, g["cats_end"])
         return (*place, out[place])
 
-    def list_bar(self, top, total, rows=7):
+    def list_bar(self, top, total, rows=7, colour=0):
         """the bar at the right: which part of the list is seen"""
         g, _, _, c, _ = self.geometry()
         high = rows * g["high"]
@@ -345,7 +369,7 @@ class Layout:
         if total > rows:
             size = max(high * rows // total, 30)
             at = (high - size) * min(top, total - rows) // (total - rows)
-            out[at:at + size] = c["thumb"]
+            out[at:at + size] = mix(TINT[colour], 0xFFFF, 4) if colour else c["thumb"]
         return slice(g["y"], g["y"] + high), slice(g["bar"], g["bar"] + g["bar_wide"]), out
 
     def reason(self, said, why):
