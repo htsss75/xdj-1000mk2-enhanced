@@ -35,12 +35,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ERROR = 0x0D737D44                      # {what, where + 8, r15, sr, pr}: all 0 as long as nothing happened
 HEAP_FREE = 0x0C3697D0
 MODEW, POPUP, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA77DB0
-STATE = 0x0D5B0E34                      # 0 no track, 2 one is being loaded
+STATE = 0x0D5B0E34                      # 0 no track, 2 one is being loaded, 6 the stick is gone and a loop goes on
 MANAGER = 0x0CFCC3BC + 4 * 126          # the task that loads the tracks' sound. Its stack says where it is:
 FOREVER = range(0x09332640, 0x09332728) # here it waits for the sound processor, without an end
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
-FUNNEL = 757, 74
+BROWSE, USB, PADS = (165, 37), (51, 262), (712, 37)     # on the original; the last is PERFORM
+FUNNEL, OUR_PADS = (757, 74), (628, 26)                 # TRACK FILTER, PERFORM
 QUIET = 600                             # so many actions without a new track: something has got stuck
 NEVER = 30                              # seconds: a track that has not come by then does not come any more
 
@@ -93,20 +94,36 @@ class Set:
         else:
             deck.touch(x, y, ms)
 
+    def spot(self, x, y):
+        (tryui.original if self.ours else deck.touch)(x, y, 120)
+
     def other_track(self):
         """from a list, by hand; from the first level of the stick down to a track it takes some pushes"""
-        if self.u32(MODEW) != 2:
-            self.key(BACK)
-            self.wait(lambda: self.u32(MODEW) == 2, 3)
-        if self.u32(STATE) == 0:                                    # the hand may have gone to LINK or REKORDBOX, where there is nothing
-            (tryui.original if self.ours else deck.touch)(51, 262, 120)
-            time.sleep(1)
+        lost = self.u32(STATE) in (0, 6)
+        if lost:                                                    # any list may be up, or none. This way leads to a track before long
+            for _ in range(4):
+                mode = self.u32(MODEW)
+                if mode == 2:
+                    break
+                self.spot(*(PADS if mode == 7 else BROWSE))         # out of the original's PERFORM only its button leads
+                self.wait(lambda: self.u32(MODEW) != mode, 2)
+            if self.r.random() < .3:                                # it may be LINK or REKORDBOX, where there is nothing. Not always: on
+                self.spot(*USB)                                     # the stick's lists already, this opens a menu
+                time.sleep(1)
             for _ in range(self.r.randrange(3)):                    # out of a list that has nothing in it
                 self.key(BACK)
                 time.sleep(.5)
-        for _ in range(self.r.randrange(1, 5)):
-            self.turn(self.r.randrange(-3, 4))
-            time.sleep(.15)
+            self.turn(-30)
+            time.sleep(.3)
+            self.turn(self.r.randrange(3))                          # artists, albums or tracks, if it is the first level
+            time.sleep(.3)
+        else:
+            if self.u32(MODEW) != 2:
+                self.key(BACK)
+                self.wait(lambda: self.u32(MODEW) == 2, 3)
+            for _ in range(self.r.randrange(1, 5)):
+                self.turn(self.r.randrange(-3, 4))
+                time.sleep(.15)
         for _ in range(5):
             self.key(PUSH)
             if self.wait(lambda: self.u32(MODEW) != 2, .8):
@@ -131,7 +148,7 @@ class Set:
 
     def act(self):
         r = self.r
-        what = "list" if self.u32(STATE) == 0 and r.random() < .3 else r.choices(("track", "list", "play", "cue", "loop", "turn", "push", "key", "finger", "screen", "slider", "stick"),
+        what = "list" if self.u32(STATE) in (0, 6) and r.random() < .3 else r.choices(("track", "list", "play", "cue", "loop", "turn", "push", "key", "finger", "screen", "slider", "stick"),
                          (12, 5, 8, 5, 8, 14, 4, 6, 30, 7, 4, .25))[0]
         if what == "track":
             self.key(r.choice((NEXT, NEXT, PREVIOUS)))
@@ -156,8 +173,10 @@ class Set:
         elif what == "finger":
             self.finger()
         elif what == "screen":          # its buttons, MEMORY twice, and the pads of PERFORM; and the button of TRACK FILTER, which is only on ours
-            spot = r.choice(((165, 37), (299, 37), (433, 37), (567, 37), (712, 37), (51, 262), (748, 190), (748, 190), (174, 184), (302, 184), FUNNEL, FUNNEL))
-            deck.touch(*spot, r.choice((120, 1000))) if spot == FUNNEL else tryui.original(*spot, 120) if self.ours else deck.touch(*spot, 120)
+            spot = r.choice((BROWSE, (299, 37), (433, 37), (567, 37), PADS, USB, (748, 190), (748, 190), (174, 184), (302, 184), FUNNEL, FUNNEL))
+            if self.ours and spot == PADS:
+                spot = OUR_PADS                 # nobody gets to the original's page there
+            deck.touch(*spot, r.choice((120, 1000))) if spot in (FUNNEL, OUR_PADS) else self.spot(*spot)
         elif what == "slider":
             at = min(0x8000 + round(r.uniform(-1, 1) * 0x8000), 0xFFFF)
             for byte, v in ((6, 0x80), (7, 0), (4, at >> 8), (5, at & 255)):
