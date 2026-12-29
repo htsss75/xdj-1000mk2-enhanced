@@ -8,6 +8,7 @@
  *    The firmware gets to see none of it, only the loop's key, as from a pad.
  *    Without a turn or a push TAG TRACK tags the track, when it is let go;
  *  - SHORTCUT opens our page, and the original's when it is held;
+ *  - held while the player starts, it leaves the original's screens on, until the player is switched off;
  *  - BACK closes INFO of the loaded track, where it does nothing on the original, and a page of ours;
  *  - under a page the list stands still: nobody sees what the selector would choose or load there;
  *  - the knob for the speed of VINYL touch and release is said to stand at
@@ -96,11 +97,28 @@ static void vinyl_knob(void)
     if (runs && !knob.stops && !(R8(AT_JOG) & 0x20u) && setting(S_VINYL)) R8(AT_KNOB) = 0;
 }
 
-/* first thing with a new report */
-u32 ui_panel(void)
+/* The start-up picture has six steps, 0 to 5, of some tenths of a second each; the last has 14, and there both numbers stay.
+ * Ours comes one tenth earlier: so the original's playing screen is never seen */
+#define TENTHS    0x13BCC010u
+#define STEP      0x13BCC014u
+static u8 safe;                     /* SHORTCUT is down: so many reports, 255 = more. Its way up is not for the firmware either */
+static int asleep(void)
+{
+    u32 key;
+    if (ui_on < STARTING && !safe) return 0;        /* some 300 times a second */
+    key = R8(AT_LIST) & 0x10u;
+    if (ui_on == STARTING) {
+        safe = !key ? 0 : safe < 255u ? (u8)(safe + 1) : safe;
+        if (R32(STEP) == 5u && R32(TENTHS) >= 13u) ui_on = safe >= 20u ? ASIDE : 1u;
+    } else if (!key) safe = 0;
+    if (safe) R8(AT_LIST) &= (u8)~0x10u;
+    return ui_on >= STARTING;
+}
+
+static void report(u32 now, u32 none)
 {
     const hit_t *h = held;
-    u32 now = R32(CLOCK);
+    (void)none;
     if (h && h->kind == KEY) R8(REPORT + h->byte) |= h->mask;
     plug_step(now);
     back_key(now);
@@ -108,14 +126,27 @@ u32 ui_panel(void)
     past_step(now);
     menu_key(now);
     vinyl_knob();
+}
+
+/* first thing with a new report */
+u32 ui_panel(void)
+{
+    if (!asleep()) SAFELY(IN_REPORT, report, R32(CLOCK), 0);
     return ((u32 (*)(void))PANEL)();
 }
+
+static void loop_now(u32 a, u32 b)
+{
+    (void)a; (void)b;
+    ((void (*)(u32, u32, u32))KEYLOOP)(0, LENGTHKEY[knob.pick], 1);
+}
+static void filter_now(u32 now, u32 b) { (void)b; filter_step(now); }
 
 /* last thing: only now is a loop's key not taken back, for want of a finger on it */
 u32 ui_keys(u32 player)
 {
-    if (recent(knob.pressed, R32(CLOCK))) ((void (*)(u32, u32, u32))KEYLOOP)(0, LENGTHKEY[knob.pick], 1);
+    if (ui_on < STARTING && recent(knob.pressed, R32(CLOCK))) SAFELY(IN_KEYS, loop_now, 0, 0);
     u32 r = ((u32 (*)(u32))KEYSDOWN)(player);
-    filter_step(R32(CLOCK));
+    if (ui_on < STARTING) SAFELY(IN_KEYS, filter_now, R32(CLOCK), 0);
     return r;
 }

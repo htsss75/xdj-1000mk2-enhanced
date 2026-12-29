@@ -5,6 +5,8 @@ not in this repository); without it they are skipped.
 
   python -m pytest tests -n 4 --dist worksteal     one emulator per worker
 
+DECK_IMAGE=1 starts the players with our code inside the program itself (tools/image.py) instead of putting it into one that runs.
+
 DECK_SRC=FOLDER tests another copy of deck/, EXFAT_SRC of exfat/, KEYSHIFT_SRC of keyshift/ (to see a test fail on purpose).
 """
 import os
@@ -37,6 +39,7 @@ os.environ["DECK_PORT"] = str(free_port())
 
 NEEDED = {"the emulator": "work/cdj-nxs2-qemu/start.sh", "the emulator's build": "work/qemu-build/qemu-system-sh4",
           "the unpacked firmware": "work/cdj-nxs2-qemu/extract/xdj1000mk2/main_unpacked.bin",
+          "the update to 1.45": "official-firmwares/XDJ1KMK2.UPD",
           "the test stick": "work/cdj-nxs2-qemu/extract/usbmedia3.img", "the sh-elf compiler": "work/sh-tools/bin/sh-elf-gcc",
           "the tic6x compiler": "work/tic6x-tools/bin/tic6x-elf-gcc"}
 STICK = os.path.join(ROOT, NEEDED["the test stick"])
@@ -73,7 +76,34 @@ def built(tmp_path_factory):
     for part in ("exfat", "keyshift"):
         subprocess.run(["sh", os.path.join(os.environ.get(f"{part.upper()}_SRC", os.path.join(ROOT, part)), "build.sh"), out],
                        env=dict(os.environ, ROOT=ROOT), check=True, capture_output=True, text=True)
+    if os.environ.get("DECK_IMAGE"):
+        saved_point(out)
     return out
+
+
+def saved_point(built):
+    """the program with ours in it, and an emulator's state with it: the first track plays. One worker makes it for all"""
+    import fcntl
+
+    import deck
+    import image
+    main = os.path.join(built, "main")
+    with open(main, "wb") as f:
+        f.write(image.image(built))
+    with open("/tmp/deck-image.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        deck.start("loaded", {"DECK_MAIN": main})
+        try:
+            for _ in range(300):
+                with open(os.path.join(deck.RUN, "start.log")) as f:
+                    said = f.read()
+                if "starting from the saved" in said or "'loaded' saved" in said:
+                    return
+                time.sleep(1)
+            pytest.exit("no saved point: " + said[-300:])
+        finally:
+            deck.stop()
+            time.sleep(1)
 
 
 @pytest.fixture(scope="session")
@@ -85,12 +115,15 @@ def layout(built):
 class Deck:
     """a running emulated player"""
     patience = .2                           # standing still for so many seconds, it does not play
+    mistaken = False                        # a test that makes a mistake on purpose says so
 
     def __init__(self, built=None, before=None, args="", env=None):
         import deck
         self.d, self.counters = deck, None
         deck.stop()
         time.sleep(.5)
+        if built and os.environ.get("DECK_IMAGE"):
+            env = dict(env or {}, DECK_MAIN=os.path.join(built, "main"))
         deck.start("loaded", env, args)
         try:
             self.wait(lambda: self.u32(MODEW) == 1, "the playing screen", 60)      # long only while the sound processor catches up, see test_the_sound
@@ -111,6 +144,10 @@ class Deck:
 
     def count(self, name):
         return self.u32(self.counters + 4 * self.COUNTS.index(name))
+
+    def mistakes(self):
+        """how often the processor could not go on and we got out of it, then about the last one: see deck/rescue.c"""
+        return self.d.peek(self.u32(0x0A000050), 6)
 
     def bytes(self, a, n):
         return self.d.dump(a, n)
@@ -254,12 +291,22 @@ class Deck:
         return self.title()
 
 
+def ends(d):
+    """the player goes; and nothing went wrong in it that nobody has noticed"""
+    try:
+        wrong = d.counters and not d.mistaken and d.mistakes()
+    except (OSError, ValueError):               # it is gone already
+        wrong = None
+    d.d.stop()
+    assert not wrong or not wrong[0], "a mistake, and the way out of it: " + " ".join(map(hex, wrong))
+
+
 @pytest.fixture(scope="module")
 def player(built):
     """one deck for the tests of a file: each leaves it on the playing screen"""
     d = Deck(built)
     yield d
-    d.d.stop()
+    ends(d)
 
 
 @pytest.fixture
@@ -273,17 +320,21 @@ def start(built, monkeypatch):
         shared = False
 
     def go(before=None, ours=True, args="", env=None):
+        if made:
+            ends(made.pop())
         made.append(Deck(built if ours else None, before, args, env))
         return made[-1]
-    with monkeypatch.context() as m:
-        run = tempfile.mkdtemp(prefix="own-", dir=os.environ["DECK_RUN"])
-        for name, value in (("RUN", run), ("QMP", os.path.join(run, "qmp.sock")), ("GDB", os.path.join(run, "gdb.sock")), ("KEYPORT", free_port())):
-            m.setattr(deck, name, value)
-        yield go
-        for d in made:
-            d.d.stop()
-    if shared:
-        deck.Qmp()("cont")
+    try:
+        with monkeypatch.context() as m:
+            run = tempfile.mkdtemp(prefix="own-", dir=os.environ["DECK_RUN"])
+            for name, value in (("RUN", run), ("QMP", os.path.join(run, "qmp.sock")), ("GDB", os.path.join(run, "gdb.sock")), ("KEYPORT", free_port())):
+                m.setattr(deck, name, value)
+            yield go
+            for d in made:
+                ends(d)
+    finally:
+        if shared:
+            deck.Qmp()("cont")
 
 
 def analyses(image):

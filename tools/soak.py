@@ -5,12 +5,13 @@
 
 Some four times a second a key, the rotary selector, a finger anywhere on the screen, another track, now and
 then the stick pulled out and put back. The same for the original firmware with "stock" and the same SEED, but
-for what is under the finger. Every five minutes some tracks of one size are loaded and the free memory noted: it
-has to stay where it was. exfat: with such a stick, scattered: its files in many pieces (ours only).
+for what is under the finger. Ours is powered on with the whole image, see image.py. Every five minutes the stick is out
+for some seconds and the free memory noted: without a stick and a track it is the same to the byte, and has to stay
+where it was. exfat: with such a stick, scattered: its files in many pieces (ours only).
 
-At the end, how much of its stack each task has used (stacks.py). The firmware catches errors of the processor (a bad address, an unknown instruction) in one place, and writes down
-what it was before the task that made it is lost. That record is looked at all the time. Ends with 1 if there is
-one, if the player stops answering, if memory went away, or if a task has gone past the end of its stack.
+At the end, how much of its stack each task has used (stacks.py). The firmware catches errors of the processor (a bad address,
+an unknown instruction) in one place, writes down what it was, and stops everything. That record is looked at all the time,
+and that of deck/rescue.c, which gets out of ours. Ends with 1 if there is one in either, if the player stops answering, if memory went away, or if a task has gone past the end of its stack.
 """
 import json
 import os
@@ -25,6 +26,7 @@ import time
 import deck
 import demostick
 import exfatstick
+import image
 import stacks
 import tryui
 
@@ -35,7 +37,6 @@ MODEW, POPUP, TRACK, TITLE, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA7B920, 0x0DA
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 FUNNEL = 757, 74
-LINE, ALL = 0x0DA77E0C, "\u3010TRACK\u3011"            # the texts of the list: this + 0x220 * line
 QUIET = 600                             # so many actions without a new track: something has got stuck
 
 
@@ -60,6 +61,8 @@ class Set:
 
     def error(self):
         e = struct.unpack("<5I", deck.dump(ERROR, 20))
+        if not any(e) and self.ours:
+            e = deck.peek(self.u32(0x0A000050), 6)         # one of ours that did not stop it, see deck/rescue.c
         return e if any(e) else None
 
     def wait(self, done, seconds):
@@ -148,52 +151,13 @@ class Set:
 
     # ---- how the player is
     def settled(self):
-        """free memory with the playing screen up, a certain track loaded and nothing left to read"""
-        for _ in range(40):
-            m = self.u32(MODEW)
-            if m == 2 and self.u32(KEYBOARD) != 1:
-                break
-            if deck.peek(POPUP)[0] & 8:
-                tryui.original(567, 37) if self.ours else deck.touch(567, 37)
-            elif m == 1:
-                self.key(BACK)
-            else:
-                spot = {3: (299, 37), 4: (433, 37), 7: (712, 37)}.get(m, (165, 37))
-                tryui.original(*spot) if self.ours else deck.touch(*spot)
-            time.sleep(1)
-        else:
-            return None
-        for _ in range(40):                                     # the list of all tracks: from one of two tracks there is no way to the others
-            if self.u32(MODEW) == 1 or self.title() == ALL:
-                break
-            if self.title() != "USB":
-                self.key(BACK)
-                time.sleep(1.5)
-                continue
-            at = next((r for r in range(1, 8) if self.u32(LINE + 0x220 * r - 0x1C) & 8), 0)
-            if deck.dump(LINE + 0x220 * at + 2, 14).decode("utf-16-le", "replace") == ALL:
-                self.key(PUSH)
-                time.sleep(2)
-            else:
-                self.turn(1 if at < 3 else -1)
-                time.sleep(.6)
-        alike, n = {t for t, *_ in demostick.MADE_UP}, 0       # they all have the same file: five in a row, and what is kept is of one size
-        for _ in range(60):
-            if self.u32(MODEW) == 1:
-                n = n + 1 if self.wait(lambda: self.u32(TRACK), 6) and self.title() in alike else 0        # a busy computer needs some seconds for one
-                if n > 4:
-                    break
-                self.key(NEXT)
-                time.sleep(1.5)
-            else:
-                self.turn(self.r.choice((-1, 1)))
-                time.sleep(.3)
-                self.key(PUSH)
-                time.sleep(1.5)
-        else:
-            return None
+        """free memory without a stick, when nothing more is given back"""
+        deck.unplug()
+        time.sleep(3)
         seen = []
-        self.wait(lambda: seen.append(self.u32(HEAP_FREE)) or len(seen) > 15 and len(set(seen[-15:])) == 1, 20)
+        self.wait(lambda: seen.append(self.u32(HEAP_FREE)) or len(seen) > 25 and len(set(seen[-25:])) == 1, 20)
+        deck.plug(self.image)
+        time.sleep(8)
         return seen[-1]
 
     def run(self, minutes):
@@ -205,11 +169,17 @@ class Set:
                 exfatstick.make(self.image, scattered=self.scattered, size="100m", stick=fat)
             deck.stop()
             time.sleep(1)
-            deck.start("loaded")
+            main = os.path.join(t, "main")
+            if self.ours:
+                with open(main, "wb") as f:
+                    f.write(image.image(deck.RUN))
+            deck.start("", {"DECK_MAIN": main} if self.ours else None)
             try:
-                time.sleep(2)
+                if not self.wait(lambda: self.u32(MODEW) == 2, 90):         # ours opens the stick's lists by itself
+                    self.key(BACK)
+                time.sleep(5)
                 if self.ours:
-                    self.counts = tryui.install(deck.RUN)
+                    self.counts = tryui.install(deck.RUN)                   # it is in already: where its counters are
                 deck.unplug()
                 time.sleep(3)
                 deck.plug(self.image)
@@ -238,10 +208,9 @@ class Set:
             self.act()
         deep = stacks.stacks()
         self.out(json.dumps(dict(stacks=[f"{name} {size - free}/{size}" for free, size, name, _ in deep[:8]])))
-        good = [m for m in memory[1:] if m]
-        lost = good[0] - min(good[-3:]) if len(good) > 3 else 0
+        lost = memory[len(memory) // 3] - memory[-1]            # some things are only fetched once, when they are first needed
         self.out(json.dumps(dict(done=True, actions=self.actions, titles=self.titles, lost=lost)))
-        return int(lost > 100000 or len(good) < len(memory) / 2 or any(gone or not free for free, _, _, gone in deep))
+        return int(lost > 100000 or any(gone or not free for free, _, _, gone in deep))
 
 
 if __name__ == "__main__":

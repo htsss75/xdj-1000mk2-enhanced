@@ -526,20 +526,24 @@ static void stem_paint(void)
     }
 }
 
+/* once: 406 KB of the firmware's heap (it has 66 MB free) */
+static void wave_place(u32 a, u32 b)
+{
+    u32 m = keep(PITCH * (WH + SH) * 2 + 64);
+    (void)a; (void)b;
+    if (!m) return;
+    m = (m + 63u) & ~63u;
+    for (u32 at = m & ~31u; at < m + PITCH * (WH + SH) * 2; at += 32) __asm__ volatile("ocbp @%0" : : "r"(at));
+    wave.ring = (u16 *)RAW(m);
+    wave_head(playhead);
+    wave.id = 0;
+}
+
 /* in place of the firmware's painter: its picture is not seen, so it is not
  * drawn; locking and unlocking it still sends the list wave_show() waits for */
 void ui_wave(void)
 {
-    if (active() && !wave.ring) {               /* once: 406 KB of the firmware's heap (it has 66 MB free) */
-        u32 m = keep(PITCH * (WH + SH) * 2 + 64);
-        if (m) {
-            m = (m + 63u) & ~63u;
-            for (u32 a = m & ~31u; a < m + PITCH * (WH + SH) * 2; a += 32) __asm__ volatile("ocbp @%0" : : "r"(a));
-            wave.ring = (u16 *)RAW(m);
-            wave_head(playhead);
-            wave.id = 0;
-        }
-    }
+    if (active() && !wave.ring) SAFELY(IN_WAVE, wave_place, 0, 0);
     if (!active() || (!wave.kind && (!ui_page || ui_page >= PADS))) { ((void (*)(void))PAINTER)(); return; }
     u32 layer = R32(LAYER), pixels = 0, pitch = 0;
     ((int (*)(u32, u32 *, u32 *))LOCK)(layer, &pixels, &pitch);

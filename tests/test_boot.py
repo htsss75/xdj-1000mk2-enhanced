@@ -26,13 +26,14 @@ def image():
 def test_only_the_start_up_changes():
     old = image()
     new = bootscreen.ours(old)
-    changed = np.flatnonzero(np.frombuffer(old, np.uint8) != np.frombuffer(new, np.uint8))
+    changed = np.flatnonzero(np.frombuffer(old, np.uint8) != np.frombuffer(new, np.uint8, len(old)))
     places = [bootscreen.place(old, n) for n, _ in bootscreen.LOGO]
     known = [(p, p + 120000) for p in places] + [(at, at + len(now)) for at, _, now in bootscreen.layout(old)]
     left = np.ones(len(changed), bool)
     for a, b in known:
         left &= (changed < a) | (changed >= b)
-    assert len(new) == len(old) and len(changed) > 30000 and not left.any()
+    assert len(changed) > 30000 and not left.any()
+    assert new[bootscreen.AFTER:] == b"Ver 1.45 Enhanced\0Ver %s E1" + bytes(12) + bytes(25), "all that comes after the end"
     assert new[0x700:0x7A0] == old[0x700:0x7A0], "the number itself, which the other players are told, stays"
     for p, (_, light) in zip(places, bootscreen.LOGO):
         was, now = (np.frombuffer(b, "<u2", 60000, p) for b in (old, new))
@@ -52,17 +53,16 @@ def picture():
 
 
 def test_a_picture_of_ones_own():
-    """takes the place of all six of the firmware's, and of nothing else"""
+    """comes after the end of the image: of the original's nothing goes"""
     old = image()
     new = bootscreen.ours(old, picture())
-    changed = np.flatnonzero(np.frombuffer(old, np.uint8) != np.frombuffer(new, np.uint8))
-    first, end = bootscreen.place(old, 0x225), bootscreen.place(old, 0x22A, (400, 88)) + 70400
-    known = [(first, end)] + [(at, at + len(now)) for at, _, now in bootscreen.layout(old)] + [(bootscreen.TABLE + n * bootscreen.EACH + 4, bootscreen.TABLE + n * bootscreen.EACH + 0x24) for n in (0x225, 0x226, 0x227)]
+    changed = np.flatnonzero(np.frombuffer(old, np.uint8) != np.frombuffer(new, np.uint8, len(old)))
     left = np.ones(len(changed), bool)
-    for a, b in known:
-        left &= (changed < a) | (changed >= b)
-    assert len(new) == len(old) and not left.any()
-    assert {bootscreen.place(new, n, bootscreen.OWN) for n in (0x225, 0x226, 0x227)} == {first} and first + 2 * 800 * 356 < bootscreen.texts(old) < end
+    for at, _, now in bootscreen.layout(old, True):
+        left &= (changed < at) | (changed >= at + len(now))
+    assert not left.any()
+    first, = {bootscreen.place(new, n, bootscreen.OWN) for n in (0x225, 0x226, 0x227)}
+    assert first >= bootscreen.AFTER + 28 and len(new) == first + 2 * 800 * 356
     seen = np.frombuffer(new, "<u2", 800 * 356, first).reshape(356, 800)
     assert not (seen == 0xF81F).any() and (seen[:170, 200:240] == 0xF81E).all()
     assert not seen[:, :199].any() and not seen[:, 601:].any() and not seen[300:].any(), "in the middle, and black where it is see-through"
@@ -75,7 +75,7 @@ def test_power_on_with_it(start, tmp_path):
     picture().save(mine)
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bootscreen.py"), MAIN, main, mine], check=True)
     want = np.zeros((480, 800), np.uint16)
-    want[40:396] = np.frombuffer(open(main, "rb").read(), "<u2", 800 * 356, bootscreen.place(fw.D, 0x225)).reshape(356, 800)
+    want[40:396] = np.frombuffer(open(main, "rb").read()[-2 * 800 * 356:], "<u2").reshape(356, 800)
     deck.start("", {"DECK_MAIN": main})
     try:
         t, seen = time.time(), False

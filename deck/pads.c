@@ -69,11 +69,12 @@ static void pads_paint(u32 turned)
 }
 
 /* in place of MEMORY's own function, in the task that looks at the touch screen */
+static void pad_now(u32 f, u32 which) { ((void (*)(u32, u32, u32))f)(0, which, 1); }
 u32 ui_pad(int x, int y)
 {
     const hit_t *h = held;
     u32 f = !h || h->kind != PAD ? 0 : h->byte == P_HOT ? KEYHOT : h->byte == P_LOOP ? KEYLOOP : h->byte == P_JUMP ? KEYJUMP : h->byte == P_HOTDELETE ? KEYDELETE : 0;
-    if (!f) return ((u32 (*)(int, int))MEMORYKEY)(x, y);
-    ((void (*)(u32, u32, u32))f)(0, h->mask, 1);
+    if (!f || ui_on == ASIDE) return ((u32 (*)(int, int))MEMORYKEY)(x, y);
+    SAFELY(IN_PAD, pad_now, f, h->mask);
     return 1;
 }

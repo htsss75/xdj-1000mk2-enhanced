@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-only
 # Build the exFAT layer: build.sh [OUTDIR]   (default work/run)
-# CODE, ARENA and the stack behind it are free memory in the emulator only; not checked on a player.
+# CODE, ARENA and the stack behind it are memory the firmware leaves free, see docs/DEVELOPMENT.md.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=${ROOT:-$(dirname "$HERE")}
 SH=$ROOT/work/sh-tools/bin; OUT=${1:-$ROOT/work/run}

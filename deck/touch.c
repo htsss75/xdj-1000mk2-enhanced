@@ -55,9 +55,9 @@ static void pads_off(void)
     pads = 0;
 }
 
-void ui_touch(int *x, int *y)
+static void touched(u32 xs, u32 ys)
 {
-    ((void (*)(int *, int *))CALIBRATE)(x, y);
+    int *x = (int *)xs, *y = (int *)ys;
     int px = *x, py = *y;
     if (px <= 0 || px >= 800 || py <= 0 || py >= 480) {
         const hit_t *h = held;
@@ -123,6 +123,12 @@ void ui_touch(int *x, int *y)
         at = at < 1 ? 1 : at > w ? w : at;
         *x += at * h->wide / w;
     }
+}
+
+void ui_touch(int *x, int *y)
+{
+    ((void (*)(int *, int *))CALIBRATE)(x, y);
+    if (ui_on != ASIDE) SAFELY(IN_TOUCH, touched, x, y);
 }
 
 /* the look of a pressed button: lighter, for as long as the finger is on it */

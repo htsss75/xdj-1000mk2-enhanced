@@ -97,7 +97,7 @@ static void art_want(art_t *a, u32 player, u32 id)
 /* In the task that talks to other players. For a track of theirs the firmware does not ask for the cover by its name but
  * for "that of line n of the list that is open", so all it gets for us is a no. We ask by the name and hand the
  * answer to the task that keeps the covers, as if the firmware's had come late: it has kept a place for it. */
-static int art_fetch(u32 server, u32 message)
+static void art_fetch(u32 server, u32 message)
 {
     u32 number = R32(message + 40u), source = R32(message + 44u), id = R32(message + 48u), from = source, size = 0, data = 0;
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &from);
@@ -114,7 +114,6 @@ static int art_fetch(u32 server, u32 message)
         ((int (*)(u32, u32))SEND)(R32(COVERBOX), (u32)m);
     }
     drop(data);
-    return 0;
 }
 
 /* it, or what is under it in the picture */

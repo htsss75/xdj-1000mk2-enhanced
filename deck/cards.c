@@ -32,11 +32,11 @@ static void copy_text(u16 *o, const u16 *from, u32 max)
 }
 
 /* in the task that talks to other players */
-static int cards_fetch(u32 server, u32 message)
+static void cards_fetch(u32 server, u32 message)
 {
     u32 n = R32(message + 40u), at[2] = {R32(message + 44u), R32(message + 48u)}, source = at[0], x = 0;
     detail_t *d = (detail_t *)((u32 (*)(u32))MALLOC)(sizeof *d);
-    if (!d) return 0;
+    if (!d) return;
     for (u32 i = 0; i < sizeof *d / 4u; i++) ((u32 *)d)[i] = 0;
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
     if (player) {
@@ -57,7 +57,6 @@ static int cards_fetch(u32 server, u32 message)
         drop(player);
     }
     drop(swap(&about[n].fresh, (u32)d));
-    return 0;
 }
 
 /* what is known of the track player n has; asks when there is nothing yet. said: n too, or 0 for this player */

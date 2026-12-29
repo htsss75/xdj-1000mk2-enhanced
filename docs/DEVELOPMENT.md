@@ -98,9 +98,36 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck.
 
-[tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place, and our two texts are kept where the second logo was. With a picture as its third argument it puts that there instead, up to 800 x 356: the six pictures of the two logos stand one behind the other in the image, and one takes the room of all. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
+[tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place. With a picture as its third argument it shows that instead, up to 800 x 356. That picture and our two texts come after the end of the original image. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
+
+[tools/image.py](../tools/image.py) puts all of it into the program, see [below](#in-the-program-itself).
 
 exFAT is a separate part, [exfat/](../exfat/): the layer of xdj-1000mk2-plus, under the original FAT driver.
+
+### In the program itself
+
+For most work our code is written into the memory of an emulator that runs. A player needs it in its flash memory, and [tools/image.py](../tools/image.py) makes that: the original program with every change in it, the key shift included, and ours behind its end.
+
+- **Where ours is.** The original ends at `09BEB67A` and its variables begin at `0B000000`. No instruction and no table of the firmware names an address in between. All of it is written at power-on, zeros where our code expects zeros.
+- **How it gets there.** Pioneer's boot loader copies the packed program from flash, adds it up, compares 16 bits, unpacks it to `08000000` and starts it. It has no limit for the unpacked size. Packed ([tools/lzss.c](../tools/lzss.c)) ours has 11.0 MB, the original 10.2; an update has room for 15.4.
+- **If the sum is wrong** the boot loader starts a small second program, which can only take an update. It does not notice a program that adds up but does not work: then only the firmware's own update mode is left, and that is part of the program. This is why nothing of ours runs until the start-up picture is over but the panel's hook, which waits for it.
+- **Back to the original.** Pioneer's update to 1.45, on a USB stick, in the player's own update mode (LOOP IN and RELOOP/EXIT held at power-on). 1.45 passes over an update to 1.45 without a word, and ours says that it is 1.45 too: there would have been no way back. So one instruction is changed, and an update is always written, whatever its number.
+- **An update that is cut short** leaves a wrong sum. The small second program then asks for the stick, on a red screen, and writes the update on it.
+- **SHORTCUT held while the player starts** leaves the original's screens on until it is switched off. Our code then only passes calls on. The exFAT layer and the checks for damaged files stay.
+
+`DECK_MAIN=IMAGE` with `deck.py start ""` powers an emulator on with that image, `DECK_FLASH=FILE` (`image.py --flash`) through Pioneer's boot loader. [tests/test_image.py](../tests/test_image.py) does both, and `DECK_IMAGE=1` runs all the other tests on players that were powered on with it. [tests/test_update.py](../tests/test_update.py) puts the official update over ours, and over half of ours: afterwards the flash memory is Pioneer's to the last byte, settings aside. No update file of ours is made yet.
+
+### When the processor cannot go on
+
+A word read from an odd address, an instruction that is none: the firmware has one place for all such errors. It writes down where it was, and stops everything, sound included, until the player is switched off. For its own mistakes that stays so. For ours there is a way out, [deck/rescue.c](../deck/rescue.c):
+
+- Every function of ours that does more than pass something on runs inside `ui_safely()`, which notes where the stack was. Our `ui_fault()` comes first at that one place now. If the task was in ours it goes back to that stack, as if ours had returned, and the other tasks have not noticed anything. **The track plays on, and from then on screens and keys are the original's**, until the player is switched off. UTILITY then shows where it was, after the version.
+- The firmware's reading of analysis files runs inside it too. If a damaged file still stops the processor, past the checks below, it is a file that could not be read, and our screens stay. The file, its folder and the loader's lock are given back: without that no track had an analysis any more after six such mistakes.
+- The exFAT layer works on a stack of its own and has a way out of its own: that one read has failed. From then on the layer writes nothing to the stick.
+- It costs some 5,000 instructions for each picture, a six hundredth of all: they are in the numbers [below](#cost).
+- It does not help with a wrong number written into the firmware's memory, or with a loop that never ends.
+
+[tests/test_rescue.py](../tests/test_rescue.py) puts an instruction that is none into each of these places while a track plays. All the other tests, and `soak.py`, fail if the way out was ever used.
 
 ### Damaged files
 
@@ -120,13 +147,13 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 
 | | Original | This one | Of that, our code |
 |---|---|---|---|
-| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 50,000 (55,000 with another player above, less while SHORTCUT is open) |
-| PERFORM | 4.8 | 3.1 | 54,000 |
-| A list that stands still | 4.7 | 3.2 | 42,000 (36,000 under TRACK FILTER, 44,000 while the filter follows the master, some 75,000 while a name that is too long moves) |
+| Playing | 5.3 to 6.0 million, depending on the track | 2.8 to 3.1 million, whichever colours the waveform has | 57,000 (61,000 with another player above, less while SHORTCUT is open) |
+| PERFORM | 4.8 | 3.1 | 60,000 |
+| A list that stands still | 4.7 | 3.2 | 49,000 (41,000 under TRACK FILTER, 52,000 while the filter follows the master, some 80,000 while a name that is too long moves) |
 | A list, scrolled as fast as five lines a second | 5.4 | 4.6 | 530,000, most of it for letters |
-| The first level of a stick | 5.8 | 3.1 | 35,000 |
-| INFO about the chosen track | 6.1 | 3.7 | 55,000 |
-| The eight seconds after the next track is called, on average | 5.2 | 3.3 | 68,000 |
+| The first level of a stick | 5.8 | 3.1 | 37,000 |
+| INFO about the chosen track | 6.1 | 3.7 | 60,000 |
+| The eight seconds after the next track is called, on average | 5.2 | 3.4 | 74,000 |
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
@@ -163,6 +190,7 @@ The exFAT layer also runs on its own, on this computer ([exfat/test/faults.c](..
 ```sh
 $PY -m pip install pytest pytest-xdist
 $PY -m pytest tests -n 4 --dist worksteal     # some ten minutes. Each emulator needs two processor cores, a linked pair four
+DECK_IMAGE=1 $PY -m pytest tests -n 4 --dist worksteal    # the same with our code in the program from power-on
 $PY -m pytest tests --lf                      # what failed, again and alone: on a busy computer the emulator can miss a press
 ```
 

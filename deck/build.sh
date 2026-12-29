@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the screen code: build.sh [OUTDIR]   (default work/run)
 # -mrenesas: the firmware's compiler expects a function to preserve MACH and MACL.
-# CODE and BLOB are free memory in the emulator only; not checked on a player.
+# CODE and BLOB are memory the firmware leaves free, see docs/DEVELOPMENT.md.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=${ROOT:-$(dirname "$HERE")}
 SH=$ROOT/work/sh-tools/bin; OUT=${1:-$ROOT/work/run}; CODE=${CODE:-0x0A000000}

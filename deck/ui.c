@@ -117,10 +117,15 @@ typedef struct { u16 n, npairs; u32 pairs; glyph_t head[128]; u8 plain[128]; u16
 static u32 up;                      /* the screen that is painted: 0 the playing one, 1 the lists */
 #define V (&B->view[up])
 
-u32 ui_on = 1;
+/* 1: the screen is ours. Every other number: the original's. STARTING until the start-up picture is over; ASIDE until the
+ * player is switched off, see asleep() in panel.c; 0 for a test */
+#define STARTING 2u
+#define ASIDE    3u
+u32 ui_on = STARTING;
 /* 0 frames, 1 full paints, 2 stock lists not sent, 3 pictures moved, 4 texts off, 5 fields, 6 tracks loaded,
  * 7 waveform columns drawn, 8 whole waveforms drawn, 9 stock waveforms saved */
 u32 ui_count[10];
+#include "rescue.c"
 static u32 painted, last[MAXF], shown[2];  /* shown: one bit per lit lamp */
 #define SHOWN(i) (shown[(i) >> 5] >> ((i) & 31u) & 1u)
 #define MAXL 64u
@@ -720,21 +725,29 @@ static int on_keyboard(u32 req)
 /* 0: the list goes out. 1: it does not, and for the firmware it is finished: the
  * same three calls as in the interrupt that ends a list. Every list sets all the
  * engine's registers it uses, so none misses one that was not sent */
+static int kept_back;
+static void flush(u32 now, u32 req)
+{
+    if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
+        if (now == 2u && shown_keys && typing() && on_keyboard(req)) return;
+        ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
+        ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
+        ui_count[2]++;
+        kept_back = 1;
+        return;
+    }
+    if (composes(req)) { ui_count[0]++; wave_track(); paint(now - 1u); }
+    list(req);
+}
+
 int ui_flush(u32 dev, u32 req)
 {
     (void)dev;
     u32 now = screen_now();             /* some 50 lists in every picture */
     if (!now) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
-    if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
-        if (now == 2u && shown_keys && typing() && on_keyboard(req)) return 0;
-        ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
-        ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
-        ui_count[2]++;
-        return 1;
-    }
-    if (composes(req)) { ui_count[0]++; wave_track(); paint(now - 1u); }
-    list(req);
-    return 0;
+    kept_back = 0;
+    SAFELY(IN_PAINT, flush, now, req);
+    return kept_back;
 }
 
 /* ------------------------------------------------ the 3-band analysis file -- */
@@ -756,13 +769,41 @@ static const u16 ext2ex[4] = {'2', 'E', 'X', 0};
  * something went wrong (damaged files, or gone), many callers think that nothing is open, and leave it at that. Nobody gives
  * the lock back then: no track, no list, nothing any more until power-off. On the original too, by looking at a track with a
  * damaged .DAT file in a list. So it is done here for them */
-static void give_back(u32 base, u32 *list, u32 n, u32 who)
+static void give_back(u32 base, u32 *list, u32 n, u32 who, u32 open)
 {
-    u32 open = 0;
     for (u32 i = 0; i < n; i++) open |= list[3u * i];
     if (!open) return;                  /* it was given back */
     ((void (*)(u32, u32 *, u32, u32))GIVEBACK)(base, list, n, who);
     for (u32 i = 0; i < n; i++) list[3u * i] = 0;
+}
+
+#define CUTSHORT (-3)               /* what the firmware says itself of a file that ends too soon */
+typedef struct { u32 base, id, *list, n, who; int r; } files_t;       /* as ui_loader() has it */
+
+/* the firmware's loader; if the processor cannot go on in it, something is wrong with the file, and its caller hears that. The loader
+ * has its lock then, the file and its folder are open, and there are only some ten files and six folders that can be: with none
+ * left no track has an analysis any more */
+#define CLOSE_FOLDER 0x09384BA6u    /* (folder, whose) */
+#define FOLDERS      0xA80D6F2Cu    /* whose: as the loader opens it */
+#define GIVE_ROOM    0x09382A9Au    /* free() */
+int ui_read(u32 base, u32 id, u32 *list, u32 n, u32 who)
+{
+    files_t f = {base, id, list, n, who, CUTSHORT};
+    static u32 taken[WAYS_OUT - IN_LOAD];
+    for (u32 i = 0; i < WAYS_OUT - IN_LOAD; i++) {
+        if (swap(&taken[i], 1)) continue;                       /* by another task */
+        if (SAFELY(IN_LOAD + i, ui_loader, &f, 0)) {
+            if (loader_left[i].file) {
+                ((int (*)(u32, u32))CLOSE)(loader_left[i].file, who);
+                ((int (*)(u32, u32))CLOSE_FOLDER)(loader_left[i].folder, FOLDERS);
+                if (loader_left[i].room) ((void (*)(u32))GIVE_ROOM)(loader_left[i].room);
+            }
+            give_back(base, list, n, who, 1);
+        }
+        taken[i] = 0;
+        return f.r;
+    }
+    return ((load_t *)LOADER)(base, id, list, n, who);
 }
 
 int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
@@ -773,15 +814,15 @@ int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
         for (int i = 0; i < 6; i++) l[i] = list[i];
         l[6] = l[8] = 0;
         l[7] = (u32)ext2ex;
-        r = ((load_t *)LOADER)(base, id, l, 3, who);
-        if (left ? r != 0 : !READ_IT(base, 0x270u) && !READ_IT(base, 0xE10u)) give_back(base, l, 3, who);
+        r = ui_read(base, id, l, 3, who);
+        if (left ? r != 0 : !READ_IT(base, 0x270u) && !READ_IT(base, 0xE10u)) give_back(base, l, 3, who, 0);
         else if (l[6]) ((int (*)(u32, u32))CLOSE)(l[6], who);
         for (int i = 0; i < 6; i++) list[i] = l[i];
         ui_count[6]++;
         return r;
     }
-    r = ((load_t *)LOADER)(base, id, list, n, who);
-    if (left && r) give_back(base, list, n, who);
+    r = ui_read(base, id, list, n, who);
+    if (left && r) give_back(base, list, n, who, 0);
     return r;
 }
 
@@ -789,8 +830,8 @@ int ui_load(u32 base, u32 id, u32 *list, u32 n, u32 who)
  * do close it if the track is not in memory at all */
 int ui_lend(u32 base, u32 id, u32 *list, u32 n, u32 who)
 {
-    int r = ((load_t *)LOADER)(base, id, list, n, who);
-    if (r && (n != 1u || ((u32 (*)(u32, u32))INMEMORY)(base, id))) give_back(base, list, n, who);
+    int r = ui_read(base, id, list, n, who);
+    if (r && (n != 1u || ((u32 (*)(u32, u32))INMEMORY)(base, id))) give_back(base, list, n, who, 0);
     return r;
 }
 
@@ -798,7 +839,6 @@ int ui_lend(u32 base, u32 id, u32 *list, u32 n, u32 who)
  * over other things, or cleared "less than nothing" of the memory, that is all of it, and the player stopped dead,
  * sound included. These two look first, and say what it says itself of a file that is cut short: the track then comes
  * without what that file holds */
-#define CUTSHORT (-3)
 #define POSITION(file) R32((file) + 0x4010u)
 #define LEFT(file) (R32((file) + 0x4014u) - POSITION(file))
 

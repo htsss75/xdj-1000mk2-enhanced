@@ -30,7 +30,9 @@ LINK_PTR, LINK = 0x092BD1B8, 0x092CAA82
 BEAT_PTR, BEAT = 0x09584604, 0x0948E630
 TEMPO_PTR, TEMPO = 0x09316B08, 0x0931B392
 KEYS_PTR, KEYS = 0x0949D31C, 0x09542BE6
+FAULT_PTR, FAULT = 0x08000414, 0x094B961C       # where the processor goes when it cannot go on
 LEND_PTRS = 0x0944AE40, 0x0944B660, 0x0944BE4C, 0x0944C6F8, 0x0944CB58, 0x0944CE14        # LOAD, for callers that leave at an error
+READ_PTRS = 0x0944A600, 0x0944A8C4, 0x0944AB6C, 0x0944B398, 0x0944C174, 0x0944D418, 0x0944D670, 0x0944D7E0               # for all others
 # one word in each of the six functions that read an analysis file
 SECTION_PTRS, SECTION = (0x09457B70, 0x09457EA4, 0x094581D4, 0x09458FD4, 0x094596C4, 0x0945A5E8), 0x09452B3A
 BEATS_PTR, BEATS = 0x09458510, 0x09452D40       # and one where they read how many beats there are
@@ -41,7 +43,10 @@ PATCHES = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x
     (0x09386DDE, bytes.fromhex("4ce0b71fe60f662f0fd209d30b43262f087f"),         # a WAV file whose format is not 1, plain samples:
      bytes.fromhex("6f60fe88028b20e00eafcc064ce0b71fe60f")), \
     (0x0954B1F2, b"\x08\x88", b"\x02\x88"), (0x0954AC3C, b"\x08\x88", b"\x02\x88"), (0x0954D93A, b"\x08\x88", b"\x02\x88"), \
-    (0x0954AD14, bytes.fromhex("ba835109"), bytes.fromhex("9e875109"))
+    (0x0954AD14, bytes.fromhex("ba835109"), bytes.fromhex("9e875109")), \
+    (0x0955737E, b"\x01\x89", b"\x09\x00")
+#   an update is written whatever its version is. Ours still says 1.45, and 1.45 passes over an update to 1.45 without a word: there would
+#   be no way back to the original, nor from one of ours to the next
 #   TRACK FILTER, see deck/filter.c. What is to be looked for, "follow the master", and the database's answer when it is asked what it has
 #   kept were only heard on a screen this player has not (8): now in a list (2). And "follow the master" asks it that, for nothing else does
 #   exts.w r6,r0; cmp/eq #-2,r0; bf 1f; mov #32,r0; bra 09386C06; mov.b @(r0,r12),r6; 1: mov #76,r0; mov.l r11,@(28,r15); mov.l r14,@(r0,r15)
@@ -57,73 +62,66 @@ DSPLOAD, DSPLOAD_END = 0x0A080000, 0x0A090000
 UNPARTITIONED = 0x0809B9E0, b"BSD  4.4", b"EXFAT   "       # a name the firmware accepts in sector 0 of a stick without partitions
 
 
-def install(out=deck.RUN, d=deck):
-    """put ui.bin, ui.blob and, if it was built, exfat.bin from the folder `out` into the running deck d; the address of its counters"""
+def read(out, name):
+    with open(os.path.join(out, name), "rb") as f:
+        return f.read()
+
+
+def parts(out):
+    """[(where, the end of its place, bytes)]: what was built in the folder `out`, ui.bin first"""
+    p = [(CODE, CODE_END, read(out, "ui.bin")), (BLOB, BLOB_END, read(out, "ui.blob"))]
     if os.path.exists(os.path.join(out, "exfat.bin")):
-        install_exfat(out, d)
-    if os.path.exists(os.path.join(out, "keyshift.bin")):
-        install_keyshift(out, d)
-    code = open(os.path.join(out, "ui.bin"), "rb").read()
-    blob = open(os.path.join(out, "ui.blob"), "rb").read()
-    assert len(code) <= CODE_END - CODE and len(blob) <= BLOB_END - BLOB
-    magic, entry, text, on, count, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys, section, beats, lend = \
-        struct.unpack_from("<19I", code)
+        p.append((EXFAT, EXFAT_END, read(out, "exfat.bin")))
+    assert all(len(b) <= end - at for at, end, b in p)
+    return p
+
+
+def changes(parts):
+    """[(where, what is there in 1.45, what comes there)] in the firmware: the pointers that lead to ours, and PATCHES. The
+    playing screen's is the last"""
+    magic, entry, text, _, _, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys, section, beats, lend, fault, _, read = \
+        struct.unpack_from("<22I", parts[0][2])
     assert magic == 0x31304B44
+    out, words = [], [(ptr, LOAD, lend) for ptr in LEND_PTRS] + [(ptr, LOAD, read) for ptr in READ_PTRS]
+    for _, _, code in parts[2:]:
+        magic, *new = struct.unpack_from("<6I", code)
+        assert magic == 0x31304645
+        words += [(ptr, stock, v) for (ptr, stock), v in zip(EXFAT_HOOKS, new)]
+        out.append(UNPARTITIONED)
+    words += [(LOAD_PTR, LOAD, load), (LOAD_PTR2, LOAD, load), (WAVE_PTR, WAVE, wave), (TOUCH_PTR, TOUCH, touch), (PANEL_PTR, PANEL, panel),
+              (HEADER_PTR, HEADER, header), (LINK_PTR, LINK, link), (BEAT_PTR, BEAT, beat), (TEMPO_PTR, TEMPO, tempo), (PAD_PTR, PAD, pad),
+              (KEYS_PTR, KEYS, keys), (FAULT_PTR, FAULT, fault), (BEATS_PTR, BEATS, beats), *((ptr, SECTION, section) for ptr in SECTION_PTRS),
+              (TEXT_PTR, TEXT, text), (FLUSH_PTR, FLUSH, entry)]
+    return out + list(PATCHES) + [(at, struct.pack("<I", old), struct.pack("<I", new)) for at, old, new in words]
+
+
+def install(out=deck.RUN, d=deck):
+    """put what was built in the folder `out` into the running deck d, unless it was started with it (image.py); the address of
+    its counters. The exFAT layer works from the next stick on"""
+    p = parts(out)
+    code, todo = p[0][2], changes(p)
+    count, = struct.unpack_from("<I", code, 16)
     g = d.Gdb()
     try:
-        for ptr, stock in ((FLUSH_PTR, FLUSH), (TEXT_PTR, TEXT), (LOAD_PTR, LOAD), (LOAD_PTR2, LOAD),
-                           (WAVE_PTR, WAVE), (TOUCH_PTR, TOUCH), (PANEL_PTR, PANEL), (HEADER_PTR, HEADER),
-                           (LINK_PTR, LINK), (BEAT_PTR, BEAT), (TEMPO_PTR, TEMPO), (PAD_PTR, PAD), (KEYS_PTR, KEYS),
-                           (BEATS_PTR, BEATS), *((ptr, SECTION) for ptr in SECTION_PTRS), *((ptr, LOAD) for ptr in LEND_PTRS)):
-            old, = struct.unpack("<I", g.read(ptr, 4))
-            assert old == stock, f"{ptr:#x} holds {old:#x}"
-        assert not any(g.read(CODE, 256)), "memory in use"
-        for at, old, new in PATCHES:
-            assert g.read(at, len(old)) == old and len(new) == len(old), f"{at:#x}"
+        if any(g.read(CODE, 0x100)):
+            assert all(g.read(CODE + i, 1024) == code[i:i + 1024] for i in range(0, 0x8000, 1024)), "another build is in it"
+            return count
+    finally:
+        g.close()
+    if os.path.exists(os.path.join(out, "keyshift.bin")):
+        install_keyshift(out, d)
+    g = d.Gdb()
+    try:
+        for at, old, new in todo:
+            assert g.read(at, len(old)) == old and len(new) == len(old), f"{at:#x} holds {g.read(at, len(old)).hex()}"
+        for at, end, b in p:
+            assert not any(b"".join(g.read(a, 1024) for a in range(at, end if at == EXFAT else at + 1, 1024))), "memory in use"
+            g.write(at, b)
+        for at, _, new in todo:
             g.write(at, new)
-        g.write(CODE, code)
-        g.write(BLOB, blob)
-        g.write(LOAD_PTR, struct.pack("<I", load))
-        g.write(LOAD_PTR2, struct.pack("<I", load))
-        g.write(WAVE_PTR, struct.pack("<I", wave))
-        g.write(TOUCH_PTR, struct.pack("<I", touch))
-        g.write(PANEL_PTR, struct.pack("<I", panel))
-        g.write(HEADER_PTR, struct.pack("<I", header))
-        g.write(LINK_PTR, struct.pack("<I", link))
-        g.write(BEAT_PTR, struct.pack("<I", beat))
-        g.write(TEMPO_PTR, struct.pack("<I", tempo))
-        g.write(PAD_PTR, struct.pack("<I", pad))
-        g.write(KEYS_PTR, struct.pack("<I", keys))
-        g.write(BEATS_PTR, struct.pack("<I", beats))
-        for ptr in SECTION_PTRS:
-            g.write(ptr, struct.pack("<I", section))
-        for ptr in LEND_PTRS:
-            g.write(ptr, struct.pack("<I", lend))
-        g.write(TEXT_PTR, struct.pack("<I", text))
-        g.write(FLUSH_PTR, struct.pack("<I", entry))
     finally:
         g.close()
     return count
-
-
-def install_exfat(out=deck.RUN, d=deck):
-    """put exfat.bin from the folder `out` into the running deck. It works from the next stick on"""
-    code = open(os.path.join(out, "exfat.bin"), "rb").read()
-    magic, *new = struct.unpack_from("<6I", code)
-    assert magic == 0x31304645 and len(code) <= EXFAT_END - EXFAT
-    g = d.Gdb()
-    try:
-        at, stock, name = UNPARTITIONED
-        assert g.read(at, len(stock)) == stock
-        for ptr, old in EXFAT_HOOKS:
-            assert struct.unpack("<I", g.read(ptr, 4))[0] == old, f"{ptr:#x}"
-        assert not any(b"".join(g.read(a, 1024) for a in range(EXFAT, EXFAT_END, 1024))), "memory in use"
-        g.write(EXFAT, code)
-        g.write(at, name)
-        for (ptr, _), v in zip(EXFAT_HOOKS, new):
-            g.write(ptr, struct.pack("<I", v))
-    finally:
-        g.close()
 
 
 def install_keyshift(out=deck.RUN, d=deck):

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 Audi Étoffe
  * Modified for XDJ-1000MK2 Plus by spotdgtl, November-December 2026: writes go to x2w so saves land on the exFAT stick; memory caps and speed read for the XDJ-1000MK2 Plus firmware.
- * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: xdj_io works on a stack of its own.
+ * Modified for XDJ-1000MK2 Enhanced by Hervé Tran, December 2026: xdj_io works on a stack of its own, and has a way out of a processor's error.
  * See the LICENSE file in this folder. */
 /*
  * xdj_exfat - firmware-side wrapper for the XDJ-1000MK2 (v1.45) disk I/O callback.
@@ -144,8 +144,9 @@ static int vol_write(void *ctx, uint32_t real, uint32_t n, const void *buf) {
     dstate *st = (dstate *)ctx;
     return fw_orig_io(st->disk, 2, real + st->start - disk44(st->disk), (void *)buf, n) == 0 ? 0 : -1;
 }
+static unsigned char g_lost;           /* the processor could not go on in this layer once: from then on it reads, but writes nothing */
 static int do_write(dstate *st, uint32_t lba, uint32_t count, const uint8_t *buf) {
-    int r = st->w ? x2w_write(st->w, lba, count, buf) : -1;
+    int r = st->w && !g_lost ? x2w_write(st->w, lba, count, buf) : -1;
     if (r) { if (g_wr_bad < 9) g_wr_bad++; } else if (g_wr_ok < 9) g_wr_ok++;
     VER_PTR[2] = (char)('0' + g_wr_ok); VER_PTR[3] = (char)('0' + g_wr_bad);
     return r ? -1 : 0;
@@ -492,7 +493,9 @@ static int xdj_io_inner(void *disk, int cmd, unsigned lba, void *buf, unsigned c
  * time can; a second one that comes in meanwhile (none was ever seen to) stays on the stack it has, and so does everything
  * for a stick that is not exFAT. */
 typedef struct { void *disk; int cmd; unsigned lba; void *buf; unsigned count; } ioargs;
-extern int xdj_on_stack(ioargs *a, void *top, int (*f)(ioargs *));      /* entry.S */
+extern int xdj_on_stack(ioargs *a, void *top, int (*f)(ioargs *), unsigned long *way);      /* entry.S */
+#define XDJ_LOST 0x7FFFFFFF
+unsigned long xdj_way;                 /* the caller's stack meanwhile, for the way out */
 static volatile unsigned char g_stack_busy;
 static int inner_of(ioargs *a) { return xdj_io_inner(a->disk, a->cmd, a->lba, a->buf, a->count); }
 #endif
@@ -504,7 +507,8 @@ int xdj_io(void *disk, int cmd, unsigned lba, void *buf, unsigned count) {
     if (idx >= 0 && !(g_ready == READY_MAGIC && g_ds[idx] && g_ds[idx]->mode == MODE_PASS))
         __asm__ __volatile__("tas.b @%1\n\tmovt %0" : "=r"(mine) : "r"(&g_stack_busy) : "t", "memory");
     if (mine) {
-        r = xdj_on_stack(&a, (void *)STACK_TOP, inner_of);
+        r = xdj_on_stack(&a, (void *)STACK_TOP, inner_of, &xdj_way);
+        if (r == XDJ_LOST) { g_lost = 1; r = -1; }
         g_stack_busy = 0;
     } else
 #endif

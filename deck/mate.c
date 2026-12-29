@@ -74,12 +74,12 @@ int ui_beat(u32 packet)
 
 /* ------------------------------------------------------------ its track -- */
 /* in the task that talks to other players */
-static int mate_fetch(u32 server, u32 message)
+static void mate_fetch(u32 server, u32 message)
 {
     u32 look = R32(message + 40u), source = R32(message + 44u);
     int fails = 0;
     far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f);
-    if (!f) return 0;
+    if (!f) return;
     for (u32 i = 0; i < sizeof *f / 4u; i++) ((u32 *)f)[i] = 0;
     f->source = source; f->id = R32(message + 48u);
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
@@ -98,7 +98,6 @@ static int mate_fetch(u32 server, u32 message)
         drop(player);
     }
     link_free((far_t *)swap(&mate.fresh, (u32)f));
-    return 0;
 }
 
 /* a question of ours to the task that asks other players */

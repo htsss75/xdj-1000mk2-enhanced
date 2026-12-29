@@ -1,4 +1,5 @@
 """The waveform, in 3 bands, RGB and BLUE: drawn from the track's own file, and only as much as needed. And the overview."""
+import os
 import shutil
 import socket
 import struct
@@ -519,6 +520,7 @@ def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, t
     assert player.u32(TRACK) == 0 and player.alive()
 
 
+@pytest.mark.skipif(bool(os.environ.get("DECK_IMAGE")), reason="there our code is there before any track")
 def test_track_without_the_file_uses_its_colours(start, layout, stick):
     player = start()                            # its track was loaded before our code was there
     pause(player)

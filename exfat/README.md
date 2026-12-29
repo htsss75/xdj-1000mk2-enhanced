@@ -28,6 +28,8 @@ The writer now says "failed" when it could not find something out, and leaves th
 
 **A stack of its own.** The layer ran on the stack of whichever task of the player was reading, and needs up to 1,600 bytes of it. Those stacks were made for the original driver: the task that reads the music ahead had 212 of its 3,072 bytes left, in the emulator. One that runs over writes into its neighbour, and the player crashes at some moment that has nothing to do with it. `xdj_io` now moves to 8 KB of its own for the time of the call (6,500 of them were never used in our runs), and the same task has 660 left. Reads come one at a time, under the driver's lock; should a second one come all the same, it stays on its own stack, as before. FAT sticks do not go through any of this.
 
+**A way out.** When the processor cannot go on in the layer (a bad address), the firmware stops the whole player. `entry.S` now says where the caller's stack is and where to go on: [deck/rescue.c](../deck/rescue.c) goes there, the read has failed, and from then on the layer writes nothing to the stick.
+
 ## How it works
 
 The firmware keeps its own FAT driver. Below it, `xdj_io` takes the place of the function that reads and writes sectors: it looks at each new stick, and if that is exFAT, it answers with the sectors of a FAT32 stick that does not exist, made up from the exFAT one as they are asked for. The sound itself goes through as it is. What the firmware writes is turned into the same change on the exFAT stick. On a FAT stick everything goes straight to the original function.
@@ -43,7 +45,7 @@ Six words of firmware 1.45 change:
 | `0x09281C70` | `0x092825EC` | `xdj_speed_read`: the speed check at the end of the stick |
 | `0x0809B9E0` | `BSD  4.4` | `EXFAT   `: sticks without a partition table |
 
-`build.sh` makes one block of 38 KB. It, its spare memory and its stack go to `0x0A050000`–`0x0A080000`, which is free in the emulator; that is not checked on a player yet. Memory for folders comes from the firmware's heap, 256 KB at most.
+`build.sh` makes one block of 38 KB. It, its spare memory and its stack go to `0x0A050000`–`0x0A080000`. The firmware leaves that free, see [DEVELOPMENT.md](../docs/DEVELOPMENT.md#in-the-program-itself). Memory for folders comes from the firmware's heap, 256 KB at most.
 
 ## Cost
 

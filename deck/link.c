@@ -92,24 +92,26 @@ static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ex
     }
 }
 
-static int mate_fetch(u32 server, u32 message);     /* mate.c */
-static int cards_fetch(u32 server, u32 message);    /* cards.c */
-static int art_fetch(u32 server, u32 message);      /* cover.c */
+static void mate_fetch(u32 server, u32 message);     /* mate.c */
+static void cards_fetch(u32 server, u32 message);    /* cards.c */
+static void art_fetch(u32 server, u32 message);      /* cover.c */
 
-/* in the task that talks to other players, in place of REQUEST; for tracks on this player's stick too */
-int ui_link(u32 server, u32 message)
+static void link_ours(u32 server, u32 message)      /* a message of our own */
 {
-    u32 type = R32(message + 36u), source = R32(message + 44u), id = R32(message + 48u);
-    if (type == 99u) return mate_fetch(server, message);
-    if (type == 98u) return cards_fetch(server, message);
-    if (type == 97u) return art_fetch(server, message);
-    link.busy = ui_on == 1 && source & 255u;
-    link.source = source; link.id = id;
-    int r = ((int (*)(u32, u32))REQUEST)(server, message), fails = 0;
-    if (type != LAST || !link.busy) return r;
+    u32 type = R32(message + 36u);
+    if (type == 99u) mate_fetch(server, message);
+    else if (type == 98u) cards_fetch(server, message);
+    else art_fetch(server, message);
+}
+
+static void link_waves(u32 server, u32 none)        /* after the firmware's last question about a track */
+{
+    u32 source = link.source, id = link.id;
+    int fails = 0;
+    (void)none;
     link.load++;
     u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
-    if (!player) { link.busy = 0; return r; }
+    if (!player) return;
     int rgb = own(OWN_WAVE) == AS_RGB;
     for (int step = 0; step < 2 && !fails; step++) {
         far_t *f = (far_t *)((u32 (*)(u32))MALLOC)(sizeof *f), *old;
@@ -127,8 +129,18 @@ int ui_link(u32 server, u32 message)
         swap(&link.fresh, (u32)f);
         if (done) link.busy = 0;
     }
-    link.busy = 0;
     drop(player);
+}
+
+/* in the task that talks to other players, in place of REQUEST; for tracks on this player's stick too */
+int ui_link(u32 server, u32 message)
+{
+    u32 type = R32(message + 36u), source = R32(message + 44u);
+    if (type - 97u < 3u) { SAFELY(IN_LINK, link_ours, server, message); return 0; }
+    link.busy = ui_on == 1 && source & 255u;
+    link.source = source; link.id = R32(message + 48u);
+    int r = ((int (*)(u32, u32))REQUEST)(server, message);
+    if (type == LAST && link.busy) { SAFELY(IN_LINK, link_waves, server, 0); link.busy = 0; }
     return r;
 }
 

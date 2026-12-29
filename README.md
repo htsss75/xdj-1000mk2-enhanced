@@ -164,7 +164,10 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | New screens in several languages | ⬜ | ⬜ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ⏳ |
 | Your own start-up picture, up to 800 × 356 | ✅ | ⏳ |
+| A way back at any time: hold SHORTCUT while the player starts, and the original screens stay until you switch it off | ✅ | ⏳ |
+| A way back for good: the official 1.45 update installs over this one like any other, even after an installation that was cut short | ✅ | ⏳ |
 | More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ⏳ |
+| If this firmware ever makes a mistake, the music plays on: the player goes back to the original screens by itself instead of freezing | ✅ | ⏳ |
 | Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
 | **An update you can install** | ⬜ | ⬜ |
