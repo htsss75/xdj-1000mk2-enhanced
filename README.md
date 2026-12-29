@@ -128,6 +128,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Whole covers next to the tracks, instead of a slice | ✅ | ⏳ |
 | BPM and key in columns of their own, in every list of tracks | ✅ | ⏳ |
 | Keys that match the track you are playing, in green | ✅ | ⏳ |
+| Search results in the same look, BPM and key included | ✅ | ⏳ |
 | Length of the tracks in the lists | ⬜ | ⬜ |
 | Choice of columns | ⬜ | ⬜ |
 | Full-screen lists | ⬜ | ⬜ |
@@ -156,7 +157,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | Clear reasons when a track won't load, or when an emergency loop starts | ⬜ | ⬜ |
 | **An update you can install** | ⬜ | ⬜ |
 
-The keyboard for a search, INFO and the UTILITY menu still look and work as they do on the original. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+The search keyboard, the INFO screen of the loaded track and the UTILITY menu are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Questions
 

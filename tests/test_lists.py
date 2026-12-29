@@ -393,14 +393,79 @@ def test_the_pads_wait_under_a_list(browse, look):
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 0, "no pads", 3)
 
 
-def test_search_is_the_original(browse, look):
+def test_search(browse, look):
+    """what is found looks as in every list, five lines of it; the keyboard under it is the original's, and so is what it does"""
+    def found(*titles, at):
+        """these are the lines, from the first that is seen"""
+        out = []
+        for i in range(5):
+            t = titles[i] if i < len(titles) else ""
+            bpm, k = ON_STICK.get(t, ("", ""))
+            r = next((r for r in range(1, 8) if text(browse, r) == t), 0) if t else 0
+            y, x, want = look.list_line(i + 1, written(t), H_NOTE if t in ON_STICK else PERSON, t == at, bpm=bpm if t else None, key=k, goes=t in ON_STICK and goes(browse, r),
+                                        loaded=bool(r) and browse.u32(CELL + 0x220 * r - 0x18) == 2)
+            out.append((y, slice(x.start + 40, x.stop), want[:, 40:]))
+        return out
+
+    def typed(keys, n):
+        for x, y in keys:
+            browse.touch(x, y, 150)
+            time.sleep(.6)
+        browse.wait(lambda: browse.u32(TOTAL) == n, f"{n} results", 5)
+        time.sleep(.5)
+    N, I, G, H, A, CLEAR = (466, 438), (532, 350), (367, 394), (433, 394), (103, 394), (737, 394)
     browse.touch(*category(SEARCH), 150)
     browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)
+    time.sleep(1)
+    shows(browse, look.categories(CATEGORIES[2:], SEARCH, rows=5), look.list_bar(0, 0, 5))
+    keyboard = browse.screen()[325:]
+    typed([N, I, G, H], 2)
+    shows(browse, look.list_title("NIGH|", SEARCH), look.list_head("Results   1 / 2", "bpm"), look.list_bar(0, 2, 5), *found("Midnight Drive", "Night Bus", at="Midnight Drive"))
+    assert np.array_equal(browse.screen()[325:], keyboard)
+    turn(browse, 1)
+    shows(browse, look.list_head("Results   2 / 2", "bpm"), *found("Midnight Drive", "Night Bus", at="Night Bus"))
+    typed([CLEAR], 0)
+    browse.touch(*A, 150)
+    browse.wait(lambda: browse.u32(TOTAL) > 5, "many results", 5)
     time.sleep(.6)
-    assert (browse.screen() != look.background)[look.still()].mean() > .1
-    browse.touch(51, 262)
-    browse.wait(lambda: browse.u32(KEYBOARD) != 1 and name(browse) == "USB", "our list again", 5)
-    shows(browse, look.list_title("USB", USB))
+    n = browse.u32(TOTAL)
+    turn(browse, 5)                                                             # the sixth: the lines move by one
+    browse.wait(lambda: cursor(browse) == 5, "the sixth line", 3)
+    names = [text(browse, r) for r in range(1, min(n, 7) + 1)]
+    first = browse.u32(TOP)
+    shows(browse, look.list_bar(1, n, 5), look.list_head(f"Results   6 / {n}", "bpm"))
+    assert names[5 - first] and not browse.u32(browse.u32(PAGE))
+    browse.touch(*SHORTCUT, 150)                                                # there is no room for a page
+    time.sleep(.8)
+    assert not browse.u32(browse.u32(PAGE)) and browse.u32(KEYBOARD) == 1
+    drag(browse, *[(400, 200 + 10 * i) for i in range(11)])                     # and back down with a finger
+    browse.wait(lambda: cursor(browse) == 0, "the first line", 3)
+    typed([CLEAR], 0)
+    typed([N, I, G, H], 2)
+    browse.touch(*line(2), 120)
+    browse.wait(lambda: cursor(browse) == 1, "the second result", 3)
+    time.sleep(.6)
+    browse.touch(*line(2), 120)
+    browse.wait(lambda: browse.u32(MODEW) == 1 and browse.title() == "Night Bus", "the track that was found", 8)
+    browse.touch(*BROWSE)
+    browse.wait(lambda: browse.u32(MODEW) == 2, "the list again", 4)
+
+
+def test_out_of_a_search(browse, look, layout):
+    """by a category, by BACK and by the buttons at the top. The third place has the fifth category there"""
+    for spot, there in ((category(CATEGORIES[2]), lambda: browse.u32(MODEW) == 2 and browse.u32(KEYBOARD) != 1), (BACK, lambda: browse.u32(KEYBOARD) != 1), (WAVEFORM, lambda: browse.u32(MODEW) == 1)):
+        browse.wait(lambda: browse.u32(MODEW) == 2, "a list", 4)
+        browse.touch(407, 26, 150)
+        browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)
+        time.sleep(1)
+        browse.touch(*spot, 150)
+        browse.wait(there, "to be out", 6)
+        time.sleep(.8)
+        if browse.u32(MODEW) == 2:                                              # all seven categories, where the keyboard was
+            shows(browse, look.categories(CATEGORIES, PLAYLIST if spot != BACK else SEARCH, spot == BACK))
+        else:
+            browse.wait(lambda: np.array_equal(browse.screen()[477:], layout.background[477:]), "the playing screen down to its last row", 3)
+            browse.touch(*BROWSE)
 
 
 def test_a_stick_that_is_pulled_out(start, look):
@@ -452,3 +517,10 @@ def test_a_list_costs_little(start, tmp_path):
     turn(player, line_of(coverstick.ARTIST["Test Artist Three"]) - player.chosen()[0])
     time.sleep(2)
     measured(80_000, 1_600)
+    player.touch(407, 26, 150)                              # a search, with the original's keyboard drawing as it always did
+    player.wait(lambda: player.u32(KEYBOARD) == 1, "the keyboard", 6)
+    time.sleep(1)
+    player.touch(532, 350, 150)
+    player.wait(lambda: player.u32(TOTAL), "results", 5)
+    time.sleep(2)
+    measured(40_000, 1_200)

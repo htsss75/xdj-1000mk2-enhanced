@@ -66,7 +66,7 @@ void ui_touch(int *x, int *y)
         down = R32(CLOCK);
         const hit_t *h = (const hit_t *)(BLOB + (on ? s->hits : v->hits)), *end = h + (on ? s->nhits : v->nhits);
         pen = 1;
-        if (!now) return;
+        if (!now || (now == 2u && py >= KEYS_TOP && typing())) return;          /* a finger on the firmware's keyboard */
         pen = 2;
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;

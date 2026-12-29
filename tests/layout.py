@@ -272,7 +272,7 @@ class Layout:
         place = slice(y, e), slice(g["x"], g["sort"] - 2 if right == "info" else g["end"])
         return (*place, out[place])
 
-    def categories(self, numbers, now=None, cursor=False):
+    def categories(self, numbers, now=None, cursor=False, rows=7):
         """the left column with these. now: the one it is in; cursor: it is the list itself"""
         g, cats, f, c, marks = self.geometry()
         out = np.zeros((480, 800), np.uint16)
@@ -285,17 +285,17 @@ class Layout:
                 x = (wide - size) // 2 & ~1
                 self._say(out, f["large"], 0, x, y + 30, (x, y + 3, x + size, y + 31), ink, chr(marks[n][0]))
                 self._say(out, f["labels"], 1, wide // 2, y + 39, (0, y + 31, wide, e), ink, marks[n][3])
-        place = slice(cats[0], cats[7]), slice(0, g["cats_end"])
+        place = slice(cats[0], cats[rows]), slice(0, g["cats_end"])
         return (*place, out[place])
 
-    def list_bar(self, top, total):
+    def list_bar(self, top, total, rows=7):
         """the bar at the right: which part of the list is seen"""
         g, _, _, c, _ = self.geometry()
-        high = 7 * g["high"]
+        high = rows * g["high"]
         out = np.full((high, g["bar_wide"]), c["panel"], np.uint16)
-        if total > 7:
-            size = max(high * 7 // total, 30)
-            at = (high - size) * min(top, total - 7) // (total - 7)
+        if total > rows:
+            size = max(high * rows // total, 30)
+            at = (high - size) * min(top, total - rows) // (total - rows)
             out[at:at + size] = c["thumb"]
         return slice(g["y"], g["y"] + high), slice(g["bar"], g["bar"] + g["bar_wide"]), out
 

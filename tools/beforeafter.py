@@ -9,7 +9,7 @@ Each picture is taken at the same step of the same story: a stick with keys and 
 memory point alone and one on a hot cue, then playing, stopped, another zoom, a finger
 on the overview while playing, and a loop with AUTO CUE on. selector: a loop with TAG TRACK and the rotary selector. pads: then PERFORM, with
 hot cues, a loop, beat jumps and deleting. screens: the other screens (BROWSE, MENU...). lists: a stick with more tracks, all of
-them, sorted by BPM, by key, and the window for that. settings: UTILITY there, our page SHORTCUT here. colours: the three
+them, sorted by artist, BPM and key, the window for that, and a search. settings: UTILITY there, our page SHORTCUT here. colours: the three
 looks of our waveform, next to the only one there. title: hidden. end: the last 30 seconds. exfat: an exFAT stick is put in and a track loaded from it.
 link: a track from the stick of a second, linked player, which has the original firmware on both sides. sync: that one
 is the tempo master and plays a track of its own, ours follows it with its slider elsewhere. other: both play the same
@@ -51,12 +51,12 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
 OURS = {2: (110, 26), 3: (209, 26)}                                                               # and where that is on ours
-SONGS, SORT_LINE = 0x83, {"ARTIST": 3, "BPM": 5, "KEY": 7}
+SONGS, SEARCH, SORT_LINE = 0x83, 0x91, {"ARTIST": 3, "BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
          "pads": ("pads", "pads-boucle", "pads-beat-jump", "pads-effacer"),
          "screens": ("perform", "perform-beat-jump", *(n for n, *_ in OPEN[1:])),
-         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite"),
+         "lists": ("liste-premier-niveau", "liste-morceaux", "liste-plus-loin", "liste-info", "liste-tri", "liste-par-artiste", "liste-par-bpm", "liste-par-tonalite", "liste-recherche"),
          "settings": ("reglages", "reglages-changes", "reglages-lecture"),
          "colours": ("couleurs-3band", "couleurs-rgb", "couleurs-blue"),
          "title": ("titre-cache",), "end": ("fin-du-morceau",),
@@ -360,6 +360,15 @@ def run(build, out, folder, covers, exfat, demo, parts):
             turn(SORT_LINE[by] - line(1))
             key("0x11:0x01", 3, 300)
             shot(step)
+        key("0x13:0x04", 3)
+        while deck.peek(cell + 0x220 * line() - 0x14)[0] & 255 != SEARCH:
+            turn(1)
+        key("0x11:0x01", 3, 300)
+        for letter in ((199, 350), (265, 350)):         # E, R: the keyboard is the same one on both sides
+            deck.touch(*letter)
+            time.sleep(1.5)
+        turn(3)
+        shot("liste-recherche")
 
     def settings():
         """as the player comes; then QUANTIZE by the half beat, the time played, and the key as 8A (ours only)"""

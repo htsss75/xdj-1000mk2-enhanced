@@ -71,12 +71,14 @@ static u32 driving(void) { return way.what && R32(CLOCK) - way.since < GIVE_UP; 
 
 static int cursor(void) { u32 r = chosen_line(sorting() ? 1 : 0); return r ? (int)(line_top() + r) - 1 : -1; }
 
+static u32 top_now(void) { return sorting() ? 0 : top_seen(); }      /* the first line that is seen */
+
 static void drive_to(int line, u32 push)
 {
     int last = (int)line_count() - 1;
     if (last < 0) return;
     if (drive.to < 0) {
-        drive.at = cursor(); drive.top = (int)line_top();
+        drive.at = cursor(); drive.top = (int)top_now();
         if (drive.at < 0) return;
     }
     drive.to = line < 0 ? 0 : line > last ? last : line;
@@ -85,25 +87,25 @@ static void drive_to(int line, u32 push)
 
 static void drive_top(int top)      /* the list moves so that this line is the first: the cursor pushes at the edge */
 {
-    int most = (int)R32(TOTAL) - (int)LINES;
+    int rows = (int)rows_seen(), most = (int)R32(TOTAL) - rows;
     top = top > most ? most : top;
     if (top < 0) top = 0;
-    int now = drive.to < 0 ? (int)R32(TOP) : drive.top;
-    if (top > now) drive_to(top + (int)LINES - 1, 0);
+    int now = drive.to < 0 ? (int)top_now() : drive.top;
+    if (top > now) drive_to(top + rows - 1, 0);
     else if (top < now) drive_to(top, 0);
 }
 
 static void drive_step(u32 now)
 {
     if (drive.to < 0) return;
-    int left = drive.to - drive.at, much = left < 0 ? -left : left;
+    int rows = (int)rows_seen(), left = drive.to - drive.at, much = left < 0 ? -left : left;
     if (much) {
         int d = much >= 15 ? much / 5 > 100 ? 100 : much / 5 : much > 1 ? 2 : 1, lines = d > 2 ? 5 * d : d;
         if (left < 0) d = -d, lines = -lines;
         knob.kept = (u8)(knob.kept - d);
         drive.at += lines;
         if (drive.at < drive.top) drive.top = drive.at;
-        if (drive.at > drive.top + (int)LINES - 1) drive.top = drive.at - (int)LINES + 1;
+        if (drive.at > drive.top + rows - 1) drive.top = drive.at - rows + 1;
         drive.sent = now;
         return;
     }
@@ -115,7 +117,7 @@ static void drive_step(u32 now)
         drive.push = 0;
         return;
     }
-    if (is >= 0) { drive.at = is; drive.top = (int)line_top(); }
+    if (is >= 0) { drive.at = is; drive.top = (int)top_now(); }
     drive.sent = now;
 }
 
@@ -163,7 +165,7 @@ static int way_touch(int *x, int *y)
 
 static int tip_down(const hit_t *h, int x, int y)
 {
-    tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)R32(TOP);
+    tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)top_seen();
     tip.moved = tip.lifted = 0;
     tip.hit = h;
     return 1;
@@ -186,10 +188,10 @@ static void tip_step(u32 now)
         return;
     }
     if (h->byte == ROW) {
-        if (!tip.moved && (far > PLAIN_TAP || far < -PLAIN_TAP)) { tip.moved = 1; tip.top0 = (int)R32(TOP); tip.y0 += far > 0 ? PLAIN_TAP : -PLAIN_TAP; far = tip.y - tip.y0; }
+        if (!tip.moved && (far > PLAIN_TAP || far < -PLAIN_TAP)) { tip.moved = 1; tip.top0 = (int)top_seen(); tip.y0 += far > 0 ? PLAIN_TAP : -PLAIN_TAP; far = tip.y - tip.y0; }
         if (tip.moved && !seen.first) drive_top(tip.top0 - (far + (far < 0 ? -g->high / 2 : g->high / 2)) / g->high);
     } else if (h->byte == SCROLL && !seen.first) {
-        int most = (int)R32(TOTAL) - (int)LINES, high = (int)LINES * g->high - 30, at = tip.y - g->y - 15;
+        int rows = (int)rows_seen(), most = (int)R32(TOTAL) - rows, high = rows * g->high - 30, at = tip.y - g->y - 15;
         if (most > 0) drive_top((at < 0 ? 0 : at > high ? high : at) * most / high);
     }
     if (!tip.lifted) return;
@@ -199,10 +201,10 @@ static void tip_step(u32 now)
         if (seen.info && tip.x >= g->sort) return;               /* what is told there is of the line that is chosen already */
         int r = (tip.y0 - g->y) / g->high;
         if (seen.first) { if (seen.chosen) way_start(seen.chosen, now); return; }     /* what is in the chosen category */
-        if (tip.y0 < g->y || r >= (int)LINES || r >= (int)R32(TOTAL)) return;
-        drive_to((int)R32(TOP) + r, !seen.tracks || chosen_line(0) == (u32)r + 1u);
+        if (tip.y0 < g->y || r >= (int)rows_seen() || (r += seen.from) >= (int)R32(TOTAL)) return;       /* one of the firmware's seven */
+        drive_to((int)R32(TOP) + r, !seen.tracks || !is_track(picture_no(0, (u32)r + 1u)) || chosen_line(0) == (u32)r + 1u);
     } else if (h->byte == CATEGORIES) {
-        for (u32 i = 0; i < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i], now); break; }
+        for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
     } else if (h->byte == JUMPTO) way_start(h->mask, now);
 }
 

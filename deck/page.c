@@ -78,6 +78,7 @@ static u32 page_turn(void)
 {
     u32 ask = page_ask;
     if (ask) { page_ask = 0; set(ask >> 8 & 255u, ask & 255u); }
+    if (shown_keys) page_want = 0;              /* no room for one over the keyboard */
     if (ui_page == page_want) return 0;
     int high = sheet(1)->rows, old = ui_page ? sheet(ui_page)->top : high;      /* all end in the same row */
     ui_page = page_want;

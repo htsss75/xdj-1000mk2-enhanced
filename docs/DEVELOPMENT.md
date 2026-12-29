@@ -33,7 +33,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues in their colours, with DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
 | BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key, and one for what the list is sorted by if that is something else, the bar at the right, the window SORT, and INFO's panel about the chosen track. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
 | A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere | |
-| The keyboard of SEARCH and the windows of the original keep their look | |
+| SEARCH: what is found, in the same lines as every list, five of them; BPM and key as well, and the cover of a line once the cursor has been on it, which is when the firmware reads it | The keyboard under them is the original's, and so are the other windows |
 
 The emulated tempo slider sends nothing until something moves it (`slider()` in [tests/conftest.py](../tests/conftest.py)). Until then a player that follows another one in the emulator runs at -100 %, with the original firmware too. The tempo master was checked with two linked players in the emulator; a mixer or rekordbox as the master only with values put in the firmware's memory.
 
@@ -74,6 +74,8 @@ For a track on another player the firmware does not ask for the cover by its nam
 [deck/shift.c](../deck/shift.c) is the main processor's part of the key shift: the buttons, KEY SYNC, and the number of semitones, which goes to the sound processor with the tempo. The rest is code for the sound processor, [keyshift/](../keyshift/).
 
 [deck/lists.c](../deck/lists.c) is BROWSE and TAG LIST. The firmware keeps what its list shows in one place in memory, seven lines at a time, and goes on doing all the work: reading the database, sorting, following the selector. Its own drawing is held back; each line of ours has a sum of all it shows, and only the lines whose sum changed are painted. Covers are made small once and the last 48 are kept.
+
+In SEARCH the lower third of the display belongs to the firmware's keyboard. Each of its command lists draws one thing; those that draw below row 320 are sent, the others are held back, and we paint nothing down there. The firmware's list still has seven lines, of which we show five, so the lines move when the cursor leaves those five.
 
 [deck/facts.c](../deck/facts.c) finds BPM and key for lists that do not have them. The firmware's task for lists knows the number of each track that is seen, so we ask the database about it, the same question as for LINK INFO: one track at a time, only lines that are seen, and only when the list stands still. The last 64 answers are kept, and one counts only if the title in it is the one in the line.
 

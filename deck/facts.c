@@ -20,6 +20,7 @@
 #define NO_REPLY 300u               /* pictures, for an answer */
 
 typedef struct { u32 source, id, sum, used; u16 bpm, key[9]; } fact_t;      /* bpm x10. Both empty: there is nothing to know */
+static int is_track(u32 number);    /* lists.c. What SEARCH finds is mixed */
 static fact_t fact[FACTS];
 static struct {
     u32 source, id, sum, since;     /* what has been asked for; id 0 = nothing */
@@ -90,7 +91,7 @@ static void facts_step(u32 line)
     if (!source) return;
     for (u32 i = 0; i <= LINES; i++) {
         u32 r = i ? i : line, at = r ? item(r) : 0, sum;
-        if (!at || fact_of(source, R32(at), sum = title_sum(at + 0x14u))) continue;
+        if (!at || (typing() && !is_track(R32(at + 4u) & 0xFFu)) || fact_of(source, R32(at), sum = title_sum(at + 0x14u))) continue;
         facts.source = source; facts.id = R32(at); facts.sum = sum; facts.since = now;
         link_send(DETAILS, 0, source, facts.id);
         return;

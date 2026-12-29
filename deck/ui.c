@@ -37,6 +37,7 @@ typedef unsigned int u32;
 #define MODEW    0x13BCB740u        /* screen: 1 playing, 2 browse, 3 tag list, 4 info, 7 perform */
 #define POPUP    0x0DA77D90u        /* 8 = a window such as MENU's is open; the firmware hides its waveform then */
 #define KEYBOARD 0x0DA77DB0u        /* 1: SEARCH's is up, in BROWSE */
+#define KEYS_TOP 320                /* the first row of it */
 #define WINDOWIS 0x0DA78F04u        /* u16, what the window is: the picture of its title, 0xA6 = SORT */
 #define UILAYER  0x0B613A00u        /* the firmware's UI picture, 800 px a row */
 #define TITLE    0x0DA77E0Eu        /* UTF-16: what the header of the firmware's screen says */
@@ -139,9 +140,10 @@ static inline __attribute__((always_inline)) u32 screen_now(void)
     u32 m = R32(MODEW);
     if (ui_on != 1 || B->magic != 0x31304B44u) return 0;
     if (R8(POPUP) & 8u) return m == 2u && R16(WINDOWIS) == 0xA6u ? 2u : 0;      /* of the windows only SORT in a list is ours */
-    return m == 1u ? 1u : m == 3u || (m == 2u && R32(KEYBOARD) != 1u) ? 2u : 0;
+    return m == 1u ? 1u : m == 3u || m == 2u ? 2u : 0;
 }
 static u32 screen(void) { return screen_now(); }
+static int typing(void) { return R32(KEYBOARD) == 1u && R32(MODEW) == 2u; }        /* SEARCH: the keyboard is the firmware's, what is above it ours */
 static int active(void) { return screen() == 1u; }
 
 /* ------------------------------------------------------------- painting -- */
@@ -471,7 +473,8 @@ static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page >= P
 
 /* a page covers these rows. Noted once a picture: what is asked for every value and lamp has to be quick */
 static int under, below;
-static int covered(int y) { return y >= under && y < below; }
+static u32 shown_keys;              /* the keyboard is under what is painted */
+static int covered(int y) { return (y >= under && y < below) || (shown_keys && y >= KEYS_TOP); }
 
 static void lamps(void)
 {
@@ -544,10 +547,12 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     ending = near_end(n.len, pos);
     mate_frame(moves, n.tempo);
     shift_frame();
-    if (painted != view + 1u) {
+    u32 keys = view && typing(), what = view + 1u + 2u * keys;
+    if (painted != what) {
         page_want = view ? 0 : pads;
         up = view;
-        picture(0, 0, 800, 480);
+        shown_keys = keys;
+        picture(0, 0, 800, keys ? KEYS_TOP : 480);
         ui_page = 0;                        /* the pads come over it, below */
         for (int i = 0; i < MAXF; i++) last[i] = 0;
         shown[0] = shown[1] = 0;
@@ -559,7 +564,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
         lists_renew();
         cover.drawn = !cover.there;
         settled = ui_count[0] + SETTLE;     /* for some pictures the texts are still those of the other screen */
-        painted = view + 1u;
+        painted = what;
         ui_count[1]++;
     }
     unglow();
@@ -587,7 +592,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
         if (ui_page) pads_paint(turned);
         cover_paint(); stem_paint();
     }
-    over_paint();
+    if (!keys) over_paint();
 }
 
 /* ------------------------------------------------------- command lists -- */
@@ -678,6 +683,18 @@ static int composes(u32 req)
     return w[13] == 0x4Cu && (w[14] & 0x1FFFFFFFu) == UILAYER && w[27] >> 24 == 0x82u && w[29] == 0x032001E0u;
 }
 
+/* one that draws the keyboard: a key's picture, or the black under all of them. Each list draws one thing */
+static int on_keyboard(u32 req)
+{
+    volatile u32 *w = (volatile u32 *)R32(req);
+    u32 end = R32(req - 4u);
+    if (((u32)w >> 29) != 5u || end <= (u32)w) return 0;
+    u32 n = (end - (u32)w) >> 2;
+    if (n == 37u && w[27] >> 24 == 0x82u) return (s16)w[31] >= KEYS_TOP;
+    if (n == 23u && w[15] >> 24 == 0xA0u) return (s16)w[20] - (s16)(w[19] >> 16) >= KEYS_TOP;      /* its middle, half its height */
+    return 0;
+}
+
 /* 0: the list goes out. 1: it does not, and for the firmware it is finished: the
  * same three calls as in the interrupt that ends a list. Every list sets all the
  * engine's registers it uses, so none misses one that was not sent */
@@ -687,6 +704,7 @@ int ui_flush(u32 dev, u32 req)
     u32 now = screen_now();             /* some 50 lists in every picture */
     if (!now) { painted = 0; ui_page = page_want = pads; page_ask = 0; return 0; }
     if ((R32(req + 12u) & 0x1FFFFFFFu) == UILAYER && R32(req + 32u) == 1600u) {
+        if (now == 2u && shown_keys && typing() && on_keyboard(req)) return 0;
         ((void (*)(u32))IDLE)(((u32 (*)(void))TARGET)());
         ((void (*)(u32, u32))SIGNAL)(R32(FINISHED), 1);
         ui_count[2]++;
