@@ -7,11 +7,11 @@ Some four times a second a key, the rotary selector, a finger anywhere on the sc
 then the stick pulled out and put back. The same for the original firmware with "stock" and the same SEED, but
 for what is under the finger. Ours is powered on with the whole image, see image.py. Every five minutes the stick is out
 for some seconds and the free memory noted: without a stick and a track it is the same to the byte, and has to stay
-where it was. exfat: with such a stick, scattered: its files in many pieces (ours only).
+where it was. The firmware's heap is walked through as well, see heap.py. exfat: with such a stick, scattered: its files in many pieces (ours only).
 
 At the end, how much of its stack each task has used (stacks.py). The firmware catches errors of the processor (a bad address,
 an unknown instruction) in one place, writes down what it was, and stops everything. That record is looked at all the time,
-and that of deck/rescue.c, which gets out of ours. Ends with 1 if there is one in either, if the player stops answering, if memory went away, or if a task has gone past the end of its stack.
+and that of deck/rescue.c, which gets out of ours. Ends with 1 if there is one in either, if the player stops answering, if a track never comes, if memory went away, if the heap is damaged, or if a task has gone past the end of its stack.
 """
 import json
 import os
@@ -26,6 +26,7 @@ import time
 import deck
 import demostick
 import exfatstick
+import heap
 import image
 import stacks
 import tryui
@@ -33,19 +34,23 @@ import tryui
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ERROR = 0x0D737D44                      # {what, where + 8, r15, sr, pr}: all 0 as long as nothing happened
 HEAP_FREE = 0x0C3697D0
-MODEW, POPUP, TRACK, TITLE, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA7B920, 0x0DA77E0E, 0x0DA77DB0
+MODEW, POPUP, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA77DB0
+STATE = 0x0D5B0E34                      # 0 no track, 2 one is being loaded
+MANAGER = 0x0CFCC3BC + 4 * 126          # the task that loads the tracks' sound. Its stack says where it is:
+FOREVER = range(0x09332640, 0x09332728) # here it waits for the sound processor, without an end
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 FUNNEL = 757, 74
 QUIET = 600                             # so many actions without a new track: something has got stuck
+NEVER = 30                              # seconds: a track that has not come by then does not come any more
 
 
 class Set:
     def __init__(self, ours, seed, out=print, exfat=False, scattered=False):
         self.ours, self.r, self.out, self.exfat, self.scattered = ours, random.Random(seed), out, exfat, scattered
-        self.counts, self.titles, self.actions, self.start = None, 0, 0, time.time()
+        self.counts, self.tracks, self.actions, self.start = None, 0, 0, time.time()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        self.last, self.changed = "", 0
+        self.changed, self.called = 0, None
 
     def u32(self, a):
         return deck.peek(a)[0]
@@ -55,9 +60,6 @@ class Set:
 
     def turn(self, n):
         self.sock.sendto(b"0x0e:%d:0:rot" % (n & 255), ("127.0.0.1", deck.KEYPORT))
-
-    def title(self):
-        return deck.dump(TITLE, 60).decode("utf-16-le", "replace").split("\0")[0]
 
     def error(self):
         e = struct.unpack("<5I", deck.dump(ERROR, 20))
@@ -92,17 +94,34 @@ class Set:
             deck.touch(x, y, ms)
 
     def other_track(self):
-        """from a list, by hand"""
+        """from a list, by hand; from the first level of the stick down to a track it takes some pushes"""
         if self.u32(MODEW) != 2:
             self.key(BACK)
             self.wait(lambda: self.u32(MODEW) == 2, 3)
+        if self.u32(STATE) == 0:                                    # the hand may have gone to LINK or REKORDBOX, where there is nothing
+            (tryui.original if self.ours else deck.touch)(51, 262, 120)
+            time.sleep(1)
+            for _ in range(self.r.randrange(3)):                    # out of a list that has nothing in it
+                self.key(BACK)
+                time.sleep(.5)
         for _ in range(self.r.randrange(1, 5)):
             self.turn(self.r.randrange(-3, 4))
             time.sleep(.15)
-        self.key(PUSH)
-        time.sleep(.8)
-        if self.u32(MODEW) == 2:
+        for _ in range(5):
             self.key(PUSH)
+            if self.wait(lambda: self.u32(MODEW) != 2, .8):
+                break
+
+    def stuck(self):
+        """a track is being loaded, or the sound processor waited for, and has been for too long"""
+        waits = self.u32(STATE) == 2 or self.u32(self.u32(self.u32(MANAGER) & 0x1FFFFFFF) + 0x38) in FOREVER
+        self.called = (self.called or time.time()) if waits else None
+        return self.called and time.time() - self.called > NEVER
+
+    def loads(self):
+        """counts the tracks that do come"""
+        if self.wait(lambda: self.u32(STATE) == 2, .5):
+            self.changed, self.tracks = self.actions, self.tracks + 1
 
     def stick(self):
         deck.unplug()
@@ -112,12 +131,14 @@ class Set:
 
     def act(self):
         r = self.r
-        what = r.choices(("track", "list", "play", "cue", "loop", "turn", "push", "key", "finger", "screen", "slider", "stick"),
+        what = "list" if self.u32(STATE) == 0 and r.random() < .3 else r.choices(("track", "list", "play", "cue", "loop", "turn", "push", "key", "finger", "screen", "slider", "stick"),
                          (12, 5, 8, 5, 8, 14, 4, 6, 30, 7, 4, .25))[0]
         if what == "track":
             self.key(r.choice((NEXT, NEXT, PREVIOUS)))
+            self.loads()
         elif what == "list":
             self.other_track()
+            self.loads()
         elif what == "play":
             self.key(PLAY)
         elif what == "cue":
@@ -145,9 +166,6 @@ class Set:
             self.stick()
         time.sleep(r.choice((.02, .1, .1, .3, .8)))
         self.actions += 1
-        t = self.title()
-        if t != self.last:
-            self.last, self.changed, self.titles = t, self.actions, self.titles + 1
 
     # ---- how the player is
     def settled(self):
@@ -192,16 +210,20 @@ class Set:
         memory, check, end = [], time.time(), time.time() + 60 * minutes
         while True:
             error = self.error()
-            if error or self.actions - self.changed > QUIET:
-                self.out(json.dumps(dict(failed="processor error" if error else "no new track any more", error=[hex(e) for e in error or ()], actions=self.actions,
+            stuck = self.stuck()
+            if error or stuck or self.actions - self.changed > QUIET:
+                self.out(json.dumps(dict(failed="processor error" if error else "a track that never comes" if stuck else "no new track any more", error=[hex(e) for e in error or ()], actions=self.actions,
                                          mode=self.u32(MODEW), registers=deck.Qmp().hmp("info registers")[:600])))
                 deck.shot(os.path.join(deck.RUN, "failed.png"))
                 return 1
             if time.time() > check:
+                whole = heap.walk()
+                if "damaged" in whole:
+                    self.out(json.dumps(dict(failed="the heap", actions=self.actions, **whole)))
+                    return 1
                 memory.append(self.settled())
                 frames = deck.peek(self.counts)[0] if self.ours else None
-                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, titles=self.titles, free=memory[-1], pictures=frames)))
-                self.changed = self.actions
+                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, tracks=self.tracks, free=memory[-1], pictures=frames, heap=whole)))
                 check = time.time() + 300
                 if time.time() > end:
                     break
@@ -209,7 +231,7 @@ class Set:
         deep = stacks.stacks()
         self.out(json.dumps(dict(stacks=[f"{name} {size - free}/{size}" for free, size, name, _ in deep[:8]])))
         lost = memory[len(memory) // 3] - memory[-1]            # some things are only fetched once, when they are first needed
-        self.out(json.dumps(dict(done=True, actions=self.actions, titles=self.titles, lost=lost)))
+        self.out(json.dumps(dict(done=True, actions=self.actions, tracks=self.tracks, lost=lost)))
         return int(lost > 100000 or any(gone or not free for free, _, _, gone in deep))
 
 
