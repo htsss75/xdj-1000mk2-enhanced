@@ -128,7 +128,11 @@ static u32 line_count(void) { return TOTALOF(window()); }
 static u32 line_top(void) { return TOPOF(window()); }
 static int source_level(void) { u32 n = picture_no(0, 0); return n == PIC_SOURCES || n == PIC_SOURCE_1 || n - PIC_SOURCE_2 < 4u || n == PIC_SOURCE_3; }
 static int first_level(void) { return R32(MODEW) == 2 && !typing() && category(picture_no(0, 1)); }
-static int nowhere(void) { return R32(MODEW) == 2 && !typing() && source_level() && !category(picture_no(0, 1)); }     /* LINK or rekordbox, and no stick or library chosen, or none there: it has no categories */
+static int nowhere(void)            /* LINK or rekordbox, and no stick or library chosen, or none there: it has no categories */
+{
+    u32 n = picture_no(0, 0);
+    return R32(MODEW) == 2 && !typing() && (n == PIC_SOURCES || n == PIC_SOURCE_1) && !category(picture_no(0, 1));
+}
 
 /* a text in its box, which starts and ends on an even column */
 static void say(u32 f, u32 align, int x, int base, int x0, int y0, int x1, int y1, u32 col, u32 back, char *s)

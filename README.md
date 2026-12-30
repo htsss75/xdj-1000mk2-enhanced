@@ -57,6 +57,10 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 |:---:|:---:|
 | *BPM and key of the master player, in one touch* | *What is left of the list. The button at the top right turns it on and off* |
 
+### A small menu, with the track still in view
+
+![The menu open at the top right while the track plays: UTILITY, LINK, REKORDBOX and LOAD PREVIOUS TRACK](docs/after-menu.png)
+
 ### Light, for daylight
 
 | ![The deck screen in the light theme](docs/light-playing.png) | ![A list of tracks in the light theme](docs/light-browse.png) |
