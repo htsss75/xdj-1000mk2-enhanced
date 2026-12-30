@@ -374,7 +374,7 @@ def test_the_other_players_waveform(linked, layout, other):
             return any(abs(two.u32(POSMS) + k * step - ms) < 2 * step for k in places(one, layout, state, 100) for ms in before)
         one.wait(right, f"its waveform, look {value}", 6)
     s = one.screen()
-    assert lamp(s, layout, "shows 2") == (one.u32(MASTER) != 2)
+    assert lamp(s, layout, "master is 2" if one.u32(MASTER) == 2 else "shows 2")       # orange as the tempo master, which a test before may have made it
     pause(one)                                              # the menu under the three lines goes over it
     time.sleep(1)
     s = one.screen()
