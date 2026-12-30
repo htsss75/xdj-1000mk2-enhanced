@@ -2,10 +2,13 @@
 
 # XDJ-1000MK2 Enhanced
 
-**The look of a CDJ-1500X, on the XDJ-1000MK2 you already own.**
+**The XDJ-1000MK2 you already own, with ten more years in it.**
 
-Three-colour waveforms across the whole screen, cover art, key sync and a cleaner layout.<br>
-Same player, same buttons, same rekordbox sticks.
+**See more.** The look of a CDJ-1500X: three-colour waveforms across the whole screen, the other player's above yours.<br>
+**Mix more.** Key sync, key shift, eight big hot cue pads, and lists that keep only what goes with the track playing.<br>
+**Worry less.** exFAT sticks, faults of the original firmware repaired, and 44 % less work for the processor while you play.
+
+Same buttons, same rekordbox sticks.
 
 ![The new deck screen while a track plays, with the waveform of the other player above it](docs/playing.gif)
 
