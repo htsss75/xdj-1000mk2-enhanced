@@ -38,6 +38,7 @@ MODEW, POPUP, KEYBOARD = 0x13BCB740, 0x0DA77D90, 0x0DA77DB0
 STATE = 0x0D5B0E34                      # 0 no track, 2 one is being loaded, 6 the stick is gone and a loop goes on
 MANAGER = 0x0CFCC3BC + 4 * 126          # the task that loads the tracks' sound. Its stack says where it is:
 FOREVER = range(0x09332640, 0x09332728) # here it waits for the sound processor, without an end
+STOPPED = 0x0A000000 + 4 * 26            # -> how often a lost "stop" was said again (deck/sound.c)
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 BROWSE, USB, PADS, MENU = (165, 37), (51, 262), (712, 37), (567, 37)            # on the original; the third is PERFORM
@@ -256,7 +257,7 @@ class Set:
                     return 1
                 memory.append(self.settled())
                 frames = deck.peek(self.counts)[0] if self.ours else None
-                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, tracks=self.tracks, late=self.late, free=memory[-1], pictures=frames, heap=whole)))
+                self.out(json.dumps(dict(minutes=round((time.time() - self.start) / 60, 1), actions=self.actions, tracks=self.tracks, late=self.late, stopped=self.u32(self.u32(STOPPED)) if self.ours else None, free=memory[-1], pictures=frames, heap=whole)))
                 check = time.time() + 300
                 if time.time() > end:
                     break

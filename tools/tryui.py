@@ -39,6 +39,8 @@ BEATS_PTR, BEATS = 0x09458510, 0x09452D40       # and one where they read how ma
 PAD_PTR, PAD = 0x080FA760, 0x09550C36           # in the table of the playing screen's buttons: MEMORY's function
 GIVE_PTR, GIVE = 0x09382C34, 0x0942FD6E         # all memory is given back through this one
 WORDS_PTR, WORDS = 0x0959A070, 0x095A44C6       # the texts of the stick's database come through this one
+TAKEN_PTRS = 0x093328A4, 0x09332B4C, 0x09333A54, 0x0933C13C, 0x0933DB98, 0x0933EF68, 0x09340848, 0x09341DA8, 0x0934287C, 0x09342E28, 0x093432A8
+TAKEN = 0x0931B7DA                              # has the sound processor taken the "load"? Asked until it has
 # instructions that change: (where, before, after).
 # jumps of 32 beats: they are in the table already, but the numbers after the 16s are refused; and in a loop none over 4 is done
 PATCHES = (0x09490C5E, b"\x09\xe5", b"\x0b\xe5"), (0x09490D26, b"\x04\xe2", b"\x20\xe2"), \
@@ -81,8 +83,8 @@ def parts(out):
 def changes(parts):
     """[(where, what is there in 1.45, what comes there)] in the firmware: the pointers that lead to ours, and PATCHES. The
     playing screen's is the last"""
-    magic, entry, text, _, _, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys, section, beats, lend, fault, _, read, give, _, named = \
-        struct.unpack_from("<25I", parts[0][2])
+    magic, entry, text, _, _, load, wave, touch, panel, header, _, link, beat, tempo, pad, keys, section, beats, lend, fault, _, read, give, _, named, taken = \
+        struct.unpack_from("<26I", parts[0][2])
     assert magic == 0x31304B44
     out, words = [], [(ptr, LOAD, lend) for ptr in LEND_PTRS] + [(ptr, LOAD, read) for ptr in READ_PTRS]
     for _, _, code in parts[2:]:
@@ -93,6 +95,7 @@ def changes(parts):
     words += [(LOAD_PTR, LOAD, load), (LOAD_PTR2, LOAD, load), (WAVE_PTR, WAVE, wave), (TOUCH_PTR, TOUCH, touch), (PANEL_PTR, PANEL, panel),
               (HEADER_PTR, HEADER, header), (LINK_PTR, LINK, link), (BEAT_PTR, BEAT, beat), (TEMPO_PTR, TEMPO, tempo), (PAD_PTR, PAD, pad),
               (KEYS_PTR, KEYS, keys), (FAULT_PTR, FAULT, fault), (BEATS_PTR, BEATS, beats), (GIVE_PTR, GIVE, give), (WORDS_PTR, WORDS, named),
+              *((ptr, TAKEN, taken) for ptr in TAKEN_PTRS),
               *((ptr, SECTION, section) for ptr in SECTION_PTRS),
               (TEXT_PTR, TEXT, text), (FLUSH_PTR, FLUSH, entry)]
     return out + list(PATCHES) + [(at, struct.pack("<I", old), struct.pack("<I", new)) for at, old, new in words]

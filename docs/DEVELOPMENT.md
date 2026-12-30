@@ -151,6 +151,12 @@ All tasks take their memory from one heap, and only the one that has its lock ma
 
 `ui_give()` in [deck/heap.c](../deck/heap.c) comes in place of the function that gives memory back. Refused, it puts the memory aside, and the next one that gets the lock gives that back too. [tests/test_heap.py](../tests/test_heap.py) shows both, the original's way and ours. [tools/heap.py](../tools/heap.py) walks through the whole heap of a running player and says whether it is still whole; `soak.py` does that every five minutes.
 
+### A "stop" that gets lost
+
+To load a track, the main processor tells the sound processor to stop, waits until it has, and sends "load". When the sound processor has run out of music, though, it waits and goes on by itself: it looks whether it waits, does a few other things, then writes that it goes on. A "stop" that arrives between the two is answered and then written over, and "load" is only taken by a sound processor that has stopped. Depending on where it was in the loading, the player then says that a track cannot be played though nothing is wrong with it, or stays at "Now loading" until it is switched off.
+
+That is in the original's program. It came up by itself twice in our endurance runs, in thousands of tracks changed as fast as a hand can; both times the player stayed at "Now loading". On the original we have only seen it provoked, never by itself. `ui_taken()` in [deck/sound.c](../deck/sound.c) comes in place of the question whether the "load" has been taken: after a third of a second without it, the sound processor is told to stop once more, and the track comes. [tests/test_sound.py](../tests/test_sound.py) loses a "stop" on purpose, on the original and on ours. `soak.py` counts how often ours had to help.
+
 ### Cost
 
 The player dates from 2016, so every feature is measured. Per picture, on the same tracks, in the emulator:

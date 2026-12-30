@@ -553,6 +553,7 @@ static void lamps(void)
 
 #include "wave.c"
 #include "heap.c"
+#include "sound.c"
 #include "over.c"
 #include "cover.c"
 #include "touch.c"

@@ -36,6 +36,8 @@ _ui_head:
         .long   _ui_give                /* plain C, in place of what gives memory back, see heap.c */
         .long   _ui_late                /* what that has put aside */
         .long   _ui_words               /* plain C, in place of what takes a text out of the database */
+        .long   _ui_taken               /* plain C, in place of what asks whether the sound processor has taken a command, see sound.c */
+        .long   _ui_stopped             /* how often that had to help */
 
         .macro  hook name, func, stock, done
         .global \name
