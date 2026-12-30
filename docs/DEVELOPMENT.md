@@ -25,7 +25,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | LINK INFO, opened by holding INFO as on the original: a card for each other player with its track's cover, title, artist and key, its tempo as it plays, and whether it plays, is the master or follows | Players other than the XDJ-1000MK2, and rekordbox on a computer: not tried |
 | QUANTIZE with its beat value, SLIP, SYNC, MASTER and MASTER TEMPO lamps, A.HOT CUE and A.CUE, ZOOM / GRID (hold the rotary selector to change), messages such as "SYNC ON" or "EMERGENCY LOOP" | |
 | Loop length in beats, orange in a loop and grey after it; the CALL buttons then show 1/2X and 2X, which is what they do in a loop | |
-| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. A finger on the time turns it from what is left to what has played and back, on the tempo it changes the range. MEMORY and DELETE (cue points) are on our PERFORM page only | A patched `.UPD` for a real player |
+| Touch: the drawn buttons do what the original ones do, long presses included, and light up under the finger; needle search on the overview. A finger on the time turns it from what is left to what has played and back, on the tempo it changes the range. MEMORY and DELETE (cue points) are on our PERFORM page only | |
 | TAG TRACK held and the rotary selector turned: a loop's length, 1/4 to 32 beats, shown in a frame where the loop's length always is. A push starts it or ends the one that runs; turned in a loop it changes that one. TAG TRACK alone still tags, but when it is let go; a tick stands in front of the title then, as on the original | |
 | VINYL release at once, for a choice on SHORTCUT: the knob VINYL SPEED ADJUST counts for the stops only | |
 | The SHORTCUT key opens our page, and the original's when it is held (My Settings are there) | |
@@ -37,7 +37,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The lists of a stick open by themselves when it goes in and no track is loaded | |
 | When a track does not load, or an emergency loop starts: the original's message, and under it what it means ([deck/why.c](../deck/why.c)) | Messages about the player itself (`E-70..`, `E-91..`), and those that say it all already |
 | A stick with damaged analysis files: a track comes without what could not be read, and goes on playing (see below) | |
-| The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E1" | |
+| The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E2" | |
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues, with a bar of the cue's colour on each pad that has one, and DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
 | BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key, for artist and time if they are wanted, and one for what the list is sorted by if that is something else (in the artist's place), the bar at the right, the window SORT, and INFO's panel about the chosen track. The loaded track is green, those played already are in a softer green. Keys that go with the loaded track's are green too (the same, its other mode, a fifth away), on a player that is alone as well. A touch on "BPM" or "Key" above a list sorts it by that, a second one puts the order back. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
 | A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere | |
@@ -190,14 +190,16 @@ These pictures were 50 ms apart. At 30 a second a picture costs less, as what go
 
 | A second of | Original, 20 pictures | This one, 30 pictures |
 |---|---|---|
-| Playing | 109 | 69 |
-| PERFORM | 97 | 69 |
-| A list that stands still | 80 | 70 |
-| A list, scrolled by five lines a second | 89 | 72 |
+| Playing | 110 | 70 |
+| PERFORM | 98 | 70 |
+| The eight seconds after the next track is called | 102 | 67 |
+| A list of tracks that stands still | 107 | 77 |
+| A list of tracks, scrolled by five lines a second | 111 | 87 |
+| INFO about the chosen track | 117 | 73 |
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
-In memory, three things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (406,080 bytes), 48 small covers for the lists (153,600) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory, and at the heap as a whole, every five minutes.
+In memory, four things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (386,112 bytes), 48 small covers for the lists (138,624), the large cover of INFO (115,200) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory, and at the heap as a whole, every five minutes.
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 

@@ -1,7 +1,7 @@
 # Install, update, go back
 
 > [!WARNING]
-> **This has never run on a real player yet.** Everything below was tried in an emulator only. Changing the firmware is at your own risk, and never do it before a gig.
+> **This has been installed on one real player so far**, on December 30, 2026. It works there. The ways back were tried in an emulator only. Changing the firmware is at your own risk, and never do it before a gig.
 >
 > There is nothing to download yet either. This page is ready for the day there is.
 
@@ -55,7 +55,7 @@ The patcher takes the official 1.45 only, and checks its own result: you get the
 
 If it says `Connect USB storage device into top USB port.` and stays there, pull the stick out, wait five seconds and put it back in. Still nothing? Check the name of the file, that it is not in a folder, and that the stick is FAT32.
 
-The number is 1.46 only there: the player takes an update when its number is higher. Afterwards the start-up screen says **Ver 1.45 Enhanced**, and UTILITY shows **1.45 E1**: Pioneer DJ's 1.45, and the first version of Enhanced.
+The number is 1.46 only there: the player takes an update when its number is higher. Afterwards the start-up screen says **Ver 1.45 Enhanced**, and UTILITY shows **1.45 E2**: Pioneer DJ's 1.45, and the second version of Enhanced.
 
 ### The first minutes
 
@@ -88,4 +88,4 @@ An update replaces the main program only. The small program that starts the play
 
 ### The one thing nobody can promise
 
-If a firmware is complete but stops before it looks at the two buttons, neither way back would start. That is why nothing of Enhanced runs before that point except one small part that waits. In the emulator this has never happened. On a real player nobody has tried it yet: that is the risk you take.
+If a firmware is complete but stops before it looks at the two buttons, neither way back would start. That is why nothing of Enhanced runs before that point except one small part that waits. It has never happened in the emulator, nor on the one real player that has it. That is still very few players: this is the risk you take.
