@@ -2,7 +2,7 @@
 
 # XDJ-1000MK2 Enhanced
 
-**The XDJ-1000MK2 you already own, with ten more years in it.**
+**A new firmware for the XDJ-1000MK2: new screens, new ways to mix.**
 
 **See more.** The look of a CDJ-1500X: three-colour waveforms across the whole screen, the other player's above yours.<br>
 **Mix more.** Key sync, key shift, eight big hot cue pads, and lists that keep only what goes with the track playing.<br>
