@@ -232,7 +232,7 @@ This project was born from [an issue I opened](https://github.com/spotdgtl/xdj-1
 
 Thank you to:
 
-- [XDJ-1000MK2 Plus](https://github.com/spotdgtl/xdj-1000mk2-plus), for the inspiration and for saving cues to exFAT sticks;
+- [XDJ-1000MK2 Plus](https://github.com/spotdgtl/xdj-1000mk2-plus), for the inspiration and the amazing work;
 - [XDJ Mod Studio](https://github.com/inter55/xdj-mod-studio), for the method behind the new screen and its CDJ-1500X look on the XDJ-700;
 - [XDJ-1000MK2 Firmware Patcher](https://github.com/AudiEtoffe/xdj-1000mk2-firmware-patcher) by Audi Étoffe, for reading exFAT sticks;
 - [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu), the emulator that makes all of this possible, and for the way to shift the key.
