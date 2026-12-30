@@ -99,6 +99,7 @@ USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151,
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 RED, AMBER = (240, 56, 48), (190, 88, 14)
 RANGE_GREEN, RANGE_RED, RANGE_WIDE = Tone((96, 232, 56), (0, 140, 20)), Tone((255, 88, 56), (212, 40, 12)), (240, 96, 60)
+RANGE_GREY = Tone((184, 184, 184), (104, 104, 104))
 ORANGE_INK = Tone(ORANGE, (205, 88, 0))         # letters
 
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
@@ -422,12 +423,12 @@ def stick_in(s):
 
 
 def tempo_range(s, box):
-    """+-6 has a green edge, +-10 and +-16 a red one, WIDE is all red, as on Pioneer's later players"""
+    """+-6 has a green edge, +-10 a red one, +-16 a grey one, WIDE is all red, as on Pioneer's later players"""
     def looks(name, col, fill=BUTTON, ink=None):
         return lambda: s.button(*box, [name], 13, fill=fill, edge=col, col=ink or col, track=0.2)
     s.lamp("range 6", box, lambda: s.button(*box, [], fill=BUTTON), looks("\u00b16", RANGE_GREEN))
     s.lamp("range 10", box, lambda: None, looks("\u00b110", RANGE_RED))
-    s.lamp("range 16", box, lambda: None, looks("\u00b116", RANGE_RED))
+    s.lamp("range 16", box, lambda: None, looks("\u00b116", RANGE_GREY))
     s.lamp("range wide", box, lambda: None, looks("WIDE", RANGE_WIDE, RANGE_WIDE, (24, 10, 6)))
 
 
