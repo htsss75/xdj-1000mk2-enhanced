@@ -696,11 +696,12 @@ def test_the_other_player_while_cue_is_held(linked, built):
     pause(two)
     assert says(one, 6, lambda: two.key("0x10:0x02")), "it has no cue point here"
     one.wait(lambda: abs(follows(one, two, built, .1)).max() < 10, "the cue point, on a beat", 3)
-    assert says(one, 7, lambda: two.d.key("0x10:0x02:9000")), "it does not play"
-    time.sleep(4)                                           # three beats, to see how slow the emulator is
+    cue = two.u32(POSMS)
+    assert says(one, 7, lambda: two.d.key("0x10:0x02:15000")), "it does not play"
+    one.wait(lambda: two.u32(POSMS) > cue + 3.2 * 60000 / 134, "three beats, to see how slow the emulator is", 10)
     off = follows(one, two, built, 3)
     print(len(off), np.median(off), off.min(), off.max())
-    one.wait(lambda: one.bytes(SAID + 0x124 * 2 + 0x78, 1)[0] == 6, "the button let go", 12)
+    one.wait(lambda: one.bytes(SAID + 0x124 * 2 + 0x78, 1)[0] == 6, "the button let go", 18)
     assert abs(np.median(off)) < 60 and abs(off).max() < 60000 / 134
 
 
