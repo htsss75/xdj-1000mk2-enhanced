@@ -406,8 +406,8 @@ def build():
     s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
     s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
     s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    s.lamp("title hidden", (488, 35, 509, 48), lambda: eye(s, 498, 41, True), lambda: eye(s, 498, 41, False))
-    s.touch((488, 35, 509, 48), eye=True, area=(452, 14, 517, 57))
+    s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
+    s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
     x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
     for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
         area = x - 2, 0, x + w + 1, 57

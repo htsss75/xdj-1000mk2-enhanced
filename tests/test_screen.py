@@ -140,7 +140,9 @@ def test_the_eye_hides_the_title(player, layout):
     assert state(True) and np.array_equal(cover(), layout.background[6:47, 62:102])
     player.key("0x13:0x04")                                 # BROWSE, and back: all of it is painted again
     player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
+    time.sleep(.6)
+    paints = player.count("full paints")
     player.touch(*NAV["browse"][1])
-    player.wait(lambda: player.u32(MODEW) == 1 and state(True), "the playing screen, still without a title", 5)
+    player.wait(lambda: player.u32(MODEW) == 1 and player.count("full paints") > paints and state(True), "the playing screen, still without a title", 5)
     player.touch(*EYE, 150)
     player.wait(lambda: state(False), "the title", 3)
