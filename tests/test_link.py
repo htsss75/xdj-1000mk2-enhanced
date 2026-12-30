@@ -409,12 +409,12 @@ def test_the_other_player_plays(linked, layout, other):
     assert right()
 
 
-def says(one, what, press):
-    """press something on player 2 until its status says this"""
+def says(one, what, press, again=5):
+    """press something on player 2 until its status says this. again: s until the next try, longer than the button is held"""
     for _ in range(4):
         press()
         t = time.time()
-        while time.time() - t < 5:
+        while time.time() - t < again:
             if one.bytes(SAID + 0x124 * 2 + 0x78, 1)[0] == what:
                 return True
             time.sleep(.1)
@@ -697,7 +697,7 @@ def test_the_other_player_while_cue_is_held(linked, built):
     assert says(one, 6, lambda: two.key("0x10:0x02")), "it has no cue point here"
     one.wait(lambda: abs(follows(one, two, built, .1)).max() < 10, "the cue point, on a beat", 3)
     cue = two.u32(POSMS)
-    assert says(one, 7, lambda: two.d.key("0x10:0x02:15000")), "it does not play"
+    assert says(one, 7, lambda: two.d.key("0x10:0x02:15000"), again=17), "it does not play"
     one.wait(lambda: two.u32(POSMS) > cue + 3.2 * 60000 / 134, "three beats, to see how slow the emulator is", 10)
     off = follows(one, two, built, 3)
     print(len(off), np.median(off), off.min(), off.max())
