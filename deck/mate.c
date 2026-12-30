@@ -63,7 +63,7 @@ int ui_beat(u32 packet)
     if (n < 5u) {
         u32 took = now - heard[n].at;
         heard[n].before = heard[n].took;
-        heard[n].took = took < 2000u ? took : 0;
+        heard[n].took = took < 3000u ? took : 0;                /* mate_place() says it stands still after as long */
         heard[n].pitch = be32(packet + 0x54u);
         heard[n].bpm = be32(packet + 0x58u) & 0xFFFFu;
         heard[n].beat = R8(packet + 0x5Cu);
