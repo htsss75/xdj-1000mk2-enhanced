@@ -1,6 +1,7 @@
 """Everything of ours inside the main processor's program (tools/image.py), as a player would have it from power-on."""
 import os
 import subprocess
+import tempfile
 import time
 
 import bootscreen
@@ -11,6 +12,7 @@ import numpy as np
 import patch
 import pytest
 import tryui
+from PIL import Image
 from conftest import LENMS, MODEW, POSMS
 
 TENTHS = 0x13BCC010                         # the start-up picture: how many tenths of a second of its step, which step
@@ -91,6 +93,18 @@ def shot():
     return np.asarray(deck.shot(os.path.join(deck.RUN, "boot.png")).convert("RGB"), np.uint16)
 
 
+def settled():
+    """the picture once nothing has moved for three seconds: the box with the player's number blinks for the first twelve, the original's too"""
+    t, last, since = time.time(), shot(), time.time()
+    while time.time() - since < 3:
+        assert time.time() - t < 40, "it never stands still"
+        time.sleep(.1)
+        now = shot()
+        if not np.array_equal(now, last):
+            last, since = now, time.time()
+    return last
+
+
 def power_on(env, on, keys=lambda begun: None):
     """[(is ours on, is the start-up picture still there, is something of the playing screen seen)] until the playing screen is there for a second"""
     deck.start("", env)
@@ -154,11 +168,7 @@ def test_shortcut_held_leaves_the_original(built, whole, start, tmp_path):
             seen = power_on(env, int(on), hold)
             if env:
                 assert seen[-1][0] == 3
-            time.sleep(8)
-            t = time.time()
-            while pictures and not np.array_equal(pictures[0], shot()) and time.time() - t < 20:     # a number may come late
-                time.sleep(.5)
-            pictures.append(shot())
+            pictures.append(settled())
             assert deck.peek(MODEW)[0] == 1, "neither a list nor a menu opens by itself"
             if env:
                 deck.key("0x13:0x04:150")                       # BACK: the original's list
@@ -170,7 +180,11 @@ def test_shortcut_held_leaves_the_original(built, whole, start, tmp_path):
         finally:
             deck.stop()
         time.sleep(1)
-    assert np.array_equal(*pictures)
+    if not np.array_equal(*pictures):
+        for name, a in zip(("ours", "original"), pictures):
+            Image.fromarray(a.astype(np.uint8)).save(os.path.join(tempfile.gettempdir(), f"shortcut-held-{name}.png"))
+        y, x = np.nonzero((pictures[0] != pictures[1]).any(2))
+        pytest.fail(f"{len(x)} dots are others, x {x.min()} to {x.max()}, y {y.min()} to {y.max()}; see {tempfile.gettempdir()}/shortcut-held-*.png")
 
 
 def test_the_tool(built, whole, tmp_path):

@@ -4,15 +4,15 @@
   image.py BUILD OUT [PICTURE]         BUILD: the folder with ui.bin, ui.blob, exfat.bin and keyshift.bin. OUT: the program, unpacked.
                                        PICTURE: one of your own for the start-up, see bootscreen.py
   image.py --flash BUILD OUT [PICTURE] OUT: what the player's flash memory would hold, 16 MB, for the emulator (rig.py, DECK_FLASH)
+  image.py --update BUILD OUT [PICTURE] OUT: the file for a player, XDJ1KMK2.UPD. Pioneer's program is in it: keep it to yourself
 
 The original ends at 09BEB67A and its variables start at 0B000000. Nothing in it names an address in between; ours is there.
 What is between its end and ours is zeros, and so is what our code expects to be zero: a player's memory is not at power-on.
 
 The boot loader adds up the packed program, compares 16 bits, unpacks it to 08000000 and starts it. It has no other check, and
-an update has room for PACKED_END - PACKED bytes. This makes no update file and does not touch a player.
+an update has room for PACKED_END - PACKED bytes.
 """
 import os
-import re
 import struct
 import subprocess
 import sys
@@ -21,12 +21,13 @@ import tempfile
 import bootscreen
 import fw
 import tryui
+import update
 
 sys.path.append(os.path.join(fw.ROOT, "keyshift"))
 import patch  # noqa: E402
 
 VARIABLES = 0x0B000000                      # the firmware's: it clears them itself
-FLASH, PACKED, PACKED_END = 16 << 20, 0x40000, 0xF00000         # its size, where the packed program is, where what an update erases ends
+FLASH, PACKED, PACKED_END = 16 << 20, update.PACKED, update.PACKED_END
 UPDATE = os.path.join(fw.ROOT, "official-firmwares", "XDJ1KMK2.UPD")
 
 
@@ -64,20 +65,16 @@ def packed(program):
     return b
 
 
-def flash(update=UPDATE):
+def official():
+    with open(UPDATE, "rb") as f:
+        return f.read()
+
+
+def flash(whole=None):
     """what an update puts into the flash memory: the boot loader, the program for emergencies, the packed main program"""
-    with open(update, "rb") as f:
-        whole = f.read()
-    sizes = re.match(rb"(\d+)\r\n(\d+)\r\n", whole)
-    first = whole[sizes.end():sizes.end() + int(sizes[1])]
-    assert first.startswith(b"XDJ-1000MK2 MAINVer1.45"), "not the update to 1.45"
     out = bytearray(b"\xff" * FLASH)
-    for line in first[32:].split(b"\r\n"):
-        if line[:2] in (b"S1", b"S2", b"S3"):
-            b, n = bytes.fromhex(line[2:].decode()), line[1] - ord("0") + 1
-            assert sum(b) & 255 == 255 and b[0] == len(b) - 1
-            at = int.from_bytes(b[1:1 + n], "big")
-            out[at:at + len(b) - n - 2] = b[1 + n:-1]
+    for at, b in update.pieces(update.parts(whole or official())[0]):
+        out[at:at + len(b)] = b
     return bytes(out)
 
 
@@ -87,7 +84,7 @@ def ours_in(flash, program):
 
 
 if __name__ == "__main__":
-    a = [v for v in sys.argv[1:] if v != "--flash"]
+    a = [v for v in sys.argv[1:] if v not in ("--flash", "--update")]
     if len(a) not in (2, 3):
         sys.exit(__doc__)
     mine = None
@@ -97,5 +94,7 @@ if __name__ == "__main__":
     new = image(a[0], mine)
     if "--flash" in sys.argv:
         new = ours_in(flash(), new)
+    if "--update" in sys.argv:
+        new = update.ours(official(), packed(new))
     with open(a[1], "wb") as f:
         f.write(new)
