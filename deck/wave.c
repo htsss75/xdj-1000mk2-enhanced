@@ -401,10 +401,20 @@ static u32 letter(const u32 *p, u32 *col)       /* the hot cue of an entry, 8 = 
     *col = (c & 255u) == 9u ? opaque((c >> 16 & 0xF800u) | (c >> 13 & 0x7E0u) | (c >> 11 & 31u)) : p[1] & 1u ? 0x07E0u : 0xFB80u;
     return n < 0 ? 8u : (u32)n;
 }
+/* For the one the player stands on, and for one under a hot cue, the table does not say. The firmware's list does */
+#define POINTS   0x0DAACA48u        /* ten: {colour 0..35, flags: 0x40 there is one, where, end of a loop} */
+#define HUE      0x13BC9068u        /* its colours -> 0..8 */
 static u32 memory(const u32 *p, u32 *col)       /* has the entry a memory point? */
 {
-    *col = look()->memory[p[2] < 9u ? p[2] : 0];
-    return p[0] & 3u;
+    u32 c = p[2], at = ((u32)p - wave.marks) / 12u;
+    if (!(p[0] & 3u)) return 0;
+    if (p[0] & 2u || p[1] & 3u) {
+        c = 0;
+        for (u32 q = POINTS; q < POINTS + 160u; q += 16u)
+            if (R32(q + 8u) == at && R8(q + 4u) & 0x40u && R32(q) < 36u) c = R32(HUE + 4u * R32(q));
+    }
+    *col = look()->memory[c < 9u ? c : 0];
+    return 1;
 }
 
 static void stamp(u32 shape, int from, int x, int y, u32 col, int a, int b) /* rows from.., the part inside columns [a, b) */

@@ -683,7 +683,7 @@ class Layout:
             col = np.where(body, body, col)
             out[:mid, x], out[mid:, x] = col[::-1], col
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
-            letter, colour, point, cued = mark(w["marks"][i], memory)
+            letter, colour, point, cued = mark(w["marks"][i], memory, w["points"].get(int(i), 0))
             x = (int(i) << 8) // step - left - 6
             if point is not None and letter is None:
                 stamp(out, shapes[8], x, 1 if small else 6, point)
@@ -738,7 +738,7 @@ class Layout:
             whole[dy + 14:dy + 65, dx + w["needle"] - 1:dx + w["needle"] + 3] = [0, 0x07E0, 0x07E0, 0]
         letters, others = [], []
         for i in np.nonzero(w["marks"][:, 0] & ~np.uint32(0x18))[0]:
-            letter, colour, point, cued = mark(w["marks"][i], memory)
+            letter, colour, point, cued = mark(w["marks"][i], memory, w["points"].get(int(i), 0))
             x = int(i) * width // length + dx - 6
             if letter is not None:
                 letters.append((x, letter, colour))
@@ -793,14 +793,15 @@ def opaque(c):
     return 0xF83F if c == 0xF81F else c
 
 
-def mark(entry, memory):
-    """an entry of the firmware's table: hot cue or None, its colour, colour of a memory point or None, cue point?"""
+def mark(entry, memory, own):
+    """an entry of the firmware's table: hot cue or None, its colour, colour of a memory point or None, cue point? own: the number of that
+    colour in the list of memory points. The table does not have it while the player stands there, nor for one under a hot cue"""
     flags, kind, colour = map(int, entry)
     letter = [k for k, f in enumerate((0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000)) if flags & f and kind & 3]
     rgb = [colour >> s & 255 for s in (24, 16, 8)]
     return (letter[-1] if letter else None,
             opaque(rgb[0] >> 3 << 11 | rgb[1] >> 2 << 5 | rgb[2] >> 3) if colour & 255 == 9 else 0x07E0 if kind & 1 else 0xFB80,
-            memory[colour if colour < 9 else 0] if flags & 3 else None,
+            memory[own if flags & 2 or kind & 3 else colour if colour < 9 else 0] if flags & 3 else None,
             bool(flags & 4))
 
 

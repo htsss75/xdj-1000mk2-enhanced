@@ -16,11 +16,12 @@ from test_why import LOOP
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
 MEMORY, DELETE = (748, 190), (675, 190)                     # on the original screen
-HOT_A, HOT_B, CALL_BACK, CUE = (117, 228), (195, 228), (32, 93), "0x10:0x02"
+HOT_A, HOT_B, CALL_BACK, CALL_FORTH, CUE = (117, 228), (195, 228), (32, 93), (71, 93), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 STATE = 0x0D5B0E34                                      # 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point
 AT_CUE = 7
 CLOSE, PACKED, SMALL = (27, 26), 0x0D737C88, 0x0DA7AB10     # the page's cross; the settings; the firmware's overview
+POINTS, HUE = 0x0DAACA48, 0x13BC9068                    # its list of memory points; the colours they are given
 
 
 def analysis(stick, title):
@@ -41,6 +42,12 @@ def hues(f):
     return entries(f["EXT"], b"PWV5", 2) if b"PWV5" in f["EXT"] else np.zeros((0, 2), np.uint8)
 
 
+def points(player):
+    """{where: the number of its colour}, of the track's memory points"""
+    hue, them = struct.unpack("<36I", player.bytes(HUE, 144)), struct.iter_unpack("<4I", player.bytes(POINTS, 160))
+    return {at: hue[colour] for colour, is_one, at, _ in them if is_one & 0x40}
+
+
 def wave_state(player, stick, kind=BANDS):
     """of a player that is stopped"""
     f = analysis(stick, player.title())
@@ -52,7 +59,7 @@ def wave_state(player, stick, kind=BANDS):
     marks, pos = np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3), player.u32(WAVEPOS)
     waiting = (np.abs(np.nonzero(marks[:, 0] & 4)[0] - pos) < 2).any()         # at the cue point: no needle search there
     return dict(kind=kind, data=data, hue=hues(f), small=small, gain=gain, length=length, pos=pos, zoom=player.u32(WAVEZOOM),
-                head=WHITE if waiting else RED, marks=marks, bar=SOON if player.u32(LENMS) - player.u32(POSMS) <= 30000 else WHITE,
+                head=WHITE if waiting else RED, marks=marks, points=points(player), bar=SOON if player.u32(LENMS) - player.u32(POSMS) <= 30000 else WHITE,
                 beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))))
 
 
@@ -614,6 +621,73 @@ def test_a_thin_line_for_a_faint_sound_and_none_in_silence(start, layout, tmp_pa
         middle, step = player.screen()[y0 + (y1 - y0) // 2, x0 + PLAYHEAD + 4:x1] != 0, struct.unpack_from("<5H", layout.b, layout.look + 28)[player.u32(WAVEZOOM)] / 256
         want = [(player.u32(WAVEPOS) + (x + 4) * step) // 150 % 2 == 0 for x in range(len(middle))]
         assert np.mean(middle == want) > .97, "a line, a gap, a line"          # but for the ends of each, which reach a little further
+
+
+def with_points(image, title, them):
+    """as rekordbox writes memory points into a track's analysis: (ms, colour) each"""
+    from pyfatfs.PyFatFS import PyFatFS
+    n, none = len(them), 0xFFFFFFFF
+    old = b"".join(b"PCPT" + struct.pack(">5I2H2BH2I16x", 28, 56, 0, 0, 0x10000, i - 1 & 0xFFFF, i + 1 if i < n - 1 else 0xFFFF, 1, 0, 1000, ms, none)
+                   for i, (ms, _) in enumerate(them))
+    new = b"".join(b"PCP2" + struct.pack(">3I2BH2I2B58x", 16, 88, 0, 1, 0, 1000, ms, none, colour, 1) for ms, colour in them)
+    lists = {b"PCOB": b"PCOB" + struct.pack(">3I2HI", 24, 24 + len(old), 0, 0, n, n - 1) + old, b"PCO2": b"PCO2" + struct.pack(">3I2H", 20, 20 + len(new), 0, n, 0) + new}
+    fs = PyFatFS(image, offset=63 * 512)
+    folder = next(k for k, f in analyses(image).items() if title.encode("utf-16-be") in f["DAT"])
+    for name in ("DAT", "EXT"):
+        path = f"{folder}/ANLZ0000.{name}"
+        b = fs.readbytes(path)
+        at, parts = struct.unpack_from(">I", b, 4)[0], []
+        while at < len(b):
+            size = struct.unpack_from(">I", b, at + 8)[0]
+            parts.append(lists[b[at:at + 4]] if b[at:at + 4] in lists and not any(b[at + 12:at + 16]) else b[at:at + size])      # 0: memory points, 1: hot cues
+            at += size
+        body = b"".join(parts)
+        fs.remove(path)
+        fs.writebytes(path, b[:8] + struct.pack(">I", 28 + len(body)) + b[12:28] + body)
+    fs.close()
+
+
+def test_a_memory_point_keeps_its_colour(start, layout, tmp_path):
+    """without one it is red, also while the player stands on it: there the firmware forgets the colour, and under a hot cue"""
+    image = str(tmp_path / "points.img")
+    shutil.copyfile(STICK, image)
+    with_points(image, "Glass Harbour", [(5000, 0), (8000, 5), (11000, 8)])
+    player, files = start(), analyses(image)
+    player.change_stick(image)
+    pause(player)
+    jump(player, .3)
+    colours = struct.unpack_from("<9H", layout.b, layout.look + 68)         # what rekordbox calls them: none, pink, red, orange, yellow, green, aqua, blue, purple
+
+    def shown(at):
+        """a pixel in the middle of its triangle on the overview"""
+        return int(player.screen()[BOTTOM[1] + 4, OVER + at * OVER_WIDTH // player.u32(TRACK)])
+    want = {750: colours[0], 1200: colours[5], 1650: colours[8]}
+    assert points(player) == {750: 0, 1200: 5, 1650: 8} and len(set(want.values())) == 3 and colours[0] == RED
+    assert_drawn(player, layout, files)
+    assert {at: shown(at) for at in want} == want
+    for ms in (11000, 8000, 5000):
+        player.touch(*CALL_BACK)
+        player.wait(lambda: player.u32(POSMS) == ms, f"the point at {ms} ms", 4)
+        time.sleep(.6)
+        assert_drawn(player, layout, files)
+        assert all(shown(at) == colour for at, colour in want.items() if at * 20 // 3 != ms)          # the playhead covers the one it stands on
+    player.touch(*CALL_BACK)
+    player.d.touch(*CALL_FORTH)
+    player.wait(lambda: player.u32(POSMS) == 8000, "the green one again", 6)
+    player.touch(*PERFORM)
+    for _ in range(8):                          # and a hot cue over it. For some seconds after CALL that does nothing, on the original too
+        time.sleep(1.2)
+        if flags(player) & 0x20:
+            break
+        player.touch(*HOT_A)
+    assert flags(player, 1200) & 0x20 and flags(player, 1200) & 3
+    player.touch(*PERFORM)
+    time.sleep(.6)
+    pause(player)
+    jump(player, .3)
+    assert_drawn(player, layout, files)
+    x = OVER + 1200 * OVER_WIDTH // player.u32(TRACK)
+    assert (player.screen()[BOTTOM[1] + 14:BOTTOM[1] + 18, x - 6:x + 7] == want[1200]).any(), "its tip, under the letter"
 
 
 @pytest.mark.skipif(bool(os.environ.get("DECK_IMAGE")), reason="there our code is there before any track")
