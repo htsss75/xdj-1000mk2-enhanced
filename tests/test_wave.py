@@ -19,6 +19,7 @@ MEMORY, DELETE = (748, 190), (675, 190)                     # on the original sc
 HOT_A, HOT_B, CALL_BACK, CUE = (113, 223), (194, 223), (24, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 STATE = 0x0D5B0E34                                      # 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point
+AT_CUE = 7
 CLOSE, PACKED, SMALL = (27, 26), 0x0D737C88, 0x0DA7AB10     # the page's cross; the settings; the firmware's overview
 
 
@@ -112,9 +113,9 @@ def flags(player, i=None):
     return int(np.bitwise_or.reduce(f) if i is None else f[i])
 
 
-def moves(player):
+def moves(player, patience=0):
     a, t = player.u32(WAVEPOS), time.time()
-    while time.time() - t < player.patience:
+    while time.time() - t < max(patience, player.patience):
         time.sleep(.2)
         if player.u32(WAVEPOS) != a:
             return True
@@ -132,10 +133,15 @@ def pause(player):
 
 
 def play(player):
-    for _ in range(4):                                      # right after a needle search the firmware misses the key
-        if moves(player):
+    """after CUE the player sometimes looks for the exact place for three seconds, the original too: it takes no PLAY then, and its
+    place changes in the end though it does not play"""
+    plays = lambda patience=0: moves(player, patience) and player.u32(STATE) != AT_CUE
+    for _ in range(4):
+        if plays():
             return
         player.key(PLAY)
+        if plays(2):                                        # pressed again too soon, it would stop what is about to start
+            return
     assert moves(player), "it does not play"
 
 
