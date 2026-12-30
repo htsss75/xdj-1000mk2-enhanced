@@ -20,6 +20,8 @@ Same buttons, same rekordbox sticks.
 
 > [!WARNING]
 > **This is an experimental version.** So far it has only run in an emulator, a computer program that imitates the player. It has never been tried on a real XDJ-1000MK2, and **there is nothing to install yet**. Please don't plan a gig around it!
+>
+> How it will go is already written down: **[Install, update, go back](docs/INSTALL.md)**.
 
 ## Before and after
 
@@ -205,10 +207,22 @@ This is how much work the player's processor has to do, compared with the origin
 
 These numbers come from the emulator. It counts the work precisely, but it cannot say how fast a real player gets through it: that is one of the first things to check on a real one. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#cost).
 
+## Installation
+
+**[Install, update, go back: the guide](docs/INSTALL.md)**
+
+There is nothing to download yet, but the guide is ready, with pictures of what the player shows:
+
+- **Install** it like any update from Pioneer DJ: a file on a USB stick, and two buttons held while the player starts.
+- **Update** to a newer version the same way.
+- **Go back** to the original firmware whenever you like, or only for one night with the SHORTCUT button.
+
+You need a computer with macOS, Windows or Linux, a USB stick and Pioneer DJ's own update file.
+
 ## Questions
 
 **Can I install it?**<br>
-Not yet. It has to be tried on a real player first, carefully. To hear about it, click **Watch → Custom → Releases** at the top of this page. How it will go, and how to go back to the original, is already written down: [Install, update, go back](docs/INSTALL.md). It needs a computer with macOS, Windows or Linux, a USB stick and Pioneer DJ's own update file.
+Not yet. It has to be tried on a real player first, carefully. To hear about it, click **Watch → Custom → Releases** at the top of this page. How it will go is under [Installation](#installation).
 
 **Do I have to export my music again?**<br>
 If rekordbox has already written the 3-band waveform to your stick, it is used as it is. For other tracks, the colours are worked out from the normal colour waveform.
