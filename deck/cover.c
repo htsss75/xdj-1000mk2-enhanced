@@ -35,7 +35,7 @@ u32 ui_header(u32 line, u32 lines)
     wanted.id = ok ? R32(line + 8u) : 0;
     wanted.again = 1;
     wanted.count++;
-    settled = ui_count[0] + SETTLE;
+    settled = ticks + SETTLE;
     return ((u32 (*)(u32, u32))HEADER)(line, lines);
 }
 
@@ -79,10 +79,10 @@ static void art_want(art_t *a, u32 player, u32 id)
         a->tries = a->asked = 0;
         if (a->there) a->there = a->drawn = 0;
     }
-    if (!id || a->there || a->tries >= TRIES || (a->tries && ui_count[0] - a->when < 16u)) return;
+    if (!id || a->there || a->tries >= TRIES || (a->tries && ticks - a->when < 16u)) return;
     u32 at = art_find(a);
     a->tries++;
-    a->when = ui_count[0];
+    a->when = ticks;
     if (at) {
         art_shrink(a->small, a->w, a->h, RAW((at + 0x11A8u + 15u) & ~15u) + a->skip * 224u, 224u, a->by * 64u, a->by * 64u);   /* the JPEG unit has put it there, not the processor */
         if (art_find(a) == at) a->there = 1, a->drawn = 0;              /* not given to another one meanwhile */

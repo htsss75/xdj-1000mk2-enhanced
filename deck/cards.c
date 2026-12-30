@@ -73,8 +73,8 @@ static const detail_t *about_track(u32 n, u32 said)
         if (d && id && d->id == id && d->source == source) { drop((u32)about[n].now); about[n].now = d; about[n].news++; }
         else drop((u32)d);
     }
-    if (id && !about[n].now && about[n].tries < 8u && (!about[n].tries || ui_count[0] - about[n].asked > 100u)) {
-        about[n].tries++; about[n].asked = ui_count[0];
+    if (id && !about[n].now && about[n].tries < 8u && (!about[n].tries || ticks - about[n].asked > 100u)) {
+        about[n].tries++; about[n].asked = ticks;
         link_send(DETAILS, n, source, id);
     }
     return about[n].now;

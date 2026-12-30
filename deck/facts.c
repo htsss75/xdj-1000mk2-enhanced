@@ -92,7 +92,7 @@ static void facts_key(const detail_t *d)        /* d 0: no answer has come */
 /* once per picture of a list. rows: its columns want them */
 static void facts_step(u32 line, int rows)
 {
-    u32 now = ui_count[0], top = R32(TOP);
+    u32 now = ticks, top = R32(TOP);
     if (about[0].fresh) {
         detail_t *d = (detail_t *)swap(&about[0].fresh, 0);
         if (d && facts.id && (!d->id || (d->id == facts.id && d->source == facts.source))) { if (facts.key) facts_key(d); else facts_keep(d); }      /* another one: it was waited for no longer */
