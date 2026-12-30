@@ -16,7 +16,7 @@ from test_why import LOOP
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
 MEMORY, DELETE = (748, 190), (675, 190)                     # on the original screen
-HOT_A, HOT_B, CALL_BACK, CUE = (113, 223), (194, 223), (24, 87), "0x10:0x02"
+HOT_A, HOT_B, CALL_BACK, CUE = (117, 228), (195, 228), (32, 93), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 STATE = 0x0D5B0E34                                      # 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point
 AT_CUE = 7
@@ -311,7 +311,7 @@ def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
     assert flags(track, at) & 3 == 1                        # not standing on it: in its own colour
     assert_drawn(track, layout, stick)
     x = at * OVER_WIDTH // track.u32(TRACK) + OVER
-    shown = track.screen()[400:416, x - 6:x + 7]
+    shown = track.screen()[394:410, x - 6:x + 7]
     assert (shown == 0x07E0).any() and (shown[13:] == RED).any()        # the letter, the tip under it
     track.touch(*CALL_BACK)                                 # only the point the player stands on can be deleted
     time.sleep(1)
@@ -327,7 +327,7 @@ def test_playhead_is_red_when_needle_search_works(track, layout):
     def colours():
         s = track.screen()
         x = track.u32(WAVEPOS) * OVER_WIDTH // track.u32(TRACK) + OVER
-        return {int(s[200, PLAYHEAD - 1]), int(s[200, PLAYHEAD]), int(s[111, PLAYHEAD - 1]), int(s[310, PLAYHEAD]), int(s[460, x])}
+        return {int(s[200, PLAYHEAD - 1]), int(s[200, PLAYHEAD]), int(s[117, PLAYHEAD - 1]), int(s[304, PLAYHEAD]), int(s[454, x])}
     play(track)
     track.wait(lambda: colours() == {WHITE}, "a white playhead")
     pause(track)
@@ -351,7 +351,7 @@ def test_the_last_30_seconds(track, layout, stick):
         return track.u32(LENMS) - track.u32(POSMS)
 
     def bar():                                              # its last columns
-        return int(track.screen()[463, 780])
+        return int(track.screen()[457, 780])
     play(track)
     time.sleep(.5)
     pause(track)
@@ -419,7 +419,7 @@ def test_a_finger_on_the_overview_while_playing(track, layout, stick):
     def line():
         s = track.screen()
         assert int(s[200, PLAYHEAD]) in (WHITE, RED)
-        return [int(x) for x in np.nonzero((s[420:464] == GREEN).all(0))[0]]
+        return [int(x) for x in np.nonzero((s[414:458] == GREEN).all(0))[0]]
     if track.u32(POSMS) > track.u32(LENMS) // 2:            # the test before this one may have left it at the end
         track.next_track()
     play(track)

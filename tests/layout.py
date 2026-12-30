@@ -8,15 +8,15 @@ import struct
 
 import numpy as np
 
-BOTTOM = (60, 399, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
-OVER, OVER_WIDTH = 68, 724                      # the track in it: first column, columns
+BOTTOM = (68, 393, 800, 480)                    # the black box the overview is in: x0, y0, x1, y1
+OVER, OVER_WIDTH = 76, 708                      # the track in it: first column, columns
 MESSAGE = 166, 694                              # and the firmware's messages, such as EMERGENCY LOOP
 ORANGE = 0xF425
 SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
-EYE = 480, 42
-KEY, KEY_SYNC, KEY_DOWN, KEY_ZERO, KEY_UP = (278, 42), (38, 323), (91, 323), (132, 323), (172, 323)     # the key, and the buttons it opens
+EYE = 472, 48
+KEY, KEY_SYNC, KEY_DOWN, KEY_ZERO, KEY_UP = (286, 48), (46, 317), (99, 317), (140, 317), (180, 317)     # the key, and the buttons it opens
 PLAYHEAD = 200                                  # a quarter of what is seen is over: the right one of its two columns
-STEM = [110, 111, 112, 309, 310, 311], slice(PLAYHEAD - 1, PLAYHEAD + 1)        # its ends above and under the waveform
+STEM = [116, 117, 118, 303, 304, 305], slice(PLAYHEAD - 1, PLAYHEAD + 1)        # its ends above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
          "master beat 1": 16, "master beat 2": 17, "master beat 3": 18, "master beat 4": 19,
@@ -26,14 +26,15 @@ LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 
          "by bpm": 52, "by key": 53, "by rating": 54, "by colour": 55, "follows": 56, "filtering": 57, **{f"{i} stars": 57 + i for i in range(1, 6)}, **{f"colour {i}": 62 + i for i in range(1, 9)},
          "range 6": 71, "range 10": 72, "range 16": 73, "range wide": 74, "single": 75}
 PADS = {"hot": 1, "loop": 2, "jump": 3, "hot cue": 4, "delete": 5, "as drawn": 6}      # what a pad is
-SMALL_STEM = [110, 111, 112, 185, 186, 187], STEM[1]                              # with the pads up
+SMALL_STEM = [116, 117, 118, 191, 192, 193], STEM[1]                              # with the pads up
 SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, "tempo": 7,
            "player": 9, "track": 10, "playbpm": 11, "playbpm10": 12, "loop": 13,
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23}
 CARD = {"number": 40, "title": 41, "artist": 42, "bpm": 43, "bpm10": 44, "key": 45, "nobody": 46}       # the values of a card
 CONDITIONS = {"bpm": 50, "range": 51, "key": 52, "keys": 53, "count": 54}                                  # the values of TRACK FILTER
-FUNNEL = 716                                                                                             # its button starts at this column of the lists
+FUNNEL = 708                                                                                             # its button starts at this column of the lists
 CARD_LAMPS = {"plays": 40, "stands": 41, "master": 42, "sync": 43}
+SIDE = 38                                               # a cover in a list's line
 CARD_COVER = 54, 58                                                                                       # its cover, w and h
 SETTINGS = {"time": 1, "autocue": 2, "key": 3, "lock": 4, "hotload": 5, "hotcolour": 6, "quantize": 7, "slipflash": 8, "light": 9, "wave": 10, "phase": 11, "vinyl": 12, "times": 13, "artists": 14, "theme": 15,
             "playmode": 16, "cuelevel": 17, "onair": 18, "player": 19, "midi": 20, "digital": 21, "power": 22, "saver": 23, "tab": 24, "utility": 25}
@@ -44,8 +45,8 @@ BLUES = (0x09F1, 0x0AF7, 0x037F, 0x0D5E, 0x55BE, 0x757F, 0x757F, 0xCF3F)
 BACKS = (0x0A4E, 0x0B11, 0x0377, 0x0C55, 0x5C95, 0x6C97, 0x6C97, 0x9D77)
 FRONTS = (0x1313, 0x1417, 0x0C9F, 0x15DD, 0x7E1C, 0x961F, 0x961F, 0xD75F)
 # the buttons at the top
-BROWSE, INFO, PERFORM, MENU = [(x, 26) for x in (555, 630, 705, 770)]
-UTILITY, LINK, REKORDBOX, PREVIOUS = [(680, y) for y in (80, 133, 186, 239)]            # the lines of the menu under the three lines, on every screen
+BROWSE, INFO, PERFORM, MENU = [(x, 32) for x in (547, 622, 697, 762)]
+UTILITY, LINK, REKORDBOX, PREVIOUS = [(672, y) for y in (86, 139, 192, 245)]            # the lines of the menu under the three lines, on every screen
 
 
 def written(s):
@@ -244,7 +245,7 @@ class Layout:
     def geometry(self):
         """(sizes and places by name, fonts, colours, {number of a kind of line: (letter of the pictures, category?, name, label)})"""
         names = ("y high x end art icon text base bpm bpm_end key key_text wide wide_text less less_text time time_end bar bar_wide head head_high head_base "
-                 "title title_base title_end crumb_base under_base cats_end sort").split()
+                 "title title_base title_end crumb_base under_base cats_end sort cats_x mark").split()
         form = f"<{len(names) + 8}h8B22HI"
         v = struct.unpack_from(form, self.b, self.lists + self.light * struct.calcsize(form))
         n = len(names) + 8
@@ -288,7 +289,7 @@ class Layout:
                 self._say(out, f["labels"], 2, right + 138, base - 2, (right, y, right + 150, e), c["white"], "TURN, THEN PUSH")
             icon = c["green"] if loaded or number == 0x34 else c["grey"] if dim else c["white"] if chosen else c["soft"]
             x, size = g["icon"] - less, self._glyph(f["small"], " ")[5] // 64
-            self._say(out, f["small"], 0, x, y + 30, (x, y + 9, x + size, y + 31), icon, chr(marks[0x5A if loaded else number][0]))
+            self._say(out, f["small"], 0, x, y + g["mark"], (x, y + g["mark"] - 21, x + size, y + g["mark"] + 1), icon, chr(marks[0x5A if loaded else number][0]))
             at, box = g["text"] - less, (g["text"] - less, y, right - 2, e)
             if rolled:
                 at = right - 2 - self.wide(f["letters"], text)
@@ -306,7 +307,7 @@ class Layout:
                 for x in ([g["bpm"], g["key"]] if bpm is not None else []) + ([g["less" if three else "wide"]] if wide is not None else []) + ([g["time"]] if time is not None else []):
                     out[y:e, x] = c["hair"]
             if tracks:
-                out[y:e, g["art"]:g["art"] + 40] = 0
+                out[y:e, g["art"]:g["art"] + SIDE] = 0
         place = slice(y, e), slice(g["x"], g["sort"] - 2 if short else INFO_END if card else g["end"])
         return (*place, out[place])
 
@@ -342,10 +343,10 @@ class Layout:
         out = np.full((480, 800), c["panel"], np.uint16)
         y, x, end = g["y"] + (r - 1) * g["high"], g["sort"], g["end"] - 109 - 20 if 1 < r < 5 else g["end"]
         green = number == 0x34
-        self._say(out, f["small"], 0, x + 14, y + 30, (x + 14, y + 9, x + 34, y + 31), c["green"] if green else c["grey"], chr(marks[number][0]))
-        self._say(out, f["letters"], 0, x + 44, y + g["base"], (x + 44, y, end - 8, y + 39), c["green"] if green else c["white"], text)
+        self._say(out, f["small"], 0, x + 14, y + g["mark"], (x + 14, y + g["mark"] - 21, x + 34, y + g["mark"] + 1), c["green"] if green else c["grey"], chr(marks[number][0]))
+        self._say(out, f["letters"], 0, x + 44, y + g["base"], (x + 44, y, end - 8, y + g["high"] - 1), c["green"] if green else c["white"], text)
         if r < 7:
-            out[y + 39, x + 44:end - 8] = c["hair"]
+            out[y + g["high"] - 1, x + 44:end - 8] = c["hair"]
         place = slice(y, y + g["high"]), slice(x, end)
         return (*place, out[place])
 
@@ -363,7 +364,7 @@ class Layout:
         else:
             bare = number in (0, 1, 0x63, 0x9D, 0x9E)
             if not bare and text and number != 0x64:
-                self._say(out, f["small"], 0, x + 14, y + 30, (x + 14, y + 9, x + 34, y + 31), c["white"] if chosen else c["grey"], chr(marks[number][0]))
+                self._say(out, f["small"], 0, x + 14, y + g["mark"], (x + 14, y + g["mark"] - 21, x + 34, y + g["mark"] + 1), c["white"] if chosen else c["grey"], chr(marks[number][0]))
             at = x + (14 if bare else 44)
             self._say(out, f["letters"], 0, at, y + g["base"], (at, y, end - 36 if arrow else end, e - 1), c["grey"] if grey else c["white"], text)
             if arrow:
@@ -398,12 +399,12 @@ class Layout:
         out = np.full((480, 800), c["panel"], np.uint16)
         x, base = g["title"], g["under_base"] if above else g["title_base"]
         if number and marks[number][0] < 32 + 30:
-            self._say(out, f["small"], 0, x, base + 3, (x, base - 17, x + 20, 94), c["white"], chr(marks[number][0]))
+            self._say(out, f["small"], 0, x, base + 3, (x, base - 17, x + 20, 100), c["white"], chr(marks[number][0]))
             x += 28
         if above:
-            self._say(out, f["labels"], 0, x, g["crumb_base"], (x, 56, g["title_end"], g["crumb_base"] + 3), c["grey"], above)
-        self._say(out, f["letters"], 0, x, base, (x, g["crumb_base"] + 3 if above else 56, g["title_end"], 94), c["white"], text)
-        place = slice(56, 94), slice(g["title"], FUNNEL - 4)
+            self._say(out, f["labels"], 0, x, g["crumb_base"], (x, 62, g["title_end"], g["crumb_base"] + 3), c["grey"], above)
+        self._say(out, f["letters"], 0, x, base, (x, g["crumb_base"] + 3 if above else 62, g["title_end"], 100), c["white"], text)
+        place = slice(62, 100), slice(g["title"], FUNNEL - 4)
         return (*place, out[place])
 
     def list_head(self, text, right=None, names=("BPM", "Key"), by=None, time=False):
@@ -435,14 +436,14 @@ class Layout:
         g, cats, f, c, marks = self.geometry()
         out = np.full((480, 800), c["body"], np.uint16)
         for i, n in enumerate(numbers):
-            y, e, wide = cats[i], cats[i + 1] - 1, g["cats_end"]
+            y, e, x0, x1 = cats[i], cats[i + 1] - 1, g["cats_x"], g["cats_end"]
             on = n and n == now
-            out[y:e, :wide] = (c["lit"] if cursor else c["open"]) if on else c["panel"]
+            out[y:e, x0:x1] = (c["lit"] if cursor else c["open"]) if on else c["panel"]
             if n:
                 ink, size = (c["on"] if cursor else c["green"]) if on else c["grey"], self._glyph(f["large"], " ")[5] // 64
-                x = (wide - size) // 2 & ~1
-                self._say(out, f["large"], 0, x, y + 30, (x, y + 3, x + size, y + 31), ink, chr(marks[n][0]))
-                self._say(out, f["labels"], 1, wide // 2, y + 39, (0, y + 31, wide, e), ink, marks[n][3])
+                x = (x0 + x1 - size) // 2 & ~1
+                self._say(out, f["large"], 0, x, y + 29, (x, y + 2, x + size, y + 30), ink, chr(marks[n][0]))
+                self._say(out, f["labels"], 1, (x0 + x1) // 2, y + 38, (x0, y + 30, x1, e), ink, marks[n][3])
         place = slice(cats[0], cats[rows]), slice(0, g["cats_end"])
         return (*place, out[place])
 
@@ -459,11 +460,11 @@ class Layout:
 
     def icon(self, colour):
         """the stick at the top left, under the number in its corner. colour: the one it was given, 1..8: from blue to white becomes from that to white"""
-        out = self.background[14:53, :54].copy()
+        out = self.background[20:59, 8:62].copy()
         for j, i in np.ndindex(out.shape):
             green = int(out[j, i]) >> 5 & 63
             out[j, i] = out[j, i] if not colour else TINT[colour] if green <= 12 else mix(TINT[colour], 0xFFFF, (green - 12) * 15 // 51)
-        return slice(14, 53), slice(0, 54), out
+        return slice(20, 59), slice(8, 62), out
 
     def reason(self, said, why):
         """(rows, columns, picture) of the overview's middle when a track does not load: the firmware's message, and what it means"""
@@ -652,14 +653,14 @@ class Layout:
             else:
                 part[j, i] = t["body"] if not code else colour if bar else mix(ground, ink, (code - 6) * 15 // 18)
 
-    def waveform(self, w, tall=196):
+    def waveform(self, w, tall=184):
         """the big waveform's box for this state of the player (see wave_state in test_wave.py). tall: 72 over the pads"""
         b, at = self.b, self.look
         v = struct.unpack_from("<20H", b, at)
         band, beat, bar, looped, step = v[:8], v[8], v[9], v[10], v[14 + w["zoom"]]
         stored, cue, *memory = struct.unpack_from("<11H", b, at + 64)
         shapes = np.frombuffer(b, np.uint8, 1690, at + 92).reshape(10, 13, 13)
-        small, mid = tall < 196, tall // 2
+        small, mid = tall < 184, tall // 2
         out = np.zeros((tall, 800), np.uint16)
         left = (w["pos"] << 8) // step - PLAYHEAD
         ticks = {}
@@ -675,8 +676,8 @@ class Layout:
             flags = w["marks"][i][0]
             col = np.full(mid, looped if flags & 8 else stored if flags & 16 else band[0], np.uint16)
             if x in ticks:
-                col[slice(31, 36) if small else slice(80, 90)] = ticks[x]
-            body = self.body(w, w["data"][i:e], mid, (lambda h: h * 100 >> 8) if small else (lambda h: h))
+                col[slice(31, 36) if small else slice(74, 84)] = ticks[x]
+            body = self.body(w, w["data"][i:e], mid, (lambda h: h * 108 >> 8) if small else (lambda h: h))
             if not body.any() and self.faint(w, i, e):          # a white line
                 body[:1] = 0xFFFF if w["kind"] in (RGB, BLUE) else band[7]
             col = np.where(body, body, col)

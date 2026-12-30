@@ -34,7 +34,8 @@ def around(player, look, before):                      # noqa: F811
     now, (x0, y0, x1, y1), (a, b, c, d) = player.screen(), look.menu_lines[0], look.drop
     for s in (now, before := before.copy()):
         s[y0:y1, x0:x1] = s[b:d, a:] = 0
-    return np.array_equal(now, before)
+    assert np.array_equal(now, before), np.argwhere(now != before)[[0, -1]].tolist()
+    return True
 
 
 def open_it(player, look):                              # noqa: F811

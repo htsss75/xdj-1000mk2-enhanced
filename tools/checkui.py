@@ -17,7 +17,7 @@ STEPS = (("start", None, 0), ("MASTER TEMPO", lambda: deck.key("0x14:0x04"), 1),
          ("RANGE", lambda: deck.key("0x14:0x02"), 1), ("RANGE", lambda: deck.key("0x14:0x02"), 1),
          ("TRACK +", lambda: deck.key("0x12:0x02"), 3), ("TRACK + x2", lambda: (deck.key("0x12:0x02"), time.sleep(3), deck.key("0x12:0x02")), 3),
          ("INFO", lambda: deck.touch(433, 37), 2), ("INFO again", lambda: deck.touch(433, 37), 1.2),
-         ("PERFORM", lambda: deck.touch(705, 26), 2), ("PERFORM again", lambda: deck.touch(705, 26), 1.2),
+         ("PERFORM", lambda: deck.touch(697, 32), 2), ("PERFORM again", lambda: deck.touch(697, 32), 1.2),
          ("BROWSE", lambda: deck.touch(165, 37), 2), ("BACK to player", lambda: deck.touch(165, 37), 1.2))
 
 STEPS = {"buttons": STEPS[:9], "screens": STEPS[:1] + STEPS[9:]}.get("".join(sys.argv[2:]), STEPS)

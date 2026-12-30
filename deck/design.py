@@ -57,6 +57,7 @@ File, little endian (read by ui.c):
            said when there is none), lamps, pad; u32 fields, lamps (from the file's start), those of the first card
 """
 import collections
+import contextlib
 import itertools
 import math
 import os
@@ -74,6 +75,7 @@ NUMBERS = "0123456789+-:%."
 FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1)}
 CAPITAL = 0.714                                 # Helvetica's capitals, of the size
 W, H = 800, 480
+SIDES, ENDS = 8, 6                              # nothing but grounds and waveforms is nearer to the display's edges: the player's frame is right there
 
 
 class Tone(tuple):
@@ -115,7 +117,8 @@ MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0),
 # 300 tracks: the big waveform has one column per entry and one row per value (there), all bands alike, each times the
 # track's own gain for it; the overview stacks 0.49 low + 0.32 mid + 0.25 high (beat-link's numbers, and they fit)
 STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
-WAVE_ROWS, WAVE_HEIGHT = 0.6, 78                # rows per value, rows at most above and under the middle line
+WAVE_ROWS, WAVE_HEIGHT = 0.555, 72                # rows per value, rows at most above and under the middle line
+WAVE = 119, 303                                 # its rows
 PLAYHEAD = 200                                  # its right one of two columns: a quarter of the music that is seen is over, as on the 1500X
 OVER_ROWS = 0.83                                # 46 rows are free for the bands
 OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
@@ -156,14 +159,31 @@ class Screen:
 
     def __init__(self, ground=BLACK):
         """img: the dark theme, day: the light one. Both are drawn at once. night: what is drawn now is dark in both"""
-        self.night = False
+        self.night, self.dx, self.dy = False, 0, 0
         self.img, self.day = (Image.new("RGB", (W, H), c) for c in self.both(ground))
         self.fields, self.fonts, self.lamps, self.hits, self.choices = [], [], [], [], []
 
     def both(self, c):
         return tuple(c), c.light if isinstance(c, Tone) and not self.night else tuple(c)
 
+    @contextlib.contextmanager
+    def inside(self, dx, dy):
+        """all that is drawn or touched in here is moved by so much. Where a finger counts up to the display's edge it goes on to do so"""
+        was = self.dx, self.dy
+        self.dx, self.dy = was[0] + dx, was[1] + dy
+        yield
+        self.dx, self.dy = was
+
+    def moved(self, box, area=False):
+        x0, y0, x1, y1 = box
+        if area:
+            return x0 and x0 + self.dx, y0 and y0 + self.dy, x1 if x1 == W else x1 + self.dx, y1 if y1 == H else y1 + self.dy
+        return x0 + self.dx, y0 + self.dy, x1 + self.dx, y1 + self.dy
+
     def put(self, col, at, mask):
+        self.paste(col, (at[0] + self.dx, at[1] + self.dy), mask)
+
+    def paste(self, col, at, mask):
         dark, light = self.both(col)
         self.img.paste(dark, at, mask)
         self.day.paste(light, at, mask.point(lambda v: 0 if v < 10 else 255 if v > 245 else v))     # scaling down leaves a trace beside each edge: on white it is seen
@@ -171,24 +191,25 @@ class Screen:
     def box(self, x0, y0, x1, y1, fill=None, edge=None, rad=0, width=1):
         """x1, y1 are the last pixels inside, like the measured numbers"""
         s = self.SS
+        x0, y0, x1, y1 = self.moved((x0, y0, x1, y1))
         w, h = x1 - x0 + 1, y1 - y0 + 1
         m = Image.new("L", (w * s, h * s), 0)
         d = ImageDraw.Draw(m)
         d.rounded_rectangle((0, 0, w * s - 1, h * s - 1), rad * s, fill=255)
         if edge:
-            self.put(edge, (x0, y0), m.resize((w, h), Image.LANCZOS))
+            self.paste(edge, (x0, y0), m.resize((w, h), Image.LANCZOS))
             i = width * s
             m = Image.new("L", (w * s, h * s), 0)
             ImageDraw.Draw(m).rounded_rectangle((i, i, w * s - 1 - i, h * s - 1 - i),
                                                 max(rad - width, 0) * s, fill=255)
         if fill or edge:
-            self.put(fill or PANEL, (x0, y0), m.resize((w, h), Image.LANCZOS))
+            self.paste(fill or PANEL, (x0, y0), m.resize((w, h), Image.LANCZOS))
 
     def poly(self, points, fill):
         s = self.SS
         m = Image.new("L", (W * s, H * s), 0)
-        ImageDraw.Draw(m).polygon([(x * s, y * s) for x, y in points], fill=255)
-        self.put(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
+        ImageDraw.Draw(m).polygon([((x + self.dx) * s, (y + self.dy) * s) for x, y in points], fill=255)
+        self.paste(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
 
     def text(self, x, y, s, face, size, col=WHITE, align=0, track=0.0):
         """y = baseline; track = extra space between letters, px. Drawn 8x and scaled down: at these sizes letters drawn
@@ -220,6 +241,8 @@ class Screen:
         what, see shift.c). pad = (what, which, for a loop: LOOPSIZE): one of the pads. lines = (what, which): a part of a list,
         see LINES. filters = (what, which): a part of TRACK FILTER, see F_FUNNEL. menu: a part of that one, see MENU. hold: with spot, the page that opens when it is held. area: where a finger counts,
         if not grow pixels around the box"""
+        area = area and self.moved(area, True)
+        box = self.moved(box)
         x0, y0, x1, y1 = box[0], box[1], box[2] + 1, box[3] + 1
         area = area or (max(x0 - grow, 0), max(y0 - grow, 0), min(x1 + grow, W), min(y1 + grow, H))
         kind = 11 if menu is not None else 10 if filters else 9 if lines else 8 if pad else 1 if spot else 2 if key else 3 if strip else 4 if choice else 6 if eye else 7 if shift else 5
@@ -233,14 +256,15 @@ class Screen:
         """off() and on() draw the two looks inside box (x0, y0, x1, y1)"""
         keep = self.img.copy(), self.day.copy()
         on()
-        x0, y0, x1, y1 = box
+        x0, y0, x1, y1 = self.moved(box)
         self.lamps.append((LAMPS[which], x0, y0, *(i.crop((x0, y0, x1 + 1, y1 + 1)) for i in (self.img, self.day))))
         self.img, self.day = keep
         off()
 
     def live(self, source, x, y, box, face, size, col=WHITE, align=0, track=0):
         """box: where the text may be, cut down to the rows letters can reach"""
-        x0, y0, x1, y1 = box
+        x0, y0, x1, y1 = self.moved(box)
+        x, y = x + self.dx, y + self.dy
         up, down = font(face, size).getbbox("A\u00c0bgjpqy|_" if source in WORDS else NUMBERS, anchor="ls")[1::2]
         box = (x0 & ~1, max(y0, y + up - 1), x1 + 1 & ~1, min(y1, y + down + 1))
         key = (face, size, track)
@@ -270,23 +294,22 @@ class Screen:
             self.choice(setting, value, x0, top, wide, high, under, area=(x0 - (x0 > 0), top - 20, x0 + wide, top + high + 17))
 
     def choice(self, setting, value, x, y, w, h, under=BODY, upto=False, area=None):
-        self.choices.append((SETTINGS[setting], value, upto, under != BODY, x, y, w, h))
+        self.choices.append((SETTINGS[setting], value, upto, under != BODY, x + self.dx, y + self.dy, w, h))
         self.touch((x, y, x + w - 1, y + h - 1), choice=(SETTINGS[setting], value), area=area)
 
 
 # The three lines at the top right open a menu that hangs under them, as on the 1500X: they turn into a cross in a square as high as
 # the bar, and it is one piece with the lines below. Sizes from a photo of one, but for the lines: 10 mm high here, for a finger.
-# Its frame stays clear of the display's edge: one row of dots there is not seen
-SQUARE = 744, 1, 796, 52                        # last pixels inside, its frame included; the row under it is the menu's
-DROP = 571, 53, 796, 265
+SQUARE = 736, 7, 788, 58                        # last pixels inside, its frame included; the row under it is the menu's
+DROP = 563, 59, 788, 271
 MENU = "UTILITY", "LINK", "REKORDBOX", "LOAD PREVIOUS TRACK"        # what a finger touches of it: 1 to 4, see menu.c; 0 the square
 RIM = Tone((184, 184, 184))
 
 
 def menu_icon(s, area):
     s.touch(SQUARE, menu=0, area=area)
-    for y in (16, 26, 36):
-        s.box(758, y, 782, y + 1, SOFT)
+    for y in (22, 32, 42):
+        s.box(750, y, 774, y + 1, SOFT)
 
 
 def gear(s, x, y, col=WHITE):
@@ -375,8 +398,15 @@ def eye(s, x, y, open_):
 
 def corner(s):
     """top left: the stick the track is on. Opens the list of the one that is in this player"""
-    s.box(0, 0, 799, 52, PANEL)
+    s.box(0, 0, W - 1, 52 + ENDS, PANEL)
     s.night = True
+    with s.inside(SIDES, ENDS):
+        stick_in(s)
+    s.night = False
+    s.touch((SIDES, ENDS, SIDES + 53, ENDS + 52), (51, 262), area=(0, 0, SIDES + 54, ENDS + 53))
+
+
+def stick_in(s):
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
     s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
@@ -389,8 +419,6 @@ def corner(s):
         s.box(10, 39, 43, 50, USB)
         s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
     s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
-    s.night = False
-    s.touch((0, 0, 53, 52), (51, 262), grow=0)
 
 
 def tempo_range(s, box):
@@ -408,176 +436,191 @@ def build():
     s.fonts = [LETTERS]
     # ---- top bar
     corner(s)
-    s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
-    note(s, 77, 34, NOTHING)
-    s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-    s.live("title", 124, 26, (122, 4, 516, 32), *LETTERS[:2], track=LETTERS[2])
-    s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
-    s.box(163, 38, 163, 45, LINE_GREY)
-    s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
-    s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
-    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
-    s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
-    s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
-    x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
-    for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
-        area = x - 2, 0, x + w + 1, 57
-        if name == "PERFORM":                                   # a page of ours, see build_pads()
-            s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
-            s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3),
-                   lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE, track=0.3))
-        else:
-            s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == "INFO" else 0)
-            s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
-        x += w + 3
-    menu_icon(s, (743, 0, W, 57))
+    with s.inside(SIDES, ENDS):
+        s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
+        note(s, 77, 34, NOTHING)
+        s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
+        s.live("title", 124, 26, (122, 4, 500, 32), *LETTERS[:2], track=LETTERS[2])
+        s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
+        s.box(163, 38, 163, 45, LINE_GREY)
+        s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
+        s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
+        s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
+        s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
+    with s.inside(-SIDES, ENDS):
+        s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
+        s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
+        x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
+        for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
+            area = x - 2, 0, x + w + 1, 57
+            if name == "PERFORM":                                   # a page of ours, see build_pads()
+                s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
+                s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3),
+                       lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE, track=0.3))
+            else:
+                s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == "INFO" else 0)
+                s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
+            x += w + 3
+    menu_icon(s, (735, 0, W, 63))
     # ---- phase row. From here to the info row it is dark in both themes, as what the waveforms are drawn on
     s.night = True
-    def call(looping):                                          # in a loop the same two buttons halve and double it
-        s.text(44.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
-        for x, d, size in ((6, -1, "1/2X"), (46, 1, "2X")):
-            s.box(x, 70, x + 36, 104, BUTTON, ORANGE if looping else None, 5)
-            c = x + 18.5
-            if looping:
-                s.text(c, 91, size, "bold", 12, WHITE, 1, 0.2)
+    with s.inside(SIDES, ENDS):
+        def call(looping):                                          # in a loop the same two buttons halve and double it
+            s.text(43.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
+            for x, d, size in ((6, -1, "1/2X"), (45, 1, "2X")):
+                s.box(x, 70, x + 35, 104, BUTTON, ORANGE if looping else None, 5)
+                c = x + 18
+                if looping:
+                    s.text(c, 91, size, "bold", 12, WHITE, 1, 0.2)
+                else:
+                    s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
+        s.touch((6, 70, 41, 104), (675, 264), area=(0, 57, 44, 112))
+        s.touch((45, 70, 80, 104), (748, 264), area=(44, 57, 91, 112))
+        s.lamp("looping", (6, 56, 80, 104), lambda: call(False), lambda: call(True))
+    with s.inside(0, ENDS):
+        def leader(who):                                            # which player, or what, is the tempo master
+            s.box(92, 63, 106, 77, ORANGE, None, 1)
+            if who == "mixer":                                      # three faders
+                for x, y in ((95, 71), (99, 66), (103, 69)):
+                    s.box(x, 65, x, 75, BLACK)
+                    s.box(x - 1, y, x + 1, y + 1, BLACK)
             else:
-                s.poly([(c - 5 * d, 80), (c - 5 * d, 94), (c + 6 * d, 87)], WHITE)
-    s.touch((6, 70, 42, 104), (675, 264), area=(0, 57, 44, 112))
-    s.touch((46, 70, 82, 104), (748, 264), area=(44, 57, 91, 112))
-    s.lamp("looping", (6, 56, 82, 104), lambda: call(False), lambda: call(True))
-    def leader(who):                                            # which player, or what, is the tempo master
-        s.box(92, 63, 106, 77, ORANGE, None, 1)
-        if who == "mixer":                                      # three faders
-            for x, y in ((95, 71), (99, 66), (103, 69)):
-                s.box(x, 65, x, 75, BLACK)
-                s.box(x - 1, y, x + 1, y + 1, BLACK)
-        else:
-            s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
-    for who in (1, 2, 3, 4, "mixer", "rekordbox"):
-        s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
-    def seen(who):                                              # whose waveform it is, when that is not the master
-        s.box(92, 63, 106, 77, BLACK, EDGE, 1)
-        s.text(99.5, 75, str(who), "bold", 13, WHITE, 1)
-    for who in (1, 2, 3, 4):
-        s.lamp(f"shows {who}", (92, 63, 106, 77), lambda: None, lambda: seen(who))
-    for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
-        s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
-        s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
-    for i in range(4):                                          # the beats of the bar: the master's, ours
-        x = 200 + 101 * i
-        for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
-            s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
-        edge = RED if not i else ORANGE
-        s.lamp(f"master beat {i + 1}", (x, 63, x + 96, 77), lambda: None, lambda: s.box(x, 63, x + 96, 77, (24, 24, 24), edge, 2, 2))
-        s.lamp(f"beat {i + 1}", (x, 85, x + 96, 99), lambda: None,
-               lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
-        if i:
-            s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
+                s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
+        for who in (1, 2, 3, 4, "mixer", "rekordbox"):
+            s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
+        def seen(who):                                              # whose waveform it is, when that is not the master
+            s.box(92, 63, 106, 77, BLACK, EDGE, 1)
+            s.text(99.5, 75, str(who), "bold", 13, WHITE, 1)
+        for who in (1, 2, 3, 4):
+            s.lamp(f"shows {who}", (92, 63, 106, 77), lambda: None, lambda: seen(who))
+        for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
+            s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
+            s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
+        for i in range(4):                                          # the beats of the bar: the master's, ours
+            x = 200 + 101 * i
+            for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
+                s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
+            edge = RED if not i else ORANGE
+            s.lamp(f"master beat {i + 1}", (x, 63, x + 96, 77), lambda: None, lambda: s.box(x, 63, x + 96, 77, (24, 24, 24), edge, 2, 2))
+            s.lamp(f"beat {i + 1}", (x, 85, x + 96, 99), lambda: None,
+                   lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
+            if i:
+                s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
     # ---- waveform. The playhead's ends, above and under it
-    s.box(PLAYHEAD - 1, 110, PLAYHEAD, 311, WHITE)
-    def turns(grid):                                            # what the rotary selector does when it is turned
-        s.box(723, 316, 793, 330, BLACK)
-        for name, x, w, on in (("ZOOM", 723, 33, not grid), ("GRID", 761, 30, grid)):
-            if on:
-                s.box(x, 316, x + w - 1, 330, BLACK, BLUE)
-            s.text(x + w / 2, 327, name, "medium", 9, SKY if on else DIM, 1, 0.5)
-    s.live("apart", PLAYHEAD - 1, 327, (PLAYHEAD - 2, 314, PLAYHEAD + 120, 332), "regular", 11, WHITE, 0, 0.3)       # our beat after the other player's
-    s.lamp("grid", (723, 316, 793, 330), lambda: turns(False), lambda: turns(True))
-    # another key: only there after a finger on the key. The buttons are flat, a finger may land well above them
-    def steps():
-        for x, plus in ((73, False), (155, True)):
-            s.box(x, 313, x + 35, 334, BUTTON, None, 3)
-            s.box(x + 12, 323, x + 23, 324, WHITE)
-            if plus:
-                s.box(x + 17, 318, x + 18, 329, WHITE)
-    s.lamp("keys", (73, 313, 190, 334), lambda: None, steps)
-    s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
-    for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
-        s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
-    s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
-    for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
-        s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
-    # ---- info row
-    s.night = False
-    s.box(0, 337, 799, 479, PANEL)
-    s.box(6, 344, 53, 391, PANEL, EDGE)
-    s.text(30, 359, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
-    s.live("player", 30, 383, (10, 363, 50, 388), "regular", 24, WHITE, 1)
-    s.lamp("single", (70, 350, 120, 361), lambda: s.text(95, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5), lambda: s.text(95, 359, "SINGLE", "regular", 9.5, WHITE, 1, 0.5))
-    s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
-    def sign(y, text, col):
-        s.box(145, y, 217, y + 16, PANEL, col, 2)
-        s.text(181.5, y + 12, text, "regular", 9.8, col, 1, 0.3)
-    s.lamp("autohot", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", WHITE))
-    s.lamp("autohot on", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", RED))
-    s.lamp("autocue", (145, 370, 217, 386), lambda: None, lambda: sign(370, "A.CUE", WHITE))
-    def clock(played):
-        for name, x, on in (("REMAIN", 250, not played), ("/", 296, False), ("TIME", 303, played)):
-            s.text(x, 352, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
-    s.lamp("time played", (249, 343, 331, 354), lambda: clock(False), lambda: clock(True))
-    s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
-    s.live("ms", 361, 390, (360, 357, 406, 396), "regular", 19, WHITE)
-    s.touch((244, 343, 406, 391), choice=(SETTINGS["time"], OTHER), area=(220, 337, 411, 396))
-    s.box(411, 344, 603, 391, PANEL, EDGE, 3)
-    s.live("slider", 417, 356, (416, 345, 491, 359), "regular", 9.5, WHITE, 0, 0.5)    # or the word TEMPO
-    s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
-    s.text(481, 382, "%", "light", 10)
-    tempo_range(s, (492, 353, 543, 382))
-    s.touch((492, 353, 543, 382), key=(0x14, 0x02), area=(411, 337, 546, 396))      # a finger on the tempo itself as well
-    s.touch((548, 353, 598, 382), key=(0x14, 0x04), area=(546, 341, 607, 396))
-    s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
-           lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
-    s.box(609, 344, 795, 391, PANEL, EDGE, 3)
-    s.text(615, 356, "BPM", "regular", 9.5, WHITE, 0, 0.5)
-    s.live("playbpm", 662, 384, (612, 361, 663, 389), "light", 28, WHITE, 2)
-    s.live("playbpm10", 663, 384, (663, 361, 682, 389), "light", 18, WHITE)
-    s.touch((684, 353, 734, 382), (675, 353), area=(678, 341, 737, 396))
-    s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
-           lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
-    s.touch((739, 353, 790, 382), (748, 353), area=(737, 341, W, 396))
-    s.lamp("master", (739, 353, 790, 382), lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3),
-           lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, fill=AMBER, edge=ORANGE, track=0.3))
-    # ---- bottom left. The two buttons are small: a finger may land well above and under them
-    def quantize(col):
-        s.box(3, 399, 54, 418, PANEL, col, 3)
-        s.text(9, 413, "Q", "bold", 11, col)
-    s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
-    s.live("beatvalue", 37, 413, (22, 401, 52, 417), "regular", 13, EDGE, 1)         # ORANGERED when it is on
-    s.touch((3, 399, 54, 418), key=(0x13, 0x01), area=(0, 393, 62, 437))
-    # while it is chosen with TAG TRACK and the rotary selector it has a frame, like a pad
-    s.lamp("choosing", (3, 421, 54, 453), lambda: s.text(29, 430, "BEAT LOOP", "regular", 8, GREY, 1, 0.2),
-           lambda: (s.box(3, 421, 54, 453, PANEL, ORANGE, 4, 2), s.text(29, 431, "BEAT LOOP", "regular", 7.5, WHITE, 1, 0.1)))
-    s.live("loop", 29, 449, (8, 433, 50, 451), "regular", 18, ORANGE_INK, 1)        # grey when no loop is running
-    s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
-           lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
-    s.touch((3, 456, 54, 475), (51, 427), area=(0, 437, 62, H))
-    # ---- the whole track, to the edge. Its last columns on the right are out of reach of the original's needle search
-    s.box(60, 399, 799, 479, BLACK)
-    s.wave, s.over = (0, 113, 800, 309), (68, 400, 792, 480)
-    s.mate = 196, 57, 800, 105                                  # another player's waveform, over the beats of the bar
-    s.touch((68, 404, 785, 474), strip=(116, 440, 500), area=(62, 396, 796, H))
+    s.box(PLAYHEAD - 1, WAVE[0] - 3, PLAYHEAD, WAVE[1] + 2, WHITE)
+    with s.inside(-SIDES, -ENDS):
+        def turns(grid):                                            # what the rotary selector does when it is turned
+            s.box(723, 316, 793, 330, BLACK)
+            for name, x, w, on in (("ZOOM", 723, 33, not grid), ("GRID", 761, 30, grid)):
+                if on:
+                    s.box(x, 316, x + w - 1, 330, BLACK, BLUE)
+                s.text(x + w / 2, 327, name, "medium", 9, SKY if on else DIM, 1, 0.5)
+    with s.inside(0, -ENDS):
+        s.live("apart", PLAYHEAD - 1, 327, (PLAYHEAD - 2, 314, PLAYHEAD + 120, 332), "regular", 11, WHITE, 0, 0.3)       # our beat after the other player's
+    with s.inside(-SIDES, -ENDS):
+        s.lamp("grid", (723, 316, 793, 330), lambda: turns(False), lambda: turns(True))
+    with s.inside(SIDES, -ENDS):
+        # another key: only there after a finger on the key. The buttons are flat, a finger may land well above them
+        def steps():
+            for x, plus in ((73, False), (155, True)):
+                s.box(x, 313, x + 35, 334, BUTTON, None, 3)
+                s.box(x + 12, 323, x + 23, 324, WHITE)
+                if plus:
+                    s.box(x + 17, 318, x + 18, 329, WHITE)
+        s.lamp("keys", (73, 313, 190, 334), lambda: None, steps)
+        s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
+        for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
+            s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
+    with s.inside(SIDES, ENDS):
+        s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
+    with s.inside(SIDES, -ENDS):
+        for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
+            s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
+        # ---- info row
+        s.night = False
+    s.box(0, ROWS, W - 1, H - 1, PANEL)
+    with s.inside(SIDES, -ENDS):
+        s.box(6, 344, 53, 391, PANEL, EDGE)
+        s.text(30, 359, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
+        s.live("player", 30, 383, (10, 363, 50, 388), "regular", 24, WHITE, 1)
+        s.lamp("single", (70, 350, 120, 361), lambda: s.text(95, 359, "TRACK", "regular", 9.5, WHITE, 1, 0.5), lambda: s.text(95, 359, "SINGLE", "regular", 9.5, WHITE, 1, 0.5))
+        s.live("track", 95, 381, (72, 364, 118, 384), "regular", 20, WHITE, 1, 1)
+        def sign(y, text, col):
+            s.box(145, y, 217, y + 16, PANEL, col, 2)
+            s.text(181.5, y + 12, text, "regular", 9.8, col, 1, 0.3)
+        s.lamp("autohot", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", WHITE))
+        s.lamp("autohot on", (145, 349, 217, 365), lambda: None, lambda: sign(349, "A.HOT CUE", RED))
+        s.lamp("autocue", (145, 370, 217, 386), lambda: None, lambda: sign(370, "A.CUE", WHITE))
+    with s.inside(0, -ENDS):
+        def clock(played):
+            for name, x, on in (("REMAIN", 250, not played), ("/", 296, False), ("TIME", 303, played)):
+                s.text(x, 352, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
+        s.lamp("time played", (249, 343, 331, 354), lambda: clock(False), lambda: clock(True))
+        s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
+        s.live("ms", 361, 390, (360, 357, 402, 396), "regular", 19, WHITE)
+        s.touch((244, 343, 398, 391), choice=(SETTINGS["time"], OTHER), area=(228, 337, 403, 396))
+    with s.inside(-SIDES, -ENDS):
+        s.box(411, 344, 603, 391, PANEL, EDGE, 3)
+        s.live("slider", 417, 356, (416, 345, 491, 359), "regular", 9.5, WHITE, 0, 0.5)    # or the word TEMPO
+        s.live("tempo", 479, 382, (414, 363, 480, 386), "light", 20, WHITE, 2)
+        s.text(481, 382, "%", "light", 10)
+        tempo_range(s, (492, 353, 543, 382))
+        s.touch((492, 353, 543, 382), key=(0x14, 0x02), area=(411, 337, 546, 396))      # a finger on the tempo itself as well
+        s.touch((548, 353, 598, 382), key=(0x14, 0x04), area=(546, 341, 607, 396))
+        s.lamp("mt", (548, 353, 598, 382), lambda: s.button(548, 353, 598, 382, ["MT"], 13),
+               lambda: s.button(548, 353, 598, 382, ["MT"], 13, fill=REDFILL, edge=REDEDGE))
+        s.box(609, 344, 795, 391, PANEL, EDGE, 3)
+        s.text(615, 356, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+        s.live("playbpm", 662, 384, (612, 361, 663, 389), "light", 28, WHITE, 2)
+        s.live("playbpm10", 663, 384, (663, 361, 682, 389), "light", 18, WHITE)
+        s.touch((684, 353, 734, 382), (675, 353), area=(678, 341, 737, 396))
+        s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
+               lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
+        s.touch((739, 353, 790, 382), (748, 353), area=(737, 341, W, 396))
+        s.lamp("master", (739, 353, 790, 382), lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3),
+               lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, fill=AMBER, edge=ORANGE, track=0.3))
+    with s.inside(SIDES, -ENDS):
+        # ---- bottom left. The two buttons are small: a finger may land well above and under them
+        def quantize(col):
+            s.box(3, 399, 54, 418, PANEL, col, 3)
+            s.text(9, 413, "Q", "bold", 11, col)
+        s.lamp("quantize", (3, 399, 54, 418), lambda: quantize(EDGE), lambda: quantize(ORANGERED))
+        s.live("beatvalue", 37, 413, (22, 401, 52, 417), "regular", 13, EDGE, 1)         # ORANGERED when it is on
+        s.touch((3, 399, 54, 418), key=(0x13, 0x01), area=(0, 393, 62, 437))
+        # while it is chosen with TAG TRACK and the rotary selector it has a frame, like a pad
+        s.lamp("choosing", (3, 421, 54, 453), lambda: s.text(29, 430, "BEAT LOOP", "regular", 8, GREY, 1, 0.2),
+               lambda: (s.box(3, 421, 54, 453, PANEL, ORANGE, 4, 2), s.text(29, 431, "BEAT LOOP", "regular", 7.5, WHITE, 1, 0.1)))
+        s.live("loop", 29, 449, (8, 433, 50, 451), "regular", 18, ORANGE_INK, 1)        # grey when no loop is running
+        s.lamp("slip", (3, 456, 54, 475), lambda: s.button(3, 456, 54, 475, ["SLIP"], 11),
+               lambda: s.button(3, 456, 54, 475, ["SLIP"], 11, fill=BLUE))
+        s.touch((3, 456, 54, 475), (51, 427), area=(0, 437, 62, H))
+    # ---- the whole track. Its last columns on the right are out of reach of the original's needle search
+    s.box(68, 393, W - 1, H - 1, BLACK)
+    s.wave, s.over = (0, WAVE[0], W, WAVE[1]), (76, 394, 784, 474)
+    s.mate = 196, 63, 800, 111                                  # another player's waveform, over the beats of the bar
+    s.touch((76, 398, 777, 468), strip=(116, 440, 500), area=(70, 390, W, H))
     return s
 
 
-# BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.7 mm high. The strip under them is as high as the overview
+# BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.3 mm high. The strip under them is as high as the overview
 LETTERS = "title", 20, 0.5                        # the font of titles, the first: it has more than ASCII, see marks.py
-LISTS = dict(y=120, high=40, x=64, end=784,     # the lines: first row, how high, columns
-             art=64, icon=110, text=136, base=27,                       # in a line: cover (40 x 40), small picture, text, baseline
-             bpm=612, bpm_end=684, key=696, key_text=708,               # the lines left of the BPM and of the key, where one ends and the other starts
-             wide=528, wide_text=540,                                   # the same for another second column,
-             less=404, less_text=416,                                   # and when BPM and key come after it: there, or left of the time, if that is wanted
-             time=538, time_end=602,
-             bar=789, bar_wide=6,                                       # where in the list it is
-             head=96, head_high=24, head_base=17,                       # the names of the columns
-             title=78, title_base=81, title_end=792, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
-             cats=60, sort=440)                                                   # the left column: how wide
-CATS = [96 + 304 * k // 7 for k in range(8)]    # its seven places
+LISTS = dict(y=126, high=38, x=72, end=776,     # the lines: first row, how high, columns
+             art=72, icon=116, text=142, base=26,                       # in a line: cover (38 x 38), small picture, text, baseline
+             bpm=604, bpm_end=676, key=688, key_text=700,               # the lines left of the BPM and of the key, where one ends and the other starts
+             wide=520, wide_text=532,                                   # the same for another second column,
+             less=396, less_text=408,                                   # and when BPM and key come after it: there, or left of the time, if that is wanted
+             time=530, time_end=594,
+             bar=781, bar_wide=6,                                       # where in the list it is
+             head=102, head_high=24, head_base=17,                       # the names of the columns
+             title=86, title_base=87, title_end=784, crumb_base=74, under_base=95,      # the list's name; or two lines, the category above it
+             cats=68, sort=440, cats_x=8,                                         # the left column: where it ends and starts
+             mark=29)                                                             # the small pictures of a line stand on this row of it
+CATS = [102 + 292 * k // 7 for k in range(8)]   # its seven places
 HEADS, LABELS, SMALL, LARGE, BIG = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 26, 0), ("note", 64, 0)      # the last one: only that, where INFO has no cover
 ODD, EVEN, LIT, CHOSEN, HAIR = Tone((33, 36, 33)), BODY, BLUE, Tone((74, 78, 78)), Tone((72, 72, 72))
 GREEN, PLAYED, SORTED = Tone((72, 232, 72), (0, 132, 36)), Tone((99, 186, 99), (72, 150, 84)), Tone((74, 174, 255), (0, 86, 204))     # the loaded track, one that was played, the column a list is sorted by
 ROW, CATEGORIES, SCROLL, ORDER = 1, 2, 3, 4      # what a finger touches of a list
-FUNNEL = 716                                    # from this column on is TRACK FILTER's button, beside the list's name
+FUNNEL = 708                                    # from this column on is TRACK FILTER's button, beside the list's name
 F_FUNNEL, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER = range(1, 10)      # and what of it a finger touches
 
 
@@ -587,66 +630,70 @@ def build_lists(s):
     p.fonts = s.fonts
     corner(p)
     p.fonts += [f for f in (HEADS, LABELS, SMALL, LARGE, BIG) if f not in p.fonts]
-    w = 222
+    w = 216
     def top(x, name, lit, spot):
-        look = lambda on: lambda: (p.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
-                                   (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, ON, 1, 0.3),
-                                    p.box(x + 76, 32, x + w - 77, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
-        p.lamp(lit, (x, 6, x + w - 1, 46), look(False), look(True))
-        p.touch((x, 6, x + w - 1, 46), spot, area=(x - 2, 0, x + w + 1, 57))
-    top(62, "BROWSE", "browsing", (165, 37))
-    top(287, "TAG LIST", "tag list", (299, 37))
-    p.box(512, 6, 512, 46, LINE_GREY)
-    info = lambda on: lambda: p.button(516, 6, 733, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
-    p.lamp("info", (516, 6, 733, 46), info(False), info(True))
-    p.touch((516, 6, 733, 46), (433, 37), area=(513, 0, 738, 57), hold=2)
-    menu_icon(p, (738, 0, W, 57))
+        look = lambda on: lambda: (p.button(x, 12, x + w - 1, 52, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
+                                   (p.box(x, 12, x + w - 1, 52, BLUE, None, 3), p.text(x + w / 2, 33, name, "bold", 10.5, ON, 1, 0.3),
+                                    p.box(x + 73, 38, x + w - 74, 49, (16, 84, 172), None, 2), p.text(x + w / 2, 47, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
+        p.lamp(lit, (x, 12, x + w - 1, 52), look(False), look(True))
+        p.touch((x, 12, x + w - 1, 52), spot, area=(x - 2, 0, x + w + 1, 63))
+    top(70, "BROWSE", "browsing", (165, 37))
+    top(289, "TAG LIST", "tag list", (299, 37))
+    p.box(507, 12, 507, 52, LINE_GREY)
+    info = lambda on: lambda: p.button(510, 12, 725, 52, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
+    p.lamp("info", (510, 12, 725, 52), info(False), info(True))
+    p.touch((510, 12, 725, 52), (433, 37), area=(507, 0, 730, 63), hold=2)
+    menu_icon(p, (730, 0, W, 63))
     # ---- the list's name, and back
-    p.box(0, 54, 799, 94, PANEL)
-    p.box(6, 58, 66, 90, BUTTON, None, 14)
-    p.box(30, 58, 66, 90, BUTTON, None, 3)
-    p.put(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
-    p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
-    p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
+    p.box(0, 60, W - 1, 100, PANEL)
+    with p.inside(SIDES, ENDS):
+        p.box(6, 58, 66, 90, BUTTON, None, 14)
+        p.box(30, 58, 66, 90, BUTTON, None, 3)
+        p.put(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
+        p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
+        p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
     def funnel(on):                                             # as on the 1500X. A touch: on or off; held: the page
-        p.box(722, 58, 793, 90, BLUE if on else BUTTON, None, 3)
-        p.put(ON if on else WHITE, (749, 60), marks.drawn(marks.funnel, 18))
-        p.text(757.5, 87, "\u2013 EDIT", "bold", 8.5, ON if on else WHITE, 1, 0.3)
+        p.box(714, 64, 785, 96, BLUE if on else BUTTON, None, 3)
+        p.put(ON if on else WHITE, (741, 66), marks.drawn(marks.funnel, 18))
+        p.text(749.5, 93, "\u2013 EDIT", "bold", 8.5, ON if on else WHITE, 1, 0.3)
     for on in (False, True):
-        p.lamp("filter on" if on else "filter off", (FUNNEL, 54, 799, 94), lambda: None, lambda: funnel(on))
-    p.touch((722, 58, 793, 90), filters=(F_FUNNEL, 0), area=(FUNNEL - 8, 54, W, 96))
-    p.box(g["x"], g["head"], 799, g["y"] - 2, PANEL)
-    p.touch((0, CATS[0], g["cats"], CATS[7] - 1), lines=(CATEGORIES, 0), area=(0, CATS[0], g["x"], CATS[7]))
+        p.lamp("filter on" if on else "filter off", (FUNNEL, 60, W - 1, 100), lambda: None, lambda: funnel(on))
+    p.touch((714, 64, 785, 96), filters=(F_FUNNEL, 0), area=(FUNNEL - 8, 60, W, 102))
+    p.box(g["x"], g["head"], W - SIDES - 1, g["y"] - 2, PANEL)
+    p.touch((g["cats_x"], CATS[0], g["cats"], CATS[7] - 1), lines=(CATEGORIES, 0), area=(0, CATS[0], g["x"], CATS[7]))
     for x, end, what in ((g["bpm"], g["key"], 0x85), (g["key"], W, 0x8B)):       # the names of the two columns: the list by them, see lists.c
-        p.touch((x + 2, g["head"], end - 1, g["y"] - 1), lines=(ORDER, what), area=(x - 6 * (end < W), g["head"] - 12, end, g["y"] + 8))
-    p.touch((g["bar"], g["y"], W - 1, CATS[7] - 1), lines=(SCROLL, 0), area=(g["end"] - 14, g["y"] - 8, W, CATS[7]))
+        p.touch((x + 2, g["head"], min(end, W - SIDES) - 1, g["y"] - 1), lines=(ORDER, what), area=(x - 6 * (end < W), g["head"] - 12, end, g["y"] + 8))
+    p.touch((g["bar"], g["y"], W - SIDES - 1, CATS[7] - 1), lines=(SCROLL, 0), area=(g["end"] - 14, g["y"] - 8, W, CATS[7]))
     p.touch((g["x"], g["y"], g["end"], CATS[7] - 1), lines=(ROW, 0), area=(g["x"], g["head"], g["end"] - 14, CATS[7]))
     # ---- the player, in one row
-    p.box(204, 400, 595, 479, BLACK)                            # under the overview
-    p.box(5, 409, 50, 454, BODY, EDGE)
-    p.text(28.5, 421, "PLAYER", "regular", 9, WHITE, 1, 0.3)
-    p.live("player", 28, 446, (10, 426, 47, 451), "regular", 24, WHITE, 1)
-    def clock(played):
-        for name, x, on in (("REMAIN", 62, not played), ("/", 108, False), ("TIME", 115, played)):
-            p.text(x, 419, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
-    p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
-    p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
-    p.touch((56, 409, 174, 461), choice=(SETTINGS["time"], OTHER), area=(52, 400, 196, H))
-    p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, LINE_GREY, 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
-    p.over = 204, 400, 596, 480
-    p.touch((204, 404, 591, 474), strip=(116, 440, 500), area=(196, 400, 604, H))
-    tempo_range(p, (610, 408, 654, 428))
-    p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, LINE_GREY, 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
-    p.live("tempo", 682, 454, (608, 434, 683, 458), "light", 20, WHITE, 2)
-    p.text(684, 454, "%", "light", 10)
-    p.box(700, 409, 794, 458, BODY, EDGE, 3)
-    def leads(on):
-        p.text(706, 421, "BPM", "regular", 9.5, WHITE, 0, 0.5)
-        if on:
-            p.text(788, 421, "MASTER", "bold", 9, ORANGE_INK, 2, 0.2)
-    p.lamp("master", (736, 411, 790, 422), lambda: leads(False), lambda: leads(True))
-    p.live("playbpm", 760, 452, (704, 426, 761, 456), "light", 28, WHITE, 2)
-    p.live("playbpm10", 761, 452, (760, 426, 784, 456), "light", 18, WHITE)
+    p.box(204, 394, 595, H - 1, BLACK)                          # under the overview
+    with p.inside(SIDES, -ENDS):
+        p.box(5, 409, 50, 454, BODY, EDGE)
+        p.text(28.5, 421, "PLAYER", "regular", 9, WHITE, 1, 0.3)
+        p.live("player", 28, 446, (10, 426, 47, 451), "regular", 24, WHITE, 1)
+        def clock(played):
+            for name, x, on in (("REMAIN", 62, not played), ("/", 108, False), ("TIME", 115, played)):
+                p.text(x, 419, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
+        p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
+        p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
+        p.touch((56, 409, 174, 461), choice=(SETTINGS["time"], OTHER), area=(52, 400, 196, H))
+    with p.inside(6, -ENDS):
+        p.lamp("quantize", (178, 432, 191, 446), lambda: p.text(185, 445, "Q", "bold", 13, LINE_GREY, 1), lambda: p.text(185, 445, "Q", "bold", 13, ORANGERED, 1))
+    p.over = 204, 394, 596, 474
+    p.touch((204, 398, 591, 468), strip=(116, 440, 500), area=(202, 394, 600, H))
+    with p.inside(-SIDES, -ENDS):
+        tempo_range(p, (610, 408, 654, 428))
+        p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, LINE_GREY, 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
+        p.live("tempo", 682, 454, (608, 434, 683, 458), "light", 20, WHITE, 2)
+        p.text(684, 454, "%", "light", 10)
+        p.box(700, 409, 794, 458, BODY, EDGE, 3)
+        def leads(on):
+            p.text(706, 421, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+            if on:
+                p.text(788, 421, "MASTER", "bold", 9, ORANGE_INK, 2, 0.2)
+        p.lamp("master", (736, 411, 790, 422), lambda: leads(False), lambda: leads(True))
+        p.live("playbpm", 760, 452, (704, 426, 761, 456), "light", 28, WHITE, 2)
+        p.live("playbpm10", 761, 452, (760, 426, 784, 456), "light", 18, WHITE)
     return p
 
 
@@ -681,21 +728,22 @@ def pack_letters(face, size, track, base, at):
 
 RAINBOW = [(231, 30, 30), (243, 112, 33), (222, 222, 50), (108, 186, 69), (40, 167, 74), (72, 184, 170), (30, 98, 173), (30, 45, 110),
            (60, 36, 120), (160, 64, 120)]
-ROWS = 337                                      # of the page of settings: down to the info row
+ROWS = 331                                      # of the page of settings: down to the info row
 
 
 def head(p, name):
     """a page's title, and what closes it"""
-    p.box(0, 0, 799, 52, PANEL)
-    p.box(14, 13, 40, 39, NOCOVER, None, 13)
-    for d in (-1, 1):
-        p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
-    p.touch((0, 0, 53, 52), page=0, grow=0)
-    p.text(57, 33, name, "medium", 19, WHITE)
+    p.box(0, 0, W - 1, 52 + ENDS, PANEL)
+    with p.inside(SIDES, ENDS):
+        p.box(14, 13, 40, 39, NOCOVER, None, 13)
+        for d in (-1, 1):
+            p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
+        p.touch((0, 0, 53, 52), page=0, area=(0, 0, 54, 53))
+        p.text(57, 33, name, "medium", 19, WHITE)
 
 
-CARD_TOP, CARD_HIGH, CARD_PITCH, CARDS = 59, 88, 93, 3
-CARD_ART = 78, 74
+CARD_TOP, CARD_HIGH, CARD_PITCH, CARDS = 65, 85, 89, 3
+CARD_ART = 86, 78
 
 
 def build_cards(s):
@@ -708,31 +756,35 @@ def build_cards(s):
         y = CARD_TOP + i * CARD_PITCH
         if i:                                                   # only the first one's values and lamps are kept
             p.fields, p.lamps = [], []
-        p.box(6, y, 793, y + CARD_HIGH - 1, PANEL, None, 4)
-        p.box(16, y + 20, 63, y + 67, PANEL, EDGE)
-        p.text(40, y + 35, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
-        p.live("its number", 40, y + 59, (20, y + 39, 60, y + 64), "regular", 24, WHITE, 1)
+        p.box(14, y, 785, y + CARD_HIGH - 1, PANEL, None, 4)
+        with p.inside(SIDES, -2):
+            p.box(16, y + 20, 63, y + 67, PANEL, EDGE)
+            p.text(40, y + 35, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
+            p.live("its number", 40, y + 59, (20, y + 39, 60, y + 64), "regular", 24, WHITE, 1)
         x, t = CARD_ART[0], CARD_ART[1] + i * CARD_PITCH
         p.box(x, t, x + 53, t + 57, NOCOVER)
         note(p, x + 21, t + 37, NOTHING)
-        p.live("its title", 146, y + 38, (144, y + 14, 500, y + 45), *LETTERS[:2], track=LETTERS[2])
-        p.live("its artist", 146, y + 65, (144, y + 48, 500, y + 71), "regular", 14, SOFT)
-        def state(plays):
-            if plays:
-                p.poly([(516, y + 32), (516, y + 56), (536, y + 44)], Tone((40, 200, 70), (0, 150, 50)))
-            else:
-                p.box(518, y + 34, 523, y + 53, GREY)
-                p.box(529, y + 34, 534, y + 53, GREY)
-        p.lamp("plays", (514, y + 30, 537, y + 58), lambda: None, lambda: state(True))
-        p.lamp("stands", (514, y + 30, 537, y + 58), lambda: None, lambda: state(False))
-        p.text(566, y + 26, "BPM", "regular", 9.5, WHITE, 0, 0.5)
-        p.live("its bpm", 614, y + 62, (562, y + 34, 615, y + 68), "light", 28, WHITE, 2)
-        p.live("its bpm10", 615, y + 62, (614, y + 34, 634, y + 68), "light", 18, WHITE)
-        p.text(656, y + 26, "KEY", "regular", 9.5, WHITE, 0, 0.5)
-        p.live("its key", 656, y + 62, (654, y + 42, 708, y + 68), "regular", 18)
-        for name, text, at, fill, edge in (("is master", "MASTER", y + 13, AMBER, ORANGE), ("is synced", "SYNC", y + 46, BLUE, None)):
-            p.lamp(name, (718, at, 781, at + 28), lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=FLAT, col=DIM, track=0.3),
-                   lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=fill, edge=edge, track=0.3))
+        with p.inside(SIDES, -2):
+            p.live("its title", 146, y + 38, (144, y + 14, 498, y + 45), *LETTERS[:2], track=LETTERS[2])
+            p.live("its artist", 146, y + 65, (144, y + 48, 500, y + 71), "regular", 14, SOFT)
+        with p.inside(0, -2):
+            def state(plays):
+                if plays:
+                    p.poly([(516, y + 32), (516, y + 56), (536, y + 44)], Tone((40, 200, 70), (0, 150, 50)))
+                else:
+                    p.box(518, y + 34, 523, y + 53, GREY)
+                    p.box(529, y + 34, 534, y + 53, GREY)
+            p.lamp("plays", (514, y + 30, 537, y + 58), lambda: None, lambda: state(True))
+            p.lamp("stands", (514, y + 30, 537, y + 58), lambda: None, lambda: state(False))
+            p.text(566, y + 26, "BPM", "regular", 9.5, WHITE, 0, 0.5)
+            p.live("its bpm", 614, y + 62, (562, y + 34, 615, y + 68), "light", 28, WHITE, 2)
+            p.live("its bpm10", 615, y + 62, (614, y + 34, 634, y + 68), "light", 18, WHITE)
+            p.text(656, y + 26, "KEY", "regular", 9.5, WHITE, 0, 0.5)
+            p.live("its key", 656, y + 62, (654, y + 42, 708, y + 68), "regular", 18)
+        with p.inside(-SIDES, -2):
+            for name, text, at, fill, edge in (("is master", "MASTER", y + 13, AMBER, ORANGE), ("is synced", "SYNC", y + 46, BLUE, None)):
+                p.lamp(name, (718, at, 781, at + 28), lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=FLAT, col=DIM, track=0.3),
+                       lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=fill, edge=edge, track=0.3))
     p.fields, p.lamps = template
     empty = Screen(BODY)                                        # what is behind that text: no card
     empty.fonts = s.fonts
@@ -744,19 +796,19 @@ def build_cards(s):
 TABS = "PLAY", "DISPLAY", "PLAYER"
 TABS_X, TAB_WIDE = 418, 122
 PAGE_X, PAGE_END, PAGE_GAP = 16, 784, 16        # what is on it, and between two settings
-PAGE_ROWS, PAGE_HIGH = (76, 166, 256), 52       # its three rows: where their names stand, how high a button is
+PAGE_ROWS, PAGE_HIGH = (80, 166, 252), 52       # its three rows: where their names stand, how high a button is
 
 
 def build_page(tab):
     """the player's settings. tab: see TABS"""
     p = Screen(BODY)
     head(p, "SHORTCUT")
-    p.box(TABS_X, 7, TABS_X + 3 * TAB_WIDE + 1, 47, FRAME, None, 4)
+    p.box(TABS_X, 13, TABS_X + 3 * TAB_WIDE + 1, 53, FRAME, None, 4)
     for i, name in enumerate(TABS):
         x, on = TABS_X + 2 + TAB_WIDE * i, i == tab
-        p.box(x, 9, x + TAB_WIDE - 3, 45, FRAME if on else BODY)
-        p.text(x + TAB_WIDE / 2 - 1, 32, name, "bold", 13, BODY if on else WHITE, 1, 0.3)
-        p.touch((x, 9, x + TAB_WIDE - 3, 45), choice=(SETTINGS["tab"], i), area=(x - 2, 0, x + TAB_WIDE - 2 if i < 2 else W, 54))
+        p.box(x, 15, x + TAB_WIDE - 3, 51, FRAME if on else BODY)
+        p.text(x + TAB_WIDE / 2 - 1, 38, name, "bold", 13, BODY if on else WHITE, 1, 0.3)
+        p.touch((x, 15, x + TAB_WIDE - 3, 51), choice=(SETTINGS["tab"], i), area=(x - 2, 0, x + TAB_WIDE - 2 if i < 2 else W, 60))
 
     def row(n, *parts):
         """a full row of settings: (name, setting, options, how wide its buttons are, by those of the others)"""
@@ -796,9 +848,9 @@ def build_page(tab):
 
 
 # The player's screen is small, 0.19 mm a pixel, and its own buttons on PERFORM are 12 mm high at the least. So: two rows of
-# pads of 14 x 13.5 mm, the second one for loops or for jumps, and no gap where a finger does nothing
-PADS_TOP = 188                                  # from this row down, under a waveform that ends 3 rows above it
-PAD_X, PAD_WIDE, PAD_HIGH, PAD_GAP = 76, 75, 71, 6
+# pads of 14 x 12.5 mm, the second one for loops or for jumps, and no gap where a finger does nothing
+PADS_TOP = 194                                  # from this row down, under a waveform that ends 3 rows above it
+PAD_X, PAD_WIDE, PAD_HIGH, PAD_GAP = 81, 73, 66, 5
 # loops: beats, the number of the firmware's key for it, and its number for a loop so long
 SIZES = ("1/4", 3, 8), ("1/2", 5, 10), ("1", 7, 12), ("2", 8, 13), ("4", 10, 14), ("8", 12, 15), ("16", 15, 16), ("32", 16, 17)
 JUMPS = (1, 2, 4, 8), (4, 8, 16, 32)            # beats, on two pages. The firmware's table goes on to 64, but it jumps only where it
@@ -840,7 +892,7 @@ def build_pads(jumps):
         else:
             p.box(x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1, BUTTON, None, 5)
         draw(x + PAD_WIDE / 2, y)
-        p.touch((x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1), (748, 190), pad=(what, index, number), area=area(x - PAD_GAP // 2, x + PAD_WIDE + PAD_GAP // 2, y))
+        p.touch((x, y, x + PAD_WIDE - 1, y + PAD_HIGH - 1), (748, 190), pad=(what, index, number), area=area(x - PAD_GAP // 2, x + PAD_WIDE + PAD_GAP - PAD_GAP // 2, y))
 
     def word(s, size, col=WHITE):
         return lambda c, y: p.text(c, y + (PAD_HIGH + round(size * CAPITAL)) / 2, s, "medium", size, col, 1)
@@ -862,40 +914,40 @@ def build_pads(jumps):
             left, right_ = (x + 2, c - 2) if d < 0 else (c + 1, x + w - 3)
             p.text(c + d * w / 4, low + (PAD_HIGH + round(24 * CAPITAL)) / 2 + 4, str(beats), "medium", 24, WHITE, 1)
             p.touch((left, low + 2, right_, end - 2), (748, 190), pad=(JUMP, 2 * beats.bit_length() - 2 + (d > 0)),
-                    area=area(x - PAD_GAP // 2 if d < 0 else c, c if d < 0 else x + w + PAD_GAP // 2, low))
+                    area=area(x - PAD_GAP // 2 if d < 0 else c, c if d < 0 else x + w + PAD_GAP - PAD_GAP // 2, low))
     x = PAD_X - PAD_GAP - 1
     # two switches like the 1500X's, a white frame and the side that is on filled: what the hot cues do, what is under them.
     # A touch anywhere on one turns it. The upper one is drawn with neither on, pads.c fills it
     half = PAD_HIGH // 2
     for y, names, on in ((PADS_TOP, ("HOT CUE", "DELETE"), None), (low, ("LOOP", "JUMP"), jumps > 0)):
-        p.box(6, y, x, y + PAD_HIGH - 1, FRAME, None, 4)
+        p.box(14, y, x, y + PAD_HIGH - 1, FRAME, None, 4)
         for i, name in enumerate(names):
             top, end = y + (half if i else 2), y + (PAD_HIGH - 3 if i else half - 1)
-            p.box(8, top, x - 2, end, FRAME if i == on else BODY)
+            p.box(16, top, x - 2, end, FRAME if i == on else BODY)
             call = name == "DELETE"
-            p.text((7 + x) / 2, (top + end + 9) / 2 - 4 * call, name, "bold", 10.5 if y < low else 12, BODY if i == on else WHITE, 1, 0.2)
+            p.text((15 + x) / 2, (top + end + 9) / 2 - 4 * call, name, "bold", 10.5 if y < low else 12, BODY if i == on else WHITE, 1, 0.2)
             if call:                                            # what it does when it is held, as on the original
-                p.text((7 + x) / 2, top + 28, "\u2013 CALL", "regular", 8.5, SOFT, 1, 0.2)
-    p.touch((8, PADS_TOP + 2, x - 2, PADS_TOP + half - 1), (748, 190), pad=(HOTPLAY, 0), area=(0, 0, 0, 0))
-    p.touch((8, PADS_TOP + half, x - 2, PADS_TOP + PAD_HIGH - 3), (748, 190), pad=(HOTDELETE, 1), area=area(0, x + 4, PADS_TOP))
-    p.touch((6, low, x, low + PAD_HIGH - 1), page=PADS if jumps else LASTJUMPS, area=area(0, x + 4, low))
+                p.text((15 + x) / 2, top + 26, "\u2013 CALL", "regular", 8.5, SOFT, 1, 0.2)
+    p.touch((16, PADS_TOP + 2, x - 2, PADS_TOP + half - 1), (748, 190), pad=(HOTPLAY, 0), area=(0, 0, 0, 0))
+    p.touch((16, PADS_TOP + half, x - 2, PADS_TOP + PAD_HIGH - 3), (748, 190), pad=(HOTDELETE, 1), area=area(0, x + 4, PADS_TOP))
+    p.touch((14, low, x, low + PAD_HIGH - 1), page=PADS if jumps else LASTJUMPS, area=area(0, x + 4, low))
     if jumps:                                                   # their other page
-        p.box(right + 4, low, 793, low + PAD_HIGH - 1, FRAME, None, 4)
+        p.box(right + 4, low, 785, low + PAD_HIGH - 1, FRAME, None, 4)
         for i in (0, 1):
-            x0 = right + 6 + 31 * i
-            p.box(x0, low + 2, x0 + 30, low + PAD_HIGH - 3, FRAME if i == jumps - 1 else BODY)
-            p.text(x0 + 15.5, low + (PAD_HIGH + round(20 * CAPITAL)) / 2, str(i + 1), "medium", 20, BODY if i == jumps - 1 else WHITE, 1)
-        p.touch((right + 4, low, 793, low + PAD_HIGH - 1), page=PADS + 3 - jumps, area=area(right - PAD_GAP // 2, W, low))
+            x0 = right + 6 + 32 * i
+            p.box(x0, low + 2, x0 + 31, low + PAD_HIGH - 3, FRAME if i == jumps - 1 else BODY)
+            p.text(x0 + 16, low + (PAD_HIGH + round(20 * CAPITAL)) / 2, str(i + 1), "medium", 20, BODY if i == jumps - 1 else WHITE, 1)
+        p.touch((right + 4, low, 785, low + PAD_HIGH - 1), page=PADS + 3 - jumps, area=area(right - PAD_GAP // 2, W, low))
     for y, name, spot in ((PADS_TOP, "MEMORY", (748, 190)), (low, "DELETE", (675, 190)))[:1 if jumps else 2]:
-        p.box(right + 4, y, 793, y + PAD_HIGH - 1, BUTTON, None, 5)
-        p.text((right + 798) / 2, y + 26, "CUE / LOOP", "regular", 9, SOFT, 1, 0.2)
-        p.text((right + 798) / 2, y + 45, name, "bold", 11, WHITE, 1, 0.3)
-        p.touch((right + 4, y, 793, y + PAD_HIGH - 1), spot, pad=(ASDRAWN, int(y == low)), area=area(right - PAD_GAP // 2, W, y))
+        p.box(right + 4, y, 785, y + PAD_HIGH - 1, BUTTON, None, 5)
+        p.text((right + 790) / 2, y + 24, "CUE / LOOP", "regular", 9, SOFT, 1, 0.2)
+        p.text((right + 790) / 2, y + 43, name, "bold", 11, WHITE, 1, 0.3)
+        p.touch((right + 4, y, 785, y + PAD_HIGH - 1), spot, pad=(ASDRAWN, int(y == low)), area=area(right - PAD_GAP // 2, W, y))
     return p
 
 
-FILTER_ROWS = 400                               # its page is only seen over a list: down to the strip under that
-FILTER_TOP, FILTER_HIGH, FILTER_PITCH = 58, 80, 85
+FILTER_ROWS = 394                               # its page is only seen over a list: down to the strip under that
+FILTER_TOP, FILTER_HIGH, FILTER_PITCH = 64, 78, 82
 
 
 def build_filter(s):
@@ -903,16 +955,17 @@ def build_filter(s):
     p = Screen(BODY)
     p.fonts = s.fonts
     head(p, "TRACK FILTER")
-    p.live("filter count", 622, 33, (440, 14, 624, 40), "regular", 18, SOFT, 2)
-    def switch(on):
-        p.box(640, 6, 793, 46, FRAME, None, 4)
-        for i, name in enumerate(("OFF", "ON")):
-            x = 642 + 75 * i
-            fill = None if i != on else BLUE if on else FRAME
-            p.box(x, 8, x + 74, 44, fill or BODY)
-            p.text(x + 37.5, 31, name, "bold", 13, BODY if fill == FRAME else ON if fill else WHITE, 1, 0.3)
-    p.lamp("filtering", (640, 6, 793, 46), lambda: switch(0), lambda: switch(1))
-    p.touch((640, 6, 793, 46), filters=(F_ON, 0), area=(620, 0, W, 55))
+    with p.inside(-SIDES, ENDS):
+        p.live("filter count", 622, 33, (440, 14, 624, 40), "regular", 18, SOFT, 2)
+        def switch(on):
+            p.box(640, 6, 793, 46, FRAME, None, 4)
+            for i, name in enumerate(("OFF", "ON")):
+                x = 642 + 75 * i
+                fill = None if i != on else BLUE if on else FRAME
+                p.box(x, 8, x + 74, 44, fill or BODY)
+                p.text(x + 37.5, 31, name, "bold", 13, BODY if fill == FRAME else ON if fill else WHITE, 1, 0.3)
+        p.lamp("filtering", (640, 6, 793, 46), lambda: switch(0), lambda: switch(1))
+        p.touch((640, 6, 793, 46), filters=(F_ON, 0), area=(620, 0, W, 55))
 
     def sign(x, y, w, what, plus, left, right):                 # minus or plus
         p.box(x, y + 10, x + w - 1, y + FILTER_HIGH - 11, BUTTON, None, 5)
@@ -924,53 +977,53 @@ def build_filter(s):
 
     for i, (name, lamp, bit) in enumerate((("BPM", "by bpm", 16), ("KEY", "by key", 8), ("RATING", "by rating", 4), ("COLOR", "by colour", 2))):
         y = FILTER_TOP + FILTER_PITCH * i
-        p.box(6, y, 793 if i > 1 else 632, y + FILTER_HIGH - 1, PANEL, None, 4)
+        p.box(14, y, 785 if i > 1 else 630, y + FILTER_HIGH - 1, PANEL, None, 4)
         def check(on):
-            p.box(16, y + 24, 47, y + 55, BLUE if on else BODY, None if on else EDGE, 4)
+            p.box(24, y + 23, 55, y + 54, BLUE if on else BODY, None if on else EDGE, 4)
             if on:
-                p.poly([(16 + a, y + 24 + b) for a, b in ((6, 16), (9.5, 12.5), (13.5, 16.5), (22.5, 7.5), (26, 11), (13.5, 23.5))], ON)
-        p.lamp(lamp, (16, y + 24, 47, y + 55), lambda: check(False), lambda: check(True))
-        p.text(58, y + 46, name, "medium", 16, WHITE, 0, 0.2)
-        p.touch((6, y, 138, y + FILTER_HIGH - 1), filters=(F_CHECK, bit), area=(0, y - 2, 141, y + FILTER_PITCH - 2))
+                p.poly([(24 + a, y + 23 + b) for a, b in ((6, 16), (9.5, 12.5), (13.5, 16.5), (22.5, 7.5), (26, 11), (13.5, 23.5))], ON)
+        p.lamp(lamp, (24, y + 23, 55, y + 54), lambda: check(False), lambda: check(True))
+        p.text(66, y + 45, name, "medium", 16, WHITE, 0, 0.2)
+        p.touch((14, y, 142, y + FILTER_HIGH - 1), filters=(F_CHECK, bit), area=(0, y - 2, 145, y + FILTER_PITCH - 2))
         if i == 0:
-            sign(146, y, 72, F_BPM, 0, 141, 222)
-            p.live("filter bpm", 263, y + 50, (222, y + 24, 304, y + 58), "light", 28, WHITE, 1)
-            sign(308, y, 72, F_BPM, 1, 304, 384)
-            sign(394, y, 68, F_RANGE, 0, 387, 466)
-            p.live("filter range", 508, y + 47, (468, y + 28, 550, y + 56), "regular", 18, WHITE, 1)
-            sign(554, y, 68, F_RANGE, 1, 550, 634)
+            sign(150, y, 72, F_BPM, 0, 145, 226)
+            p.live("filter bpm", 267, y + 49, (226, y + 23, 308, y + 57), "light", 28, WHITE, 1)
+            sign(312, y, 72, F_BPM, 1, 308, 388)
+            sign(396, y, 68, F_RANGE, 0, 390, 468)
+            p.live("filter range", 510, y + 46, (468, y + 27, 552, y + 55), "regular", 18, WHITE, 1)
+            sign(556, y, 68, F_RANGE, 1, 552, 632)
         elif i == 1:
-            sign(146, y, 72, F_KEY, 0, 141, 222)
-            p.live("filter key", 263, y + 49, (222, y + 24, 304, y + 58), "regular", 24, WHITE, 1)
-            sign(308, y, 72, F_KEY, 1, 304, 384)
-            p.text(396, y + 32, "AND THOSE THAT GO WITH IT", "regular", 10, GREY, 0, 0.3)
-            p.live("filter keys", 396, y + 60, (394, y + 38, 628, y + 68), "regular", 18, SOFT)
+            sign(150, y, 72, F_KEY, 0, 145, 226)
+            p.live("filter key", 267, y + 48, (226, y + 23, 308, y + 57), "regular", 24, WHITE, 1)
+            sign(312, y, 72, F_KEY, 1, 308, 388)
+            p.text(398, y + 31, "AND THOSE THAT GO WITH IT", "regular", 10, GREY, 0, 0.3)
+            p.live("filter keys", 398, y + 59, (396, y + 37, 628, y + 67), "regular", 18, SOFT)
         elif i == 2:
             for n in range(1, 6):
-                x = 146 + 129 * (n - 1)
-                p.box(x, y + 10, x + 123, y + FILTER_HIGH - 11, BUTTON, None, 5)
+                x = 150 + 126 * (n - 1)
+                p.box(x, y + 10, x + 120, y + FILTER_HIGH - 11, BUTTON, None, 5)
                 def star(col):
-                    p.put(col, (x + 44, y + 21), marks.drawn(marks.star, 36))
-                p.lamp(f"{n} stars", (x + 44, y + 21, x + 79, y + 56), lambda: star(DIM), lambda: star(Tone((255, 205, 40), (222, 142, 0))))
-                p.touch((x, y + 10, x + 123, y + FILTER_HIGH - 11), filters=(F_RATING, n), area=(x - 3 - 2 * (n == 1), y - 2, x + 127 if n < 5 else W, y + FILTER_PITCH - 2))
+                    p.put(col, (x + 42, y + 20), marks.drawn(marks.star, 36))
+                p.lamp(f"{n} stars", (x + 42, y + 20, x + 77, y + 55), lambda: star(DIM), lambda: star(Tone((255, 205, 40), (222, 142, 0))))
+                p.touch((x, y + 10, x + 120, y + FILTER_HIGH - 11), filters=(F_RATING, n), area=(x - 3 - 2 * (n == 1), y - 2, x + 124 if n < 5 else W, y + FILTER_PITCH - 2))
         else:
             for n, col in enumerate(MEMORY[1:], 1):
-                x = 146 + 81 * (n - 1)
+                x = 150 + 79 * (n - 1)
                 def tile(on):
                     dark = Tone((v * 2 // 5 for v in col), tuple(round(v * .3 + 178) for v in col))
-                    p.box(x, y + 10, x + 74, y + FILTER_HIGH - 11, col if on else dark, WHITE if on else None, 5, 3)
+                    p.box(x, y + 10, x + 72, y + FILTER_HIGH - 11, col if on else dark, WHITE if on else None, 5, 3)
                     if on:
-                        p.poly([(x + 21 + a, y + 24 + b) for a, b in ((4, 16.5), (8, 12.5), (13.5, 17.5), (25, 6), (29, 10), (13.5, 25.5))], ON if n in (1, 2, 7, 8) else BLACK)
-                p.lamp(f"colour {n}", (x, y + 10, x + 74, y + FILTER_HIGH - 11), lambda: tile(False), lambda: tile(True))
-                p.touch((x, y + 10, x + 74, y + FILTER_HIGH - 11), filters=(F_COLOUR, 1 << n - 1), area=(x - 3 - 2 * (n == 1), y - 2, x + 78 if n < 8 else W, H - 80))
+                        p.poly([(x + 20 + a, y + 23 + b) for a, b in ((4, 16.5), (8, 12.5), (13.5, 17.5), (25, 6), (29, 10), (13.5, 25.5))], ON if n in (1, 2, 7, 8) else BLACK)
+                p.lamp(f"colour {n}", (x, y + 10, x + 72, y + FILTER_HIGH - 11), lambda: tile(False), lambda: tile(True))
+                p.touch((x, y + 10, x + 72, y + FILTER_HIGH - 11), filters=(F_COLOUR, 1 << n - 1), area=(x - 3 - 2 * (n == 1), y - 2, x + 76 if n < 8 else W, FILTER_ROWS))
     y, end = FILTER_TOP, FILTER_TOP + FILTER_PITCH + FILTER_HIGH - 1
     def master(on):                                             # BPM and key as the tempo master has them, from now on
-        p.box(640, y, 793, end, AMBER if on else BUTTON, ORANGE if on else None, 5, 2)
-        p.text(717, y + 72, "MASTER", "bold", 17, ON if on else WHITE, 1, 0.4)
-        p.text(717, y + 92, "PLAYER", "bold", 17, ON if on else WHITE, 1, 0.4)
-        p.text(717, y + 114, "BPM AND KEY", "regular", 10, ON if on else SOFT, 1, 0.3)
-    p.lamp("follows", (640, y, 793, end), lambda: master(False), lambda: master(True))
-    p.touch((640, y, 793, end), filters=(F_MASTER, 0), area=(636, 55, W, end + 4))
+        p.box(636, y, 785, end, AMBER if on else BUTTON, ORANGE if on else None, 5, 2)
+        p.text(711, y + 70, "MASTER", "bold", 17, ON if on else WHITE, 1, 0.4)
+        p.text(711, y + 90, "PLAYER", "bold", 17, ON if on else WHITE, 1, 0.4)
+        p.text(711, y + 112, "BPM AND KEY", "regular", 10, ON if on else SOFT, 1, 0.3)
+    p.lamp("follows", (636, y, 785, end), lambda: master(False), lambda: master(True))
+    p.touch((636, y, 785, end), filters=(F_MASTER, 0), area=(633, 61, W, end + 4))
     return p
 
 
@@ -1061,6 +1114,8 @@ def colour_numbers(img, day, most=256):
 def picture(p, high=H):
     """both themes in one: u32 where its colours are, u32[high] where each row is, all from its own start; rows of {u8 so many, u8 colour};
     u16 colours[2][256]"""
+    for i in (p.img, p.day):                                    # the firmware blackens this one in one of the display's two pictures, every time: so it is black in both
+        i.putpixel((1, 1), BLACK)
     number, dark, light = colour_numbers(p.img.crop((0, 0, W, high)), p.day.crop((0, 0, W, high)))
     px, day, rows, runs, seen = p.img.load(), p.day.load(), [], b"", {}
     for y in range(high):

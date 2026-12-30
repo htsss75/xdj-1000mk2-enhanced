@@ -20,17 +20,17 @@ H_NOTE, FOLDER, KEY, PERSON, USB, TICK, RATING = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
 LENGTH = {"Glass Harbour": "02:52", "Midnight Drive": "03:01", "Night Bus": "02:45", "Slow Burner With A Rather Long Title": "02:54"}
-STICK, WAVEFORM, TAG_LIST, INFO, MENU, BACK = (26, 26), (127, 26), (397, 26), (669, 26), (770, 26), (36, 74)
-OPEN_INFO = 630, 26                                     # on the playing screen
+STICK, WAVEFORM, TAG_LIST, INFO, MENU, BACK = (35, 32), (178, 32), (397, 32), (618, 32), (762, 32), (44, 80)
+OPEN_INFO = 622, 32                                     # on the playing screen
 HELD = 1000                                             # ms on MENU: the original's menu of a list
 
 
 def line(r):
-    return 420, 140 + 40 * (r - 1)
+    return 420, 145 + 38 * (r - 1)
 
 
 def category(n):
-    return 30, 118 + 43 * CATEGORIES.index(n)
+    return 38, 123 + 42 * CATEGORIES.index(n)
 
 
 @pytest.fixture(scope="module")
@@ -154,6 +154,14 @@ def open_tracks(player):
     time.sleep(.5)
 
 
+def no_panel(player):
+    """INFO stays on from one list to the next, until it is touched again"""
+    if player.u32(KIND) in (6, 7):
+        player.touch(*INFO)
+        player.wait(lambda: player.u32(KIND) not in (6, 7), "no panel", 4)
+        time.sleep(.5)
+
+
 def drag(player, *points, ms=60):
     """a finger along these places"""
     def at(x, y):
@@ -186,8 +194,8 @@ def test_the_first_level(browse, look):
           *[look.list_line(r, written(artists[r - 1]) if r < 4 else "", PERSON, tracks=False, dim=True) for r in range(1, 8)])
     s = browse.screen()
     m = look.still()
-    m[56:400, :] = False                                    # the lists' own part
-    m[56:96, :78] = m[56:96, 792:] = True
+    m[62:394, :] = False                                    # the lists' own part
+    m[62:102, :86] = m[62:102, 784:] = True
     assert not (s != look.background)[m].any()
     assert lamp(s, look, "browsing") and not lamp(s, look, "tag list")
 
@@ -206,10 +214,10 @@ def test_covers(browse, look):
 
     def there():
         s = browse.screen()
-        return [has_cover(s[120 + 40 * i:160 + 40 * i, 64:104], t, (40, 40), (0, 0, 109, 116)) for i, t in enumerate(TITLES) if t in coverstick.COVER] == [True] * 3
+        return [has_cover(s[126 + 38 * i:164 + 38 * i, 72:110], t, (38, 38), (0, 0, 109, 116)) for i, t in enumerate(TITLES) if t in coverstick.COVER] == [True] * 3
     browse.wait(there, "the covers", 6)
     s = browse.screen()
-    assert len(np.unique(s[202:238, 66:102])) < 20          # the one without: a note on a plain square
+    assert len(np.unique(s[204:238, 74:108])) < 20          # the one without: a note on a plain square
 
 
 def test_a_finger_chooses_and_then_loads(browse, look):
@@ -262,7 +270,7 @@ def test_sorted_by_bpm_and_key(browse, look, layout):
         browse.touch(*MENU, HELD)
         browse.wait(lambda: browse.u32(POPUP) & 8, "the window", 4)
         time.sleep(.5)
-        assert (browse.screen()[121:158, 445:453] == look.geometry()[3]["lit"]).all()
+        assert (browse.screen()[127:162, 445:453] == look.geometry()[3]["lit"]).all()
         browse.touch(close[0] if close == MENU else 200, close[1], 150)
         browse.wait(lambda: not browse.u32(POPUP) & 8, "no window", 4)
         time.sleep(.5)
@@ -534,7 +542,7 @@ def test_a_long_list_follows_the_finger(browse, look):
                                           if browse.u16(CELL + 0x220 * r - 0x14) == KEY])
     drag(browse, *[(400, 200 + 10 * i) for i in range(9)])
     browse.wait(lambda: browse.u32(TOP) == 1, "two lines back", 3)
-    browse.touch(785, 395, 200)                                                 # the bar: its end
+    browse.touch(785, 389, 200)                                                 # the bar: its end
     browse.wait(lambda: browse.u32(TOP) == n - 7, "the end", 3)
     drag(browse, *[(785, 390 - 27 * i) for i in range(11)])
     browse.wait(lambda: browse.u32(TOP) == 0, "the start", 3)
@@ -580,9 +588,10 @@ BY_BPM = sorted(TITLES, key=lambda t: float(ON_STICK[t][0]))
 def test_a_finger_on_a_columns_name(browse, look):
     """the list is sorted by it, and touched again it is as it was. The original's window for that is used and never seen"""
     open_tracks(browse)
+    no_panel(browse)
     orders = {}
     for x, by in ((650, "BPM"), (740, "Key"), (740, None), (740, "Key"), (650, "BPM"), (650, None)):
-        browse.touch(x, 108, 120)
+        browse.touch(x, 114, 120)
         t, opened = time.time(), False
         while time.time() - t < 2.5:
             s, opened = browse.screen(), opened or bool(browse.bytes(POPUP, 1)[0] & 8)
@@ -601,7 +610,7 @@ def test_no_order_where_there_is_none(browse):
     browse.touch(*category(ALBUM), 150)
     browse.wait(lambda: name(browse) == "ALBUM" and browse.chosen(), "the albums", 6)
     for x in (650, 740):
-        browse.touch(x, 108, 120)
+        browse.touch(x, 114, 120)
         time.sleep(.8)
         assert not browse.bytes(POPUP, 1)[0] & 8 and name(browse) == "ALBUM"
     browse.touch(*line(1), 120)
@@ -611,9 +620,7 @@ def test_no_order_where_there_is_none(browse):
 def test_keys_that_go_without_a_master(browse, look):
     """the firmware compares with the tempo master's key only, and a player alone may never have been one: then we say it"""
     open_tracks(browse)
-    if browse.u32(KIND) in (6, 7):                          # INFO is open
-        browse.touch(*INFO)
-        browse.wait(lambda: browse.u32(KIND) not in (6, 7), "no panel", 4)
+    no_panel(browse)
     if not any(browse.u32(CELL + 0x220 * r - 0x18) == 2 for r in range(1, 5)):          # none of these is loaded
         browse.key("0x11:0x01")
         browse.wait(lambda: browse.u32(MODEW) == 1 and browse.title() in TITLES, "a track", 10)
@@ -659,13 +666,13 @@ def test_the_page_over_a_list(browse, look):
     browse.shortcut()
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 1, "the page", 3)
     time.sleep(.4)
-    assert (browse.screen()[338:400] == look.tones["body"]).all()
+    assert (browse.screen()[332:394] == look.tones["body"]).all()
     browse.touch(*line(6), 150)                                                 # under the page there is nothing to touch
     time.sleep(.8)
     assert cursor(browse) == 0
     browse.touch(*CLOSE, 150)
     browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 0, "no page", 3)
-    browse.wait(lambda: np.array_equal(browse.screen()[:400], before[:400]), "the list as it was", 3)
+    browse.wait(lambda: np.array_equal(browse.screen()[:394], before[:394]), "the list as it was", 3)
 
 
 def test_the_pads_wait_under_a_list(browse, look):
@@ -778,7 +785,7 @@ def test_a_stick_that_is_pulled_out(start, look):
     for _ in range(2):
         player.touch(*category(SONGS), 150)
         player.wait(lambda: name(player) == "TRACK" and player.chosen(), "the tracks", 6)
-        player.touch(785, 395, 200)
+        player.touch(785, 389, 200)
         player.d.unplug()
         time.sleep(1)
         for spot in (line(2), line(2), category(ALBUM), (785, 300), MENU, TAG_LIST):

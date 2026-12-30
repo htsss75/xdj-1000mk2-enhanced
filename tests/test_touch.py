@@ -11,8 +11,8 @@ from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
-MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
-CLOSE = {1: (770, 26), 2: (127, 26), 3: (397, 26), 4: (669, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
+MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (32, 93)      # the first two: on the original screen only
+CLOSE = {1: (762, 32), 2: (178, 32), 3: (397, 32), 4: (618, 32), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
 
 
 def mode(player):
@@ -56,7 +56,7 @@ def test_screens_open(player, spot, want):
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)
 
 
-@pytest.mark.parametrize("spot", [(27, 26), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
+@pytest.mark.parametrize("spot", [(35, 32), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
 def test_sources_open(player, spot):
     player.menu(spot) if spot in (LINK, REKORDBOX) else player.touch(*spot)
     player.wait(lambda: mode(player) == 2, "the list", 4)
@@ -75,8 +75,8 @@ def test_the_other_lines_of_the_menu(player, layout, built):
     player.wait(lambda: mode(player) == 6, "UTILITY", 4)
 
 
-@pytest.mark.parametrize("spot,at,presses", [((709, 368), SYNC, 2), ((29, 466), SLIP, 2), ((573, 368), MT, 2),
-                                             ((29, 409), QUANTIZE, 2), ((517, 368), RANGE, 4), ((440, 372), RANGE, 4)],
+@pytest.mark.parametrize("spot,at,presses", [((701, 362), SYNC, 2), ((37, 460), SLIP, 2), ((565, 362), MT, 2),
+                                             ((37, 403), QUANTIZE, 2), ((509, 362), RANGE, 4), ((432, 366), RANGE, 4)],
                          ids=["sync", "slip", "master tempo", "quantize", "tempo range", "tempo range by the tempo"])
 def test_switches(player, spot, at, presses):
     seen = [player.bytes(at, 1)[0]]
@@ -137,7 +137,7 @@ def test_unseen_original_buttons_are_dead(player, spot):
 
 def test_one_press_does_not_go_on_in_the_next_screen(player):
     """the stick's list opens under the finger, and its button there, which opens a window, must not be pressed"""
-    player.touch(27, 26, 1200)
+    player.touch(35, 32, 1200)
     time.sleep(.6)
     assert mode(player) == 2 and not player.bytes(POPUP, 1)[0] & 8
 
@@ -153,21 +153,21 @@ def test_a_sliding_finger_stays_with_its_button(player):
 
     def button(down):
         return {"type": "btn", "data": {"down": down, "button": "left"}}
-    finger(29, 466, button(True))                       # down on SLIP
-    finger(29, 409)                                     # over to QUANTIZE
-    finger(29, 409, button(False))
+    finger(37, 460, button(True))                       # down on SLIP
+    finger(37, 403)                                     # over to QUANTIZE
+    finger(37, 403, button(False))
     q.f.close()                                         # the deck listens to one of these at a time
     q.s.close()
     assert player.bytes(SLIP, 1) != slip and player.bytes(QUANTIZE, 1) == quantize
-    player.touch(29, 466)
+    player.touch(37, 460)
 
 
 def test_pressed_button_lights_up(player, layout):
     def box():
-        return player.screen()[70:105, 46:83]
-    want = layout.background[70:105, 46:83]
+        return player.screen()[76:111, 53:89]
+    want = layout.background[76:111, 53:89]
     assert np.array_equal(box(), want)
-    tap = b"64:87:1200:tap"                              # CALL >; not touch(): that keeps screen() waiting
+    tap = b"71:93:1200:tap"                              # CALL >; not touch(): that keeps screen() waiting
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(tap, ("127.0.0.1", player.d.KEYPORT))
     player.wait(lambda: (box() != want).mean() > .9, "the pressed look", 3)
     player.wait(lambda: np.array_equal(box(), want), "the button as it was", 3)

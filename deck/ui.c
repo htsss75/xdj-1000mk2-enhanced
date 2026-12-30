@@ -141,7 +141,7 @@ static u32 painted, last[MAXF], shown[2];  /* shown: one bit per lit lamp */
 static u32 over_shown;              /* the track whose overview is on the picture */
 static u32 settled;                 /* until this picture the header's texts may still change */
 #define SETTLE 60u
-#define TITLE_X 122                 /* a column of the title's box, see design.py */
+#define TITLE_X 130                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 #define PADS 3u
 #define FILTER 8u
@@ -187,14 +187,16 @@ static void moved(u32 pic, int x0, int y0, int x1, int y1, const u16 *map, int d
     }
 }
 static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map) { moved(pic, x0, y0, x1, y1, map, 0); }
-#define ICON_W 54                   /* the stick at the top left, */
+#define ICON_X 8                    /* the stick at the top left, */
+#define ICON_Y 6
+#define ICON_W 54
 #define ICON_H 53
 #define NUMBERED 14                 /* the square in its corner, */
 #define ICON_BLUE 12u               /* and how green its blue is, see design.py */
 static u32 tinted;                  /* the colour it has, see lists.c; 0: that of the picture, perhaps not everywhere */
 static void picture(int x0, int y0, int x1, int y1)
 {
-    if (x0 < ICON_W && y0 < ICON_H) tinted = 0;
+    if (x0 < ICON_X + ICON_W && y0 < ICON_Y + ICON_H) tinted = 0;
     rows(BLOB + V->pic, x0, y0, x1, y1, 0);
 }
 
@@ -705,7 +707,7 @@ static void live(volatile u32 *q)
     s16 wide[4] = {B->wave[0], B->wave[1], B->wave[2], (s16)(B->wave[1] + tall)};
     if (size == 0x01F8008Fu) { b = wide; sx = 116; sy = 170; FIT(504, 143); }          /* the waveform, should there be no memory for ours */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
-        static const s16 box[2][4] = {{62, 404, 798, 478}, {198, 404, 602, 478}};
+        static const s16 box[2][4] = {{70, 398, 790, 472}, {198, 398, 602, 472}};
         b = box[up]; sx = 108; sy = 385; FIT(528, 60);
     } else return;
     if (x1 - x0 + 1 != (int)(size >> 16) || y1 - y0 + 1 != (int)(size & 0xFFFFu)) return;   /* moved already */

@@ -221,7 +221,7 @@ def test_link_info_before_anything_is_loaded(linked, layout):
     linked.touch(*INFO, ms=1100)
     linked.wait(lambda: link_info(linked, layout, number=2, title=None, artist=None, key=None, bpm=None, plays=False, sync=False,
                                   master=linked.u32(MASTER) == 2), "a card without a track", 5)
-    linked.touch(27, 26)
+    linked.touch(35, 32)
     linked.wait(lambda: not linked.u32(linked.u32(PAGE)), "the playing screen", 3)
     assert linked.alive()
 
@@ -308,7 +308,7 @@ def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
     two.slider(.2)
     play(one)
     until(lambda: two.touch(748, 353), lambda: one.u32(MASTER) == 2, "master")
-    until(lambda: one.touch(709, 368), lambda: one.u32(FOLLOWS) == 1, "SYNC")
+    until(lambda: one.touch(701, 362), lambda: one.u32(FOLLOWS) == 1, "SYNC")
     real = two.percent()                                    # the same track on both
     assert abs(real - 200) <= 20
     says(real, 0)
@@ -317,7 +317,7 @@ def test_the_slider_while_another_player_gives_the_tempo(linked, layout):
     time.sleep(.5)
     assert abs(one.percent() - 500) <= 20
     says(real, one.percent())
-    until(lambda: one.touch(709, 368), lambda: not one.bytes(SYNC, 1)[0], "SYNC off")
+    until(lambda: one.touch(701, 362), lambda: not one.bytes(SYNC, 1)[0], "SYNC off")
     says(real, one.percent())
     for part in np.arange(.5, .1, -.02):
         one.slider(part)
@@ -530,14 +530,14 @@ def test_link_info(linked, layout):
     assert abs(two.u32(PLAYBPM) - 1340) > 40
     card("its tempo", plays=True)
     two.slider(0)
-    one.touch(764, 367)                                         # MASTER, here and there
+    one.touch(757, 361)                                         # MASTER, here and there
     card("that it is not the master", plays=True, master=False)
     two.touch(748, 353)
     card("that it is the master", plays=True, master=True)
     for on in (True, False):
         two.touch(675, 353)
         card(f"SYNC {on}", plays=True, sync=on)
-    one.touch(27, 26)
+    one.touch(35, 32)
     one.wait(lambda: not one.u32(one.u32(PAGE)), "the playing screen", 3)
 
 
@@ -557,7 +557,7 @@ def test_link_info_gives_its_memory_back(linked):
         two.key("0x12:0x02")                                    # the next track
         time.sleep(2)
         free.append(settled())
-    one.touch(27, 26)
+    one.touch(35, 32)
     print(free)
     assert all(abs(a - b) < 40000 for a, b in zip(free[:4], free[4:])), free
 
@@ -660,7 +660,7 @@ def test_track_filter_goes_by_the_master(linked, layout):
             time.sleep(1.5)
             one.touch(*layout.filter_parts[ON], 150)
             one.wait(lambda: one.u32(0x0DA77DE8) == len(TITLES), "all tracks", 8)
-            one.touch(27, 26)
+            one.touch(35, 32)
             time.sleep(1.5)
         one.touch(110, 26)
         one.wait(lambda: one.u32(MODEW) == 1, "the playing screen", 6)

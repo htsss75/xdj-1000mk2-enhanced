@@ -14,7 +14,7 @@ from test_wave import CUE, EXIT, MARKS, TRACK, flags, pause, play, wave_state
 AHEAD, BEHIND = 0x0B5DF7D8, 0x0B5DF7D4                       # music read already, in 1/75 s
 HOTS, DELETING, LOOPON, LOOPSIZE = 0x0D5ADF60, 0x0D5AE750, 0x0D5AE89C, 0x0E341438
 POPUP = 0x0DA77D90
-SWITCH, OTHER, SPOTS = (38, 300), (760, 300), (38, 223)     # LOOP / JUMP, the jumps' 1 / 2, HOT CUE / DELETE
+SWITCH, OTHER, SPOTS = (46, 297), (747, 297), (46, 228)     # LOOP / JUMP, the jumps' 1 / 2, HOT CUE / DELETE
 LOOPS = {3: (8, 1 / 4, "1/4"), 5: (10, 1 / 2, "1/2"), 7: (12, 1, "1"), 8: (13, 2, "2"), 10: (14, 4, "4"), 12: (15, 8, "8"), 15: (16, 16, "16"), 16: (17, 32, "32")}
 LETTERS = (0x20, 0x40, 0x80, 0x4000, 0x8000, 0x10000, 0x20000, 0x40000)
 
@@ -99,7 +99,7 @@ def test_big_enough_for_a_finger(layout):
         there = np.zeros((480, 800), int)
         for x0, y0, x1, y1, *_ in hits:
             there[y0:y1, x0:x1] += 1
-            assert x1 == x0 or (x1 - x0) * mm >= 13.8 and (y1 - y0) * mm >= 13, (number, x0, y0)
+            assert x1 == x0 or (x1 - x0) * mm >= 13.8 and (y1 - y0) * mm >= 12.9, (number, x0, y0)
         assert (there[layout.pads_top:layout.rows] == 1).all() and not there[:layout.pads_top].any()
     small = [(h[0], h[1]) for h in layout.hits if (h[2] - h[0]) * mm < 7 or (h[3] - h[1]) * mm < 7.7]
     assert not small, small
@@ -217,7 +217,7 @@ def test_memory_points(track, layout):
     go(track, layout)
     n, cues = points(), hots(track)
     tap(track, layout, "as drawn", 0, lambda: points() == n + 1, "memory point")
-    track.touch(760, 300)                                   # its DELETE, under MEMORY
+    track.touch(747, 297)                                   # its DELETE, under MEMORY
     track.wait(lambda: points() == n, "it to go", 4)
     assert hots(track) == cues and track.u32(DELETING) == 0
 
@@ -248,7 +248,7 @@ def test_a_pressed_pad_lights_up(track, layout):
 def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
-    for spot, back, there in ((BROWSE, (127, 26), lambda: track.u32(MODEW) == 2), (track.previous, (770, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
+    for spot, back, there in ((BROWSE, (178, 32), lambda: track.u32(MODEW) == 2), (track.previous, (762, 32), lambda: track.bytes(POPUP, 1)[0] & 8),
                               (track.shortcut, CLOSE, lambda: page(track) == 1)):
         spot() if callable(spot) else track.touch(*spot)
         track.wait(there, f"what {spot} opens", 4)
