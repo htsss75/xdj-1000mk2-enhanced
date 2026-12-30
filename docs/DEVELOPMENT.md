@@ -112,12 +112,23 @@ For most work our code is written into the memory of an emulator that runs. A pl
 
 - **Where ours is.** The original ends at `09BEB67A` and its variables begin at `0B000000`. No instruction and no table of the firmware names an address in between. All of it is written at power-on, zeros where our code expects zeros.
 - **How it gets there.** Pioneer's boot loader copies the packed program from flash, adds it up, compares 16 bits, unpacks it to `08000000` and starts it. It has no limit for the unpacked size. Packed ([tools/lzss.c](../tools/lzss.c)) ours has 11.0 MB, the original 10.2; an update has room for 15.4.
+- **The cache**, which the emulator does not have: the boot loader reads the packed program from memory past the cache and unpacks it past the cache, whatever its size, and empties the cache before it starts it. What our code draws or changes for the 2D engine is written past the cache too, and memory from the firmware's heap is flushed before it is used that way.
 - **If the sum is wrong** the boot loader starts a small second program, which can only take an update. It does not notice a program that adds up but does not work: then only the firmware's own update mode is left, and that is part of the program. This is why nothing of ours runs until the start-up picture is over but the panel's hook, which waits for it.
 - **Back to the original.** Pioneer's update to 1.45, on a USB stick, in the player's own update mode (LOOP IN and RELOOP/EXIT held at power-on). 1.45 passes over an update to 1.45 without a word, and ours says that it is 1.45 too: there would have been no way back. So one instruction is changed, and an update is always written, whatever its number.
 - **An update that is cut short** leaves a wrong sum. The small second program then asks for the stick, on a red screen, and writes the update on it.
 - **SHORTCUT held while the player starts** leaves the original's screens on until it is switched off. Our code then only passes calls on. The exFAT layer and the checks for damaged files stay.
 
-`DECK_MAIN=IMAGE` with `deck.py start ""` powers an emulator on with that image, `DECK_FLASH=FILE` (`image.py --flash`) through Pioneer's boot loader. [tests/test_image.py](../tests/test_image.py) does both, and `DECK_IMAGE=1` runs all the other tests on players that were powered on with it. [tests/test_update.py](../tests/test_update.py) puts the official update over ours, and over half of ours: afterwards the flash memory is Pioneer's to the last byte, settings aside. No update file of ours is made yet.
+`DECK_MAIN=IMAGE` with `deck.py start ""` powers an emulator on with that image, `DECK_FLASH=FILE` (`image.py --flash`) through Pioneer's boot loader. [tests/test_image.py](../tests/test_image.py) does both, and `DECK_IMAGE=1` runs all the other tests on players that were powered on with it. [tests/test_update.py](../tests/test_update.py) puts the official update over ours, and over half of ours: afterwards the flash memory is Pioneer's to the last byte, settings aside.
+
+**The update file.** [tools/update.py](../tools/update.py) takes Pioneer's `XDJ1KMK2.UPD` apart and puts another main program in; `image.py --update BUILD OUT` makes ours. Its head says how it is built. The boot loader, the program for emergencies and the panel's part stay as they are. Three numbers matter:
+
+- **1.46**, in the file's own name for its version and nowhere else. 1.45 only takes a higher one.
+- **27.3 MB**, the original has 25.4. Both updaters, the one in 1.45 and the one for emergencies, read a part in one piece into 30 MiB that they always set aside.
+- **1.00**, the panel's version. A real one that has 1.45 should say so already, and the updater then leaves it alone: tried with an emulated panel made to say 1.00. The emulated one says 0.00 and takes no update: there it ends with `PANEL firmware update failed.`, with Pioneer's own file too.
+
+Pioneer's program put into Pioneer's file gives Pioneer's file, byte for byte. [tests/test_update.py](../tests/test_update.py) lets the emulated player install it over 1.45, over an older one of ours and after an update that was cut short, and Pioneer's over ours. Each time the flash memory has to be right to the byte, and the player has to start.
+
+**The patcher.** `tools/patcher.py BUILD xdj-1000mk2-enhanced.html` makes the page for everybody else, on macOS, Windows and Linux: [patcher/patcher.js](../patcher/patcher.js) does the same work in a browser, out of the official file somebody has. What it carries are only the bytes that differ, and [tests/test_patcher.py](../tests/test_patcher.py) checks that none of them is Pioneer's; the logo of the start-up screen gets its new colour on the spot. It knows the SHA-256 of the one file it takes and of the one that can come out. The file it makes is the same as `image.py --update`'s.
 
 ### When the processor cannot go on
 
@@ -226,5 +237,5 @@ They need the setup above and are skipped without it, because the firmware canno
 ## Before you publish anything made with this
 
 - Pioneer's firmware, whole or in parts, does not belong in this repository or in a release.
-- The layout file contains letters of the font it was drawn with. Do not distribute one made with Helvetica Neue.
+- The layout file contains letters of the font it was drawn with. Do not distribute one made with Helvetica Neue. The patcher's page has the layout file in it, so this goes for the page too.
 - [exfat/](../exfat/) is GPL-2.0-only and [keyshift/](../keyshift/) GPL-2.0-or-later: whoever passes on a firmware with them has to pass on the source too. See [THIRD-PARTY.md](../THIRD-PARTY.md).

@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>XDJ-1000MK2 Enhanced: make the update file</title>
+<style>
+	body { margin: 0; background: #000; color: #ddd; font: 17px/1.5 system-ui, sans-serif }
+	main { max-width: 38em; margin: auto; padding: 2.5em 1.2em }
+	h1 { color: #fff; font-size: 1.7em; font-weight: 600; margin: 0 }
+	p, ol { margin: 1em 0 }
+	li { margin: .4em 0 }
+	b { color: #fff }
+	code { color: #fff; font-size: .95em }
+	a { color: #4b97d8 }
+	.warning { border-left: 4px solid #e85434; background: #181818; padding: .7em 1em }
+	label { display: block; border: 2px solid #f78629; border-radius: 8px; background: #181818; color: #fff; padding: 2em 1em; text-align: center; cursor: pointer }
+	label.over, label:hover, label:focus-within { background: #3a2204 }
+	input { position: absolute; opacity: 0; width: 1px }
+	#says { min-height: 1.5em; color: #fff }
+	#says.wrong { color: #ff8a70 }
+	button { font: inherit; color: #fff; background: #1575f0; border: 0; border-radius: 6px; padding: .7em 1.4em; cursor: pointer }
+</style>
+<main>
+	<h1>XDJ-1000MK2 Enhanced <span id="version"></span></h1>
+	<p>This page turns Pioneer DJ's own update into the Enhanced one. It works on your computer, without the internet: your file is not sent anywhere.</p>
+	<p class="warning"><b>Experimental.</b> Read <a href="https://github.com/htsss75/xdj-1000mk2-enhanced/blob/main/docs/INSTALL.md">how to install it and how to go back</a> before you start, and keep Pioneer DJ's file: it is your way back.</p>
+	<p>You need the official update to <b>version 1.45</b> for the XDJ-1000MK2, from Pioneer DJ's support pages: the file <code>XDJ1KMK2.UPD</code>, or the ZIP it comes in.</p>
+	<label id="drop"><input id="file" type="file" accept=".upd,.UPD,.zip,.ZIP"><b>Choose the official file</b><br>or drop it here</label>
+	<p id="says" role="status"></p>
+	<div id="done" hidden>
+		<p><button id="save">Save XDJ1KMK2.UPD</button></p>
+		<p>Put it on a USB stick in the FAT32 format, not in a folder. The name has to stay exactly <code>XDJ1KMK2.UPD</code>. If your browser made it <code>XDJ1KMK2 (1).UPD</code>, rename it.</p>
+	</div>
+</main>
+<script id="patch" type="text/plain">PATCH</script>
+<script>
+/* patcher.js */
+
+const by = id => document.getElementById(id);
+const patch = Uint8Array.from(atob(by("patch").textContent), c => c.charCodeAt(0));
+let made = null, busy = false;
+
+by("version").textContent = headOf(patch).shown;
+
+function says(what, wrong) {
+	by("says").textContent = what;
+	by("says").className = wrong ? "wrong" : "";
+}
+
+async function unzipped(zip) {					/* the update file in it */
+	const u16 = at => zip[at] | zip[at + 1] << 8;
+	let at = zip.length - 22;
+	while (at >= 0 && u32(zip, at) !== 0x06054B50)
+		at--;
+	if (at < 0)
+		throw Error("not the official file");
+	for (let n = u16(at + 10), i = u32(zip, at + 16); n > 0; n--) {
+		const size = u32(zip, i + 20), name = text(zip.subarray(i + 46, i + 46 + u16(i + 28))), from = u32(zip, i + 42), how = u16(i + 10);
+		if (/(^|\/)XDJ1KMK2\.UPD$/i.test(name) && !/__MACOSX/.test(name)) {
+			const begin = from + 30 + u16(from + 26) + u16(from + 28), data = zip.subarray(begin, begin + size);
+			if (!how)
+				return data;
+			let stream;
+			try {
+				stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+			} catch (e) {
+				throw Error("cannot unzip");
+			}
+			return new Uint8Array(await new Response(stream).arrayBuffer());
+		}
+		i += 46 + u16(i + 28) + u16(i + 30) + u16(i + 32);
+	}
+	throw Error("not the official file");
+}
+
+const WHY = {
+	"not the official file": "This is not the official update to 1.45 for the XDJ-1000MK2, or the download is damaged. Nothing was made.",
+	"not the file that was tested": "The result is not the file that was tested, so it is not given to you. Please try another browser.",
+	"cannot unzip": "This browser cannot open the ZIP. Unzip it first, then choose XDJ1KMK2.UPD.",
+};
+
+async function take(file) {
+	if (!file || busy)
+		return;
+	busy = true;
+	made = null;
+	by("done").hidden = true;
+	try {
+		says("Reading your file");
+		let b = new Uint8Array(await file.arrayBuffer());
+		if (b[0] === 80 && b[1] === 75)
+			b = await unzipped(b);
+		made = await patched(b, patch, says);
+		says("Done, and checked: it is the file that was tested, to the last byte.");
+		by("done").hidden = false;
+	} catch (e) {
+		says(WHY[e.message] || `It did not work: ${e.message}`, true);
+	}
+	busy = false;
+}
+
+by("file").onchange = e => { take(e.target.files[0]); e.target.value = ""; };
+by("drop").ondragover = e => { e.preventDefault(); by("drop").className = "over"; };
+by("drop").ondragleave = () => { by("drop").className = ""; };
+by("drop").ondrop = e => { e.preventDefault(); by("drop").className = ""; take(e.dataTransfer.files[0]); };
+document.ondragover = document.ondrop = e => e.preventDefault();
+
+by("save").onclick = async () => {
+	const file = new Blob([made], { type: "application/octet-stream" });
+	if (window.showSaveFilePicker)
+		try {						/* straight onto the stick, under the right name */
+			const to = await (await showSaveFilePicker({ suggestedName: "XDJ1KMK2.UPD" })).createWritable();
+			await to.write(file);
+			await to.close();
+			says("Saved. Eject the stick before you pull it out.");
+			return;
+		} catch (e) {
+			if (e.name === "AbortError")
+				return;
+		}
+	const a = document.createElement("a");
+	a.href = URL.createObjectURL(file);
+	a.download = "XDJ1KMK2.UPD";
+	a.click();
+	setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+</script>
+</html>

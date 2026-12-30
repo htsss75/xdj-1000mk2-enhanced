@@ -7,7 +7,7 @@ This repository is under the MIT License ([LICENSE](LICENSE)), except for these 
 | [exfat/](exfat/) | GNU GPL, version 2 only |
 | [keyshift/](keyshift/) | GNU GPL, version 2 or later |
 | [tools/insncount.c](tools/insncount.c), [tools/emulator-covers.patch](tools/emulator-covers.patch) | GNU GPL, version 2 or later |
-| [deck/fonts/Figtree-VF.ttf](deck/fonts/Figtree-VF.ttf) | SIL Open Font License 1.1 |
+| [deck/fonts/Cabin-VF.ttf](deck/fonts/Cabin-VF.ttf) | SIL Open Font License 1.1 |
 
 ## XDJ Mod Studio
 
@@ -49,9 +49,9 @@ The folder [keyshift/](keyshift/) is under the GNU GPL, version 2 or later, unli
 
 `tools/emulator-covers.patch` changes a file of [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) (commit ce2169e), which is under the GNU GPL, version 2 or later. The patch is under the same licence.
 
-## Figtree
+## Cabin
 
-`deck/fonts/Figtree-VF.ttf` is under the SIL Open Font License 1.1: [deck/fonts/Figtree-OFL.txt](deck/fonts/Figtree-OFL.txt).
+`deck/fonts/Cabin-VF.ttf` is under the SIL Open Font License 1.1: [deck/fonts/Cabin-OFL.txt](deck/fonts/Cabin-OFL.txt).
 
 ## Helvetica Neue
 

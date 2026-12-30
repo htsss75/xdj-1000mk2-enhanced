@@ -79,7 +79,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
 - **Both tracks, one above the other.** With two players linked, the other one's waveform runs above yours, with the gap between the beats in milliseconds. Prefer the beats as lines, or the four original boxes? That is a setting too.
 - **Mix in key.** Touch the key to move your track by semitones, without touching its tempo. Or tap KEY SYNC, and it takes the smallest step that fits the track on the other player.
-- **Know when to mix.** The countdown to your next memory point turns red for the last four bars.
+- **Know when to mix.** The countdown to your next memory point turns red for the last four bars. Touch the overview while a track plays, and it counts the bars to that place instead, in green.
 - **Pads made for fingers.** Tap PERFORM for all eight hot cues in their rekordbox colours, with loops or beat jumps below. The waveform, the time and the tempo stay where they are, and the pads are bigger than the original buttons.
 - **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Search results look the same, right above the keyboard.
 - **Only the tracks that fit.** One touch, and a list keeps what goes with the BPM and key of the master player. When the next track comes in, the list follows. Or filter by rating, colour, or a BPM and key of your own.
@@ -201,12 +201,14 @@ This is how much work the player's processor has to do, compared with the origin
 
 **Memory.** The new screens take a little over half a megabyte, once, of the 69 MB the player has free. Changing tracks, lists, pages or theme over and over takes no more after that.
 
+**A long night.** Two players ran for two hours each without a pause, one with an ordinary stick and one with exFAT: about 1,500 tracks loaded on each, 750 an hour, with lists, loops, pages and settings in between. No error, no freeze, and no memory lost that could be measured.
+
 These numbers come from the emulator. It counts the work precisely, but it cannot say how fast a real player gets through it: that is one of the first things to check on a real one. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#cost).
 
 ## Questions
 
 **Can I install it?**<br>
-Not yet. It has to be tried on a real player first, carefully. To hear about it, click **Watch → Custom → Releases** at the top of this page.
+Not yet. It has to be tried on a real player first, carefully. To hear about it, click **Watch → Custom → Releases** at the top of this page. How it will go, and how to go back to the original, is already written down: [Install, update, go back](docs/INSTALL.md). It needs a computer with macOS, Windows or Linux, a USB stick and Pioneer DJ's own update file.
 
 **Do I have to export my music again?**<br>
 If rekordbox has already written the 3-band waveform to your stick, it is used as it is. For other tracks, the colours are worked out from the normal colour waveform.
