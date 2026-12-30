@@ -9,6 +9,8 @@
  *  - a finger that moves takes the list with it; on the bar at the right it goes
  *    through all of it;
  *  - a category leads there from anywhere: back to the first level, to its line, push;
+ *  - a column's name, BPM or Key, sorts the list by it, and touched again puts it back: SORT is opened for that, its line
+ *    chosen and pushed, without being shown;
  *  - in a window of the menu one touch chooses and does it. Only OK, for deleting, wants a second one;
  *  - LOAD PREVIOUS TRACK closes once a track is being loaded from it: on the original it stays;
  *  - on INFO of the loaded track a second touch opens too: the artist's albums, the album, the keys that go with
@@ -199,6 +201,53 @@ static int way_touch(int *x, int *y)
     return 1;
 }
 
+/* the list sorted by one of its columns */
+static struct {
+    u8 what;                        /* the line of SORT that does it, 0 = nothing to do */
+    u8 step, looked;
+    u32 since, at;                  /* all of it, this step */
+} order;
+enum { TO_ASK, TO_COME, TO_SORT, TO_LINE };     /* for the window; for the window to come; for the line that opens SORT to be pushed; for the one in it */
+
+static u32 ordering(void) { return order.what; }
+
+static void order_next(u32 step, u32 now) { order.step = (u8)step; order.at = now; order.looked = 0; }
+
+static void order_start(u32 what, u32 now)
+{
+    if (order.what || way.what || window() || !(seen.columns & BPM_KEY) || seen.info || seen.card || R32(MODEW) != 2u || typing()) return;
+    order.what = (u8)(ordered_by() == what ? PIC_AS_IT_WAS : what);
+    order.since = now; drive.to = -1;
+    order_next(TO_ASK, now);
+}
+
+static void order_step(u32 now)
+{
+    if (!order.what) return;
+    int there = sorting();
+    u32 waits = now - order.at;
+    if (now - order.since >= GIVE_UP || R32(MODEW) != 2u || first_level() || (order.step == TO_COME && !there && waits > 1500u)) {     /* some lists have no such window */
+        if (there) press_at(MENU_X, MENU_Y, now);
+        order.what = 0; drive.to = -1;
+        return;
+    }
+    if (order.step == TO_ASK) { press_at(MENU_X, MENU_Y, now); order_next(TO_COME, now); return; }
+    if (order.step >= TO_SORT) {
+        if (order.step == TO_LINE && !there) { order.what = 0; return; }           /* done */
+        if (drive.to >= 0 || recent(drive.pushed, now)) order.at = now;
+        else if (waits > 1000u) order.since = now - GIVE_UP;                    /* it did not take it */
+        else if (order.step == TO_SORT && picture_no(1, 0) == PIC_SORT) order_next(TO_COME, now);
+        return;
+    }
+    if (!there || drive.to >= 0) return;
+    u32 sort = picture_no(1, 0) == PIC_SORT, line = sort ? order.what : PIC_SORT;
+    for (u32 r = 1; r <= LINES && r <= TOTALOF(1); r++)
+        if (picture_no(1, r) == line) { drive_to((int)(TOPOF(1) + r) - 1, 1); order_next(sort ? TO_LINE : TO_SORT, now); return; }
+    if (order.looked > 4u) { order.since = now - GIVE_UP; return; }             /* this stick does not sort by it */
+    if (!order.looked++) drive_to(0, 0);                        /* from the top, and on by what is seen at once */
+    else drive_to((int)TOPOF(1) + 2 * (int)LINES - 1, 0);
+}
+
 static int tip_down(const hit_t *h, int x, int y)
 {
     tip.x = x; tip.y = tip.y0 = y; tip.top0 = (int)top_now();
@@ -215,7 +264,8 @@ static void tip_step(u32 now)
     if (!h) return;
     const lists_t *g = lists();
     int far = tip.y - tip.y0;
-    int over = sorting() && h->byte != JUMPTO, r = (tip.y0 - g->y) / g->high;        /* a window is there */
+    if (order.what) { tip.hit = 0; return; }                    /* it sorts */
+    int over = sorting(), r = (tip.y0 - g->y) / g->high;        /* a window is there */
     if (over && !tip.moved && tip.x < g->sort) {                /* a finger beside it closes it */
         if (tip.lifted) { tip.hit = 0; press_at(MENU_X, MENU_Y, now); }
         return;
@@ -241,7 +291,7 @@ static void tip_step(u32 now)
         drive_to((int)line_top() + r, (!seen.card && !seen.past && (!seen.tracks || !is_track(picture_no(0, (u32)r + 1u)))) || chosen_line((u32)window()) == (u32)r + 1u);
     } else if (h->byte == CATEGORIES) {
         if (!nowhere()) for (u32 i = 0; i + seen.shift < LINES; i++) if (tip.y0 >= g->cats[i] && tip.y0 < g->cats[i + 1u]) { way_start(seen.cats[i + seen.shift], now); break; }
-    } else if (h->byte == JUMPTO) way_start(h->mask, now);
+    } else if (h->byte == ORDER) order_start(h->mask, now);
 }
 
 static void past_step(u32 now)      /* what was pushed there is being loaded: the list has done its work */
@@ -260,12 +310,14 @@ static void drive_all(u32 now, int turned)
         tip.hit = 0; drive.to = -1;
         if (!recent(drive.pushed, now)) {
             drive.pushed = 0;
+            order.what = 0;
             if (!way.what || !way.open) { way.what = 0; R8(AT_TURN) = (u8)(knob.turn - knob.kept); return; }
         }
     }
-    if (turned && !tip.hit) { drive.to = -1; way.what = 0; }    /* a hand on the selector has the last word */
+    if (turned && !tip.hit) { drive.to = -1; way.what = order.what = 0; }    /* a hand on the selector has the last word */
     tip_step(now);
     way_step(now);
+    order_step(now);
     drive_step(now);
     R8(AT_TURN) = (u8)(knob.turn - knob.kept);
     if (recent(drive.pushed, now)) R8(AT_PUSH) |= 1u;

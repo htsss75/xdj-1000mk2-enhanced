@@ -95,12 +95,15 @@ static u32 link_ask(u32 player, far_t *f, int i, const char *tag, const char *ex
 static void mate_fetch(u32 server, u32 message);     /* mate.c */
 static void cards_fetch(u32 server, u32 message);    /* cards.c */
 static void art_fetch(u32 server, u32 message);      /* cover.c */
+static void large_fetch(u32 server, u32 message);
+static void large_end(void);
 
 static void link_ours(u32 server, u32 message)      /* a message of our own */
 {
     u32 type = R32(message + 36u);
     if (type == 99u) mate_fetch(server, message);
     else if (type == 98u) cards_fetch(server, message);
+    else if (type == 96u) large_fetch(server, message);
     else art_fetch(server, message);
 }
 
@@ -136,7 +139,11 @@ static void link_waves(u32 server, u32 none)        /* after the firmware's last
 int ui_link(u32 server, u32 message)
 {
     u32 type = R32(message + 36u), source = R32(message + 44u);
-    if (type - 97u < 3u) { SAFELY(IN_LINK, link_ours, server, message); return 0; }
+    if (type - 96u < 4u) {
+        SAFELY(IN_LINK, link_ours, server, message);
+        if (type == 96u) large_end();
+        return 0;
+    }
     link.busy = ui_on == 1 && source & 255u;
     link.source = source; link.id = R32(message + 48u);
     int r = ((int (*)(u32, u32))REQUEST)(server, message);

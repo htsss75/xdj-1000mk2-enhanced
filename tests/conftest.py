@@ -122,7 +122,7 @@ class Deck:
 
     def __init__(self, built=None, before=None, args="", env=None):
         import deck
-        self.d, self.counters = deck, None
+        self.d, self.counters, self.built, self.names = deck, None, built, None
         deck.stop()
         time.sleep(.5)
         if built and os.environ.get("DECK_IMAGE"):
@@ -154,6 +154,13 @@ class Deck:
         """how often the processor could not go on and we got out of it, then about the last one: see deck/rescue.c"""
         return self.d.peek(self.u32(0x0A000050), 6)
 
+    def ours(self, name):
+        """where a variable of our own code is"""
+        if not self.names:
+            nm = subprocess.run([os.path.join(ROOT, "work", "sh-tools", "bin", "sh-elf-nm"), os.path.join(self.built, "ui.elf")], capture_output=True, text=True, check=True)
+            self.names = {n.split()[-1].split(".")[0]: int(n.split()[0], 16) for n in nm.stdout.splitlines()}
+        return self.names["_" + name]
+
     def bytes(self, a, n):
         return self.d.dump(a, n)
 
@@ -180,6 +187,16 @@ class Deck:
     def shortcut(self):
         """the key that opens our page of settings, and closes it"""
         self.key("0x13:0x10")
+
+    def choose(self, layout, setting, value, ms=250):
+        """on that page, which is up: its tab, then the button"""
+        tab, spot = layout.spot(setting, value)
+        at = self.ours("tab")
+        if self.u32(at) != tab:
+            self.touch(*layout.spot("tab", tab)[1], 150)
+            self.wait(lambda: self.u32(at) == tab, "the other tab", 3)
+            time.sleep(.3)
+        self.touch(*spot, ms)
 
     def menu(self, line):
         """a line of the menu under the three lines"""

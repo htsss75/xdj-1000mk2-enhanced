@@ -1,4 +1,5 @@
 """SHORTCUT, the page of settings: each choice has to be the player's own setting, shown, applied and kept."""
+import socket
 import struct
 import time
 
@@ -8,12 +9,14 @@ from layout import INFO, LIGHT, OWN, SETTINGS, SOON, near, own, themed
 from test_screen import NAV, clock, lamp, shows
 
 PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
-SLIP, QUANTIZE = 0x0D5AE8DC, 0x0C7A485C
+SLIP, QUANTIZE, TOLD = 0x0D5AE8DC, 0x0C7A485C, 0x0DA45848     # the last: which of its messages the firmware shows
 WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolour": 0x0C7A48D0, "quantize": 0x0C7A48C8,
-         "slipflash": 0x0C7A48A4, "light": 0x0C7A4854}
+         "slipflash": 0x0C7A48A4, "light": 0x0C7A4854,
+         "playmode": 0x0C7A48C4, "cuelevel": 0x0C7A4860, "onair": 0x0C7A4850, "player": 0x0C7A484C, "midi": 0x0C7A4888, "digital": 0x0C7A48A0, "power": 0x0C7A4890, "saver": 0x0C7A4858}
 CHOICES = {"time": (0, 1), "autocue": (1, 0), "key": (1, 2, 0), "lock": (1, 0), "hotload": (0, 1, 2), "hotcolour": (1, 0),
            "quantize": (3, 2, 1, 0), "slipflash": (0, 1), "light": (1, 2, 4, 5, 3),
-           "wave": (1, 2, 0), "phase": (1, 2, 0), "vinyl": (1, 0), "times": (1, 0), "artists": (1, 0), "theme": (1 - LIGHT, LIGHT)}       # the last: as the player comes
+           "wave": (1, 2, 0), "phase": (1, 2, 0), "vinyl": (1, 0), "times": (1, 0), "artists": (1, 0),
+           "cuelevel": (*range(8), 8), "onair": (0, 1), "midi": (*range(1, 16), 0), "digital": (0, 1), "saver": (0, 1), "theme": (1 - LIGHT, LIGHT)}       # the last: as the player comes
 # in the 8 packed bytes: byte, mask, and what is there for each value
 KEPT = {"theme": (6, 0x10, (0, 0x10)), "lock": (5, 0x01, (0, 1)), "hotload": (5, 0xC0, (0x00, 0x40, 0x80)), "quantize": (5, 0x18, (0x00, 0x08, 0x10, 0x18)),
         "hotcolour": (6, 0x80, (0, 0x80)), "slipflash": (2, 0x04, (0, 4)), "light": (0, 0xE0, (None, 0x20, 0x40, 0x60, 0x80, 0xA0))}
@@ -26,7 +29,21 @@ def value(player, name):
         return own(player.bytes(PACKED + 7, 1)[0], name)
     if name == "theme":
         return themed(player.bytes(PACKED, 8))
-    return player.u32(WORDS[name])
+    if name in ("tab", "utility"):
+        return player.u32(player.ours("tab")) if name == "tab" else 0
+    v = player.u32(WORDS[name])
+    return v - 1 if name == "midi" else 7 - v if name == "cuelevel" and v < 8 else v          # as UTILITY has them in its line
+
+
+def moves(player):
+    a = player.u32(POSMS)
+    time.sleep(.6)
+    return player.u32(POSMS) != a
+
+
+def words(player, at):
+    """a text of the firmware's lists"""
+    return player.bytes(at + 2, 60).decode("utf-16-le", "replace").split("\0")[0].strip()
 
 
 def values(player):
@@ -85,7 +102,7 @@ def test_each_choice_is_the_players_own(player, layout, name):
     others = [n for n in (*OWN, "theme") if n != name]
     came, there = value(player, name), [value(player, n) for n in others]
     for v in CHOICES[name]:
-        player.touch(*layout.spot(name, v))
+        player.choose(layout, name, v)
         player.wait(lambda: value(player, name) == v and shown(player, layout), f"{name} = {v}", 4)
         if name in KEPT:
             byte, mask, want = KEPT[name]
@@ -94,6 +111,89 @@ def test_each_choice_is_the_players_own(player, layout, name):
             assert [own(player.bytes(PACKED + at + 7, 1)[0], name) for at in (0, 40)] == [v, v]
         assert [value(player, n) for n in others] == there, "nothing else of ours changes"
     assert came in (CHOICES[name][-1], value(player, name))
+
+
+def test_the_tabs(player, layout):
+    """each is there at once, and the one that was seen last comes again"""
+    show(player, layout)
+    for tab in (1, 2, 0, 2):
+        player.touch(*layout.spot("tab", tab)[1], 150)
+        player.wait(lambda: value(player, "tab") == tab and shown(player, layout), f"tab {tab}", 3)
+    player.touch(*CLOSE)
+    player.wait(lambda: not is_up(player), "no page", 3)
+    show(player, layout)
+    assert value(player, "tab") == 2
+    player.touch(*layout.spot("tab", 0)[1], 150)
+    player.wait(lambda: value(player, "tab") == 0 and shown(player, layout), "the first tab", 3)
+
+
+def message(player):
+    """the firmware says something. A finger closes it"""
+    player.wait(lambda: player.u32(TOLD), "a message", 3)
+    time.sleep(.5)
+    player.touch(400, 300, 120)
+    player.wait(lambda: not player.u32(TOLD), "no message", 3)
+    time.sleep(.3)
+
+
+def test_play_mode(player, layout):
+    """not while it plays: then the player says so, as in UTILITY. SINGLE stands where TRACK does, as on the original"""
+    show(player, layout)
+    if not moves(player):
+        player.key("0x10:0x01")
+        player.wait(lambda: moves(player), "it to play", 5)
+    player.choose(layout, "playmode", 1)
+    message(player)
+    assert value(player, "playmode") == 0 and is_up(player)
+    player.wait(lambda: shown(player, layout), "the page, whole", 3)
+    player.key("0x10:0x01")
+    player.wait(lambda: not moves(player), "it to stop", 5)
+    for v in (1, 0):
+        player.choose(layout, "playmode", v)
+        player.wait(lambda: value(player, "playmode") == v and shown(player, layout) and lamp(player.screen(), layout, "single") == v, f"play mode {v}", 4)
+    player.key("0x10:0x01")
+    player.wait(lambda: moves(player), "it to play", 5)
+
+
+def test_player_number_and_power(player, layout):
+    """the first cannot be changed with a stick in: a message. For NEVER there is one too, once it is chosen"""
+    show(player, layout)
+    was = value(player, "player")
+    player.choose(layout, "player", 3)
+    message(player)
+    assert value(player, "player") == was
+    player.choose(layout, "power", 0)
+    player.wait(lambda: value(player, "power") == 0, "never", 3)
+    message(player)
+    player.choose(layout, "power", 1)
+    player.wait(lambda: value(player, "power") == 1 and shown(player, layout), "20 min", 3)
+
+
+def test_utility_has_the_same(player, layout):
+    """our button opens it, and what was chosen here stands there"""
+    show(player, layout)
+    for name, v in (("cuelevel", 2), ("onair", 0), ("midi", 6), ("digital", 0), ("saver", 0)):
+        player.choose(layout, name, v)
+        player.wait(lambda: value(player, name) == v, f"{name} = {v}", 3)
+    player.choose(layout, "utility", 1)
+    player.wait(lambda: player.u32(MODEW) == 6, "UTILITY", 4)
+    time.sleep(1)
+    lines = {}
+    for _ in range(5):
+        for r in range(1, 8):
+            lines[words(player, 0x0DA77E0C + 0x220 * r)] = words(player, 0x0DA77E0C + 0x110C + 0x220 * r)
+        for _ in range(5):
+            socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", player.d.KEYPORT))
+            time.sleep(.15)
+        time.sleep(.4)
+    want = {"AUTO CUE LEVEL": "-66dB", "ON AIR DISPLAY": "OFF", "MIDI CHANNEL": "7", "DIGITAL OUT": "16bit", "SCREEN SAVER": "OFF"}
+    assert {k: lines.get(k) for k in want} == want
+    player.touch(567, 37, 150)                              # its own name, on the original's screen: closes it
+    player.wait(lambda: player.u32(MODEW) == 1, "the playing screen", 5)
+    show(player, layout)
+    for name, v in (("cuelevel", 8), ("onair", 1), ("midi", 0), ("digital", 1), ("saver", 1)):
+        player.choose(layout, name, v)
+        player.wait(lambda: value(player, name) == v, f"{name} = {v}", 3)
 
 
 def test_what_is_set_elsewhere_shows(player, layout):
@@ -110,7 +210,7 @@ def test_what_is_set_elsewhere_shows(player, layout):
 def test_time_played(player, layout):
     for v, left in ((0, False), (1, True)):
         show(player, layout)
-        player.touch(*layout.spot("time", v))
+        player.choose(layout, "time", v)
         for _ in range(2):                                  # under the page, and without it
             def right():
                 a, s, b = player.u32(POSMS), player.screen(), player.u32(POSMS)
@@ -140,7 +240,7 @@ def test_quantize_says_its_beat(player, layout):
         if player.bytes(QUANTIZE, 1)[0] != on:
             player.key("0x13:0x01")
         for v, text in ((3, "1/8"), (2, "1/4"), (1, "1/2"), (0, "1")):
-            player.touch(*layout.spot("quantize", v))
+            player.choose(layout, "quantize", v)
             player.wait(lambda: shows(player.screen(), layout, "beatvalue", text, colour=lit if on else None), f"{text}, on={on}", 4)
             assert lamp(player.screen(), layout, "quantize") == on
     player.key("0x13:0x01")
@@ -164,7 +264,7 @@ def test_what_is_under_the_page_is_dead(player, layout):
     """CALL, SLIP's old place, the firmware's buttons in their own places, and the space between ours"""
     show(player, layout)
     before = values(player)
-    for spot in ((300, 26), (705, 26), (770, 26), (165, 60), (280, 180), (380, 322), (655, 215), (440, 200)):
+    for spot in ((300, 26), (400, 26), (165, 57), (380, 57), (700, 57)):
         player.touch(*spot, 150)
         time.sleep(.3)
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot
@@ -210,10 +310,10 @@ def test_a_new_track_does_not_come_through(player, layout):
 def test_settings_outlive_the_power(start, layout):
     """switched off and on: the firmware starts anew, from what it has in its flash"""
     player = start()
-    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "wave": 1, "key": 2, "times": 1, "artists": 1, "theme": 1 - LIGHT}       # those of ours share a byte, but for the theme
+    want = {"quantize": 2, "light": 4, "lock": 1, "hotcolour": 1, "wave": 1, "key": 2, "times": 1, "artists": 1, "cuelevel": 3, "onair": 0, "midi": 11, "digital": 0, "saver": 0, "theme": 1 - LIGHT}       # those of ours share a byte, but for the theme
     show(player, layout)
     for name, v in want.items():
-        player.touch(*layout.spot(name, v))
+        player.choose(layout, name, v)
         player.wait(lambda: value(player, name) == v, f"{name} = {v}", 4)
         time.sleep(.3)
     time.sleep(1.5)

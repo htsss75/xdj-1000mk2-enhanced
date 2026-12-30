@@ -25,7 +25,7 @@ def player(built):
 def choose(player, layout, light):
     show(player, layout)
     n = player.count("full paints")
-    player.touch(*layout.spot("theme", light))
+    player.choose(layout, "theme", light)
     player.wait(lambda: value(player, "theme") == light and shown(player, layout), "the page in the other theme", 4)
     assert is_up(player) and player.count("full paints") == n + 1
     player.touch(*CLOSE)

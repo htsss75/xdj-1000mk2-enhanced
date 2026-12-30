@@ -36,8 +36,9 @@ def written(tmp_path_factory):
         pytest.skip("no C compiler here")
     out = str(tmp_path_factory.mktemp("key") / "key.so")
     src = os.path.join(os.environ.get("DECK_SRC", os.path.join(ROOT, "deck")), "key.c")
-    code = "typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;\n#define R32(a) 0u\n" \
-           f'#include "{src}"\nlong run(const u16 *t, char *o, u32 how, int by) {{ (void)shifted; return key_text(t, o, how, by) - o; }}\n'
+    code = "typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32;\n#define MASTER 1u\n#define R32(a) ((a) == TRACKID)\n" \
+           f'#include "{src}"\nlong run(const u16 *t, char *o, u32 how, int by) {{ (void)shifted; return key_text(t, o, how, by) - o; }}\n' \
+           "int match(const u16 *t, const u16 *playing, int theirs) { tone_t k; key_read(playing, &k); loaded.major = k.major; loaded.minor = k.minor; return goes_with((u32)theirs, t); }\n"
     subprocess.run(["cc", "-x", "c", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-o", out, "-"], input=code, text=True, check=True)
     lib = ctypes.CDLL(out)
 
@@ -49,7 +50,22 @@ def written(tmp_path_factory):
         n = lib.run(t, o, how, by)
         assert o.raw[n:] == b"\xEE" * (len(o.raw) - n - 1) + b"\0", "wrote past its end"
         return o.raw[:n].decode()
+
+    def match(text, playing, theirs=0):
+        """does this key go with that of the loaded track? theirs: what the firmware says"""
+        return lib.match(*(ctypes.create_string_buffer(s.encode("utf-16-le") + bytes(24)) for s in (text, playing)), theirs)
+    go.match = match
     return go
+
+
+def test_which_keys_go_together(written):
+    """the same, one hour further or back on the wheel, the other letter: however the two are written"""
+    ways = [(int(w[:-1]), w[-1], (w, n, f"{int(w[:-1]):02d}{w[-1]}")) for w, n in KEYS]
+    for hour, letter, mine in ways:
+        for other, side, its in ways:
+            want = hour == other or (letter == side and (hour - other) % 12 in (1, 11))
+            assert {written.match(a, b, theirs) for a in mine for b in its for theirs in (0, 1)} == {int(want)}, (mine, its)
+    assert [written.match(a, b, theirs) for a, b in (("8A", ""), ("", "8A"), ("?", "8A")) for theirs in (0, 1)] == [0, 1] * 3      # nothing to go by: what the firmware says
 
 
 @pytest.mark.parametrize("wheel,note", KEYS)

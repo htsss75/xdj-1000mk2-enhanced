@@ -52,7 +52,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("info", (433, 37), 250), ("link-info", (433, 37), 1500), ("menu", (567, 37), 250), ("utility", (567, 37), 1500),
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
-OURS = {1: (770, 26), 2: (127, 26), 3: (260, 26), 4: (669, 26)}                                                  # and where that is on ours
+OURS = {1: (770, 26), 2: (127, 26), 3: (397, 26), 4: (669, 26)}                                                  # and where that is on ours
 SONGS, SEARCH, SORT_LINE = 0x83, 0x91, {"ARTIST": 3, "BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
@@ -194,9 +194,11 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         if page:
             shot(page)
         for name, value in settings:
-            x, y, w, h = next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value))
-            deck.touch(x + w // 2, y + h // 2)
-            time.sleep(.6)
+            tabs = [design.build_page(i) for i in range(len(design.TABS))]
+            tab, h = next((i, h) for i, p in enumerate(tabs) for h in p.hits if h[11] == 4 and h[12:14] == (design.SETTINGS[name], value))
+            for x0, y0, x1, y1 in (next(h[4:8] for h in tabs[0].hits if h[11] == 4 and h[12:14] == (design.SETTINGS["tab"], tab)), h[4:8]):
+                deck.touch((x0 + x1) // 2, (y0 + y1) // 2)
+                time.sleep(.6)
         if page:
             shot(page + "-changes")
         deck.touch(27, 26)
@@ -588,8 +590,10 @@ def linked(build, out, folder, covers, parts, light):
         import design
         one.key("0x13:0x10:150")
         time.sleep(1)
-        for x, y, w, h in (next(c[4:] for c in design.build_page().choices if c[:2] == (design.SETTINGS[name], value)), (27, 26, 0, 0)):
-            one.touch(x + w // 2, y + h // 2)
+        tabs = [design.build_page(i) for i in range(len(design.TABS))]
+        tab, spot = next((i, h[4:8]) for i, p in enumerate(tabs) for h in p.hits if h[11] == 4 and h[12:14] == (design.SETTINGS[name], value))
+        for x0, y0, x1, y1 in (next(h[4:8] for h in tabs[0].hits if h[11] == 4 and h[12:14] == (design.SETTINGS["tab"], tab)), spot, (27, 26, 27, 26)):
+            one.touch((x0 + x1) // 2, (y0 + y1) // 2)
             time.sleep(1)
 
     def other():

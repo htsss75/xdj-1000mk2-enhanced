@@ -8,7 +8,7 @@ import time
 import numpy as np
 import pytest
 
-from conftest import LENMS, POSMS, STICK
+from conftest import LENMS, POSMS, STICK, analyses
 from layout import BANDS, BLUE, BOTTOM, MESSAGE, OVER, OVER_WIDTH, PERFORM, PLAYHEAD, RGB, SOON, SPLIT, STEM, own
 from test_screen import clock, shows
 from test_why import LOOP
@@ -36,6 +36,11 @@ def entries(data, tag, size):
     return np.frombuffer(data, np.uint8, (end - head) // size * size, i + head).reshape(-1, size)
 
 
+def hues(f):
+    """PWV5's entries: their colour tells a faint sound from silence. None: no entries"""
+    return entries(f["EXT"], b"PWV5", 2) if b"PWV5" in f["EXT"] else np.zeros((0, 2), np.uint8)
+
+
 def wave_state(player, stick, kind=BANDS):
     """of a player that is stopped"""
     f = analysis(stick, player.title())
@@ -46,7 +51,7 @@ def wave_state(player, stick, kind=BANDS):
     length, _, _, beats = struct.unpack("<4I", player.bytes(TRACK, 16))
     marks, pos = np.frombuffer(player.bytes(player.u32(MARKS), 12 * length), "<u4").reshape(-1, 3), player.u32(WAVEPOS)
     waiting = (np.abs(np.nonzero(marks[:, 0] & 4)[0] - pos) < 2).any()         # at the cue point: no needle search there
-    return dict(kind=kind, data=data, small=small, gain=gain, length=length, pos=pos, zoom=player.u32(WAVEZOOM),
+    return dict(kind=kind, data=data, hue=hues(f), small=small, gain=gain, length=length, pos=pos, zoom=player.u32(WAVEZOOM),
                 head=WHITE if waiting else RED, marks=marks, bar=SOON if player.u32(LENMS) - player.u32(POSMS) <= 30000 else WHITE,
                 beats=list(struct.iter_unpack("<2I", player.bytes(TRACK + 16, 8 * beats))))
 
@@ -81,8 +86,8 @@ def choose(player, layout, value, setting="wave"):
     """on the page of settings. Waveform: 3BAND 0, RGB 1, BLUE 2"""
     def up():
         return player.u32(player.u32(0x0A000028))
-    for spot, done in ((None, up), (layout.spot(setting, value), lambda: own(player.bytes(PACKED + 7, 1)[0], setting) == value), (CLOSE, lambda: not up())):
-        player.touch(*spot, 150) if spot else player.shortcut()
+    for do, done in ((player.shortcut, up), (lambda: player.choose(layout, setting, value, 150), lambda: own(player.bytes(PACKED + 7, 1)[0], setting) == value), (lambda: player.touch(*CLOSE, 150), lambda: not up())):
+        do()
         player.wait(done, f"the page, for {setting} {value}", 4)
         time.sleep(.3)
 
@@ -229,7 +234,7 @@ def test_scrolling_draws_new_columns_only(track, layout, stick):
     assert_drawn(track, layout, stick)
 
 
-def test_loop_and_cues_show_at_once(track, layout, stick):
+def loop_here(track):
     play(track)
     for _ in range(12):                                     # for some seconds after a jump the firmware refuses, the original too
         if not flags(track) & 8:
@@ -239,6 +244,10 @@ def test_loop_and_cues_show_at_once(track, layout, stick):
             time.sleep(.4)
     track.wait(lambda: flags(track) & 8, "the loop")
     pause(track)
+
+
+def test_loop_and_cues_show_at_once(track, layout, stick):
+    loop_here(track)
     assert_drawn(track, layout, stick)
     track.original(*MEMORY)
     track.wait(lambda: flags(track) & 1, "the memory point")
@@ -250,6 +259,36 @@ def test_loop_and_cues_show_at_once(track, layout, stick):
     assert flags(track) & 0x20
     pause(track)
     assert_drawn(track, layout, stick)
+
+
+def test_the_table_is_not_looked_at_while_it_is_made(track, layout, stick):
+    """for every change the firmware wipes its table of cues and loops, and fills it again. On the player that takes some pictures: a loop is not to vanish meanwhile"""
+    pause(track)
+    if not flags(track) & (8 | 16):
+        loop_here(track)
+    assert_drawn(track, layout, stick)
+    busy, table, first = track.ours("remark"), track.u32(MARKS), max(track.u32(WAVEPOS) - 1500, 0)
+    rows = track.bytes(table + 12 * first, 12 * 4500)
+    was = [track.screen()[y0:y1, x0:x1] for x0, y0, x1, y1 in (layout.wave, BOTTOM)]
+    now = lambda: struct.pack("<I", track.count("frames"))
+
+    def made():
+        track.d.write(busy, bytes(4) + now() + struct.pack("<I", track.u32(busy + 8) + 1))
+    try:
+        track.d.write(busy, struct.pack("<I", 1) + now())
+        track.d.write(table + 12 * first, bytes(len(rows)))
+        n = track.count("frames")
+        while track.count("frames") < n + 30:
+            s = track.screen()
+            for part, (x0, y0, x1, y1) in zip(was, (layout.wave, BOTTOM)):
+                assert np.array_equal(s[y0:y1, x0:x1], part)
+        made()
+        assert_drawn(track, layout, stick, timeout=2)               # the whole of it, at once
+    finally:
+        track.d.write(table + 12 * first, rows)
+        made()
+    assert_drawn(track, layout, stick, timeout=2)
+    assert flags(track) & (8 | 16)
 
 
 def test_memory_point_on_a_hot_cue_shows_under_it(track, layout, stick):
@@ -403,6 +442,30 @@ def test_no_other_waveform_flashes_up_first(track, layout):
     assert_no_flash(track, layout, 2.5)
 
 
+def test_the_first_track_shows_no_other_overview(start, layout, stick):
+    """after the player was switched on, too: there is no track before it"""
+    def nothing(player):
+        player.key(PLAY)
+        time.sleep(.5)
+        player.d.unplug()
+        player.wait(lambda: not player.u32(LENMS), "no track", 10)
+        time.sleep(1)
+    player = start(before=nothing)
+    wait, n = player.wait, 0
+    player.wait = lambda there, what, timeout=8: what == "it to play" or wait(there, what, timeout)          # from the press on we look
+    try:
+        player.change_stick(STICK)
+    except AssertionError:
+        pass                                                        # its name is not there yet
+    player.wait, t = wait, time.time()
+    while time.time() - t < 3:
+        there, n = foreign(layout, player.screen()), n + 1
+        assert max(there) < 1000, f"{there} pixels of another colour, {time.time() - t:.2f} s after the key"
+    assert n > 30 and player.title() == "Glass Harbour"
+    pause(player)
+    assert_drawn(player, layout, stick)
+
+
 @pytest.fixture(params=[(1, RGB), (2, BLUE)], ids=["rgb", "blue"])
 def coloured(track, layout, request):
     """the track stopped a few seconds in, its waveform in one of the other looks: (player, what it is drawn from)"""
@@ -455,7 +518,7 @@ def test_another_look_at_once(track, layout, stick):
     track.shortcut()
     time.sleep(.8)
     for value in (1, 2, 0):
-        track.touch(*layout.spot("wave", value), 150)
+        track.choose(layout, "wave", value, 150)
         t = time.time()
         while time.time() - t < 1:
             assert (marks(track.screen()) == old).all(), f"the marks go, for colours {value}"
@@ -524,6 +587,33 @@ def test_a_file_rekordbox_never_saw_keeps_the_original_overview(start, layout, t
     player.wait(lambda: player.u32(MODEW) == 1 and player.title() == "Midnight Drive", "the track", 6)
     player.wait(lambda: (player.screen()[BOTTOM[1]:BOTTOM[3], 80:780] == WHITE).sum() > 2000, "the original's overview: a bar", 8)
     assert player.u32(TRACK) == 0 and player.alive()
+
+
+def test_a_thin_line_for_a_faint_sound_and_none_in_silence(start, layout, tmp_path):
+    """each second for 20 s: a sound too low for the file's heights, of which only PWV5's colour tells, then none at all"""
+    from pyfatfs.PyFatFS import PyFatFS
+    image = str(tmp_path / "quiet.img")
+    shutil.copyfile(STICK, image)
+    fs = PyFatFS(image, offset=63 * 512)
+    folder = next(k for k, f in analyses(STICK).items() if "Glass Harbour".encode("utf-16-be") in f["DAT"])
+    for extension, tag, size, faint, silent in (("2EX", b"PWV7", 3, bytes(3), bytes(3)), ("EXT", b"PWV5", 2, b"\x17\x80", b"\xff\x80"), ("EXT", b"PWV3", 1, b"\xe0", b"\xe0")):
+        path = f"{folder}/ANLZ0000.{extension}"
+        b = bytearray(fs.readbytes(path))
+        at = b.index(entries(bytes(b), tag, size)[:3000].tobytes())
+        b[at:at + 3000 * size] = b"".join(silent if n // 150 % 2 or n % 150 in (70, 71, 72) else faint for n in range(3000))
+        fs.remove(path)
+        fs.writebytes(path, bytes(b))
+    fs.close()
+    player, files = start(), analyses(image)
+    player.change_stick(image)
+    pause(player)
+    x0, y0, x1, y1 = layout.wave
+    for value, kind in ((0, BANDS), (1, RGB), (2, BLUE), (0, BANDS)):
+        choose(player, layout, value)
+        assert_drawn(player, layout, files, kind)
+        middle, step = player.screen()[y0 + (y1 - y0) // 2, x0 + PLAYHEAD + 4:x1] != 0, struct.unpack_from("<5H", layout.b, layout.look + 28)[player.u32(WAVEZOOM)] / 256
+        want = [(player.u32(WAVEPOS) + (x + 4) * step) // 150 % 2 == 0 for x in range(len(middle))]
+        assert np.mean(middle == want) > .97, "a line, a gap, a line"          # but for the ends of each, which reach a little further
 
 
 @pytest.mark.skipif(bool(os.environ.get("DECK_IMAGE")), reason="there our code is there before any track")

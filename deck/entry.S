@@ -38,6 +38,7 @@ _ui_head:
         .long   _ui_words               /* plain C, in place of what takes a text out of the database */
         .long   _ui_taken               /* plain C, in place of what asks whether the sound processor has taken a command, see sound.c */
         .long   _ui_stopped             /* how often that had to help */
+        .long   _ui_marks               /* plain C, in place of what fills the table of cues and loops, see wave.c */
 
         .macro  hook name, func, stock, done
         .global \name

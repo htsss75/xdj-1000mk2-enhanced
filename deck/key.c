@@ -6,6 +6,8 @@
 #define KEY_AUTO  0u                /* as on the stick */
 #define KEY_NOTE  1u                /* F#m */
 #define KEY_WHEEL 2u                /* 11A */
+#define PIC_GOES  0x34u             /* the picture in front of one that goes with the tempo master's, */
+#define PIC_KEY   0x0Fu             /* and of one that does not */
 #define TRACKID   0x0DA7B920u       /* the loaded track's length, 1/150 s: two hardly ever agree; 0 = none */
 
 /* another key than the track's, see shift.c */
@@ -52,6 +54,19 @@ static void key_read(const volatile u16 *text, tone_t *k)
         k->minor = a == 'i' || (s[i] == 'm' && a != 'a');
         if (!s[i] || (m == 'm' && (a == 32 || a == 'a' || a == 'i'))) k->major = (note + 3 * k->minor) % 12;
     }
+}
+
+/* The keys that go with the loaded track's: the same, its relative, one fifth up or down. The firmware says so itself, but by the
+ * tempo master, and a player that is alone and has never been one has none. Then we say it, by the same rule */
+static struct { u32 source, id, count; int major, minor; } loaded = {.major = -1};      /* that track's key, asked for by facts.c. count: goes up when it is another one */
+static int goes_with(u32 theirs, const volatile u16 *text)      /* theirs: what the firmware says */
+{
+    tone_t k;
+    if (loaded.major < 0 || R32(MASTER) || !R32(TRACKID)) return theirs != 0;
+    key_read(text, &k);
+    if (k.major < 0) return theirs != 0;
+    int apart = (k.major - loaded.major + 12) % 12;
+    return !apart || (k.minor == loaded.minor && (apart == 7 || apart == 5));
 }
 
 static char *semitones(char *o, int n)

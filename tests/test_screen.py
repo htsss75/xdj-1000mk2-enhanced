@@ -70,13 +70,18 @@ def test_lamp_follows_its_key(player, layout, name, key):
 
 
 def test_tempo_range_goes_round(player, layout):
-    texts, seen = ("`6", "`10", "`16", "WIDE"), []
+    """in the colour it has on Pioneer's other players, see design.py"""
+    names, seen = ("range 6", "range 10", "range 16", "range wide"), []
+
+    def is_lit(s, name):                                    # one of the four always is
+        (y, x), look, free = layout.lamp(name)
+        return np.array_equal(s[y, x][free], look[free])
     for _ in range(4):
         s = player.screen()
-        seen.append(next(t for t in texts if shows(s, layout, "range", t)))
+        seen += [n for n in names if is_lit(s, n)]
         player.key("0x14:0x02")
-        player.wait(lambda: not shows(player.screen(), layout, "range", seen[-1]), "the next range", 4)
-    assert sorted(seen) == sorted(texts)
+        player.wait(lambda: not is_lit(player.screen(), seen[-1]), "the next range", 4)
+    assert sorted(seen) == sorted(names)
 
 
 def test_auto_cue_shows_when_it_is_on(player, layout):

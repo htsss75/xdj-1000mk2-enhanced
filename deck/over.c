@@ -29,6 +29,7 @@ static struct {
     mark_t mark[2][MOST];
     u32 n[2], shown;                /* mark[shown] is on the picture, the other list is being gathered */
     u32 next, hurry;                /* the entry it goes on from */
+    u32 marked;                     /* remark.done when that began, see wave.c */
     u32 serial;                     /* the track they belong to */
     int head;                       /* the playhead's column, from X0 */
     u16 colour;
@@ -162,6 +163,7 @@ static void gather(void)
     u32 to = !over.shown, i = over.next, e = i + (over.hurry ? 2048u : 256u), n = over.n[to], c;
     mark_t *list = over.mark[to], *was = over.mark[over.shown];
     if (!wave.marks) return;
+    if (remarking() || over.marked != remark.done) { over.marked = remark.done; over.next = 0; over.n[to] = 0; over.hurry = 1; return; }   /* from the start, when it is complete */
     if (e > wave.len) e = wave.len;
     for (const u32 *p = (const u32 *)(wave.marks + 12u * i); i < e; i++, p += 3) {
         if (!(p[0] & ~0x18u)) continue;

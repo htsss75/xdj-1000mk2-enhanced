@@ -256,7 +256,7 @@ MARKS = {
     0x08: (playlist, "Playlist"), 0x0A: (star, "Rating"), 0x0B: (clock, "Time"), 0x0D: (bpm, "BPM"), 0x0E: (label, "Label"), 0x0F: (sharp, "Key"),
     0x10: (quality, "Bitrate"), 0x11: (calendar, "Year"), 0x23: (pencil, "Comment"), 0x24: (history, "History"), 0x25: (search, "Search"),
     0x28: (person, "Original artist"), 0x29: (person, "Remixer"), 0x2E: (calendar, "Date added"), 0x2F: (note, "Track"), 0x31: (tick, "Track"), 0x34: (sharp, "Key"),
-    0x35: (folder, "Folder"), 0x4F: (rekordbox, "rekordbox"), **{0x50 + i: (p, "Player") for i, p in enumerate(PLAYERS)}, 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
+    0x35: (folder, "Folder"), 0x3B: (star, "Rating"), 0x4F: (rekordbox, "rekordbox"), **{0x50 + i: (p, "Player") for i, p in enumerate(PLAYERS)}, 0x54: (usb, "USB"), 0x5A: (play, "Track"), 0x5E: (tick, "Track"),
     # all that stand for a track are in a list at 0x092BBB42 of the firmware: loaded in some way, with hot cues, and in the tag list too, already played, and more of these
     **dict.fromkeys((0x5B, 0x5C, 0x5D), (play, "Track")), **dict.fromkeys((0x0C, 0x60, 0x65, 0x68, 0x6B, 0x6E), (note, "Track")), **dict.fromkeys((0x61, 0x66, 0x69, 0x6C, 0x6F), (tick, "Track")),
     0x63: (None, ""), **{c: (colour, "Color") for c in range(0x13, 0x1C)},

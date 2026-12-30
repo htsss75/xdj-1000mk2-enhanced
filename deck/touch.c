@@ -19,7 +19,7 @@
 #define DELETING  0x0D5AE750u       /* 1: a finger on a hot cue deletes it; 2: hot cues can be called */
 
 enum { SPOT = 1, KEY = 2, STRIP = 3, CHOICE = 4, PAGE = 5, EYE = 6, SHIFT = 7, PAD = 8, LIST = 9, FILTERS = 10, THREE = 11 };
-enum { ROW = 1, CATEGORIES, SCROLL, JUMPTO };                                 /* what of a list, the same; see drive.c */
+enum { ROW = 1, CATEGORIES, SCROLL, ORDER };                                 /* what of a list, the same; see drive.c */
 enum { F_FUNNEL = 1, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER };        /* what of TRACK FILTER, as in design.py; see filter.c */
 enum { P_HOT = 1, P_LOOP, P_JUMP, P_HOTPLAY, P_HOTDELETE, P_ASDRAWN };         /* the pads, as in design.py; see pads.c */
 
@@ -164,7 +164,7 @@ static void unglow(void)            /* before the values and lamps are looked at
 static void glow(void)              /* after them */
 {
     const hit_t *h = held;
-    if (!h || h == glowing || glowing || h == stale || h->kind == THREE || h->kind == STRIP || h->kind == PAD || (h->kind == LIST && h->byte != JUMPTO) || (h->kind == FILTERS && h->byte != F_FUNNEL)) return;       /* pads, lines and the filter's page do it themselves */
+    if (!h || h == glowing || glowing || h == stale || h->kind == THREE || h->kind == STRIP || h->kind == PAD || h->kind == LIST || (h->kind == FILTERS && h->byte != F_FUNNEL)) return;       /* pads, lines and the filter's page do it themselves */
     glowing = h;
     for (int y = h->box[1]; y < h->box[3]; y++)
         for (int x = h->box[0]; x < h->box[2]; x++) L[y * 800 + x] = mix(L[y * 800 + x], light ? 0x8410 : 0xFFFF, 4);

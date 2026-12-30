@@ -20,7 +20,7 @@ from test_keyshift import key_sync
 from test_menu import around, is_open
 from test_page import PAGE
 from test_screen import lamp, shows
-from test_wave import WAVEPOS, analysis, assert_drawn, assert_no_flash, choose, entries, pause, play
+from test_wave import WAVEPOS, analysis, assert_drawn, assert_no_flash, choose, entries, hues, pause, play
 
 USB = 26, 26
 MASTER, SYNC, FOLLOWS = 0x0E341408, 0x0D5AE918, 0x0D5AEA88
@@ -122,14 +122,14 @@ class Linked(Deck):
     patience = 1                            # two at a time play in bursts
 
     def __init__(self, module, built=None):
-        self.d, self.counters = module, None
+        self.d, self.counters, self.built, self.names = module, None, built, None
         if built:
             import tryui
             if LIGHT:
                 self.theme(1)
             self.counters = tryui.install(built, module)
 
-    def choose(self, line):
+    def to_line(self, line):
         """turn the selector until this line is lit. While a list fills, turns are lost"""
         for _ in range(25):
             at = self.chosen()
@@ -157,9 +157,9 @@ class Linked(Deck):
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 12)
         time.sleep(.5)
         if self.title() == "USB":                           # later on it opens where it was left
-            self.choose(3)
+            self.to_line(3)
             self.press(lambda: self.title() == TRACKS, "tracks")
-        self.choose(TITLES.index(title) + 1)
+        self.to_line(TITLES.index(title) + 1)
         self.press(lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000 and self.u32(TRACK), title, 12)
         time.sleep(.5)
@@ -177,9 +177,9 @@ class Linked(Deck):
                 break
         self.wait(lambda: self.u32(MODEW) == 2 and self.title() in ("USB", TRACKS) and self.chosen(), "a list", 10)
         if self.title() == "USB":
-            self.choose(3)
+            self.to_line(3)
             self.press(lambda: self.title() == TRACKS, "tracks")
-        self.choose(TITLES.index(title) + 1)
+        self.to_line(TITLES.index(title) + 1)
         self.press(lambda: self.u32(MODEW) == 1, "track")
         self.wait(lambda: self.title() == title and 0 < self.u32(LENMS) < 6000000, title, 12)
 
@@ -335,6 +335,7 @@ def other_state(two, layout, files, kind=BANDS, zoom=2):
     beats = entries(f["DAT"], b"PQTZ", 8)
     return dict(kind=kind, zoom=zoom, pos=two.u32(POSMS) * 3 // 20, beats=[(int.from_bytes(b[4:].tobytes(), "big"), int(b[1])) for b in beats],
                 data=entries(f["2EX"], b"PWV7", 3) if kind == BANDS else entries(f["EXT"], *((b"PWV3", 1) if kind == BLUE else (b"PWV5", 2))),
+                hue=np.zeros((0, 2), np.uint8) if kind in (BANDS, BLUE) else hues(f),         # not asked for then
                 gain=entries(f["2EX"], b"PWVC", 2).astype(int) @ [256, 1])
 
 

@@ -4,7 +4,6 @@ import time
 import numpy as np
 import pytest
 from conftest import CELL, MODEW, TRACK
-from layout import TINT
 from test_lists import (HELD, KIND, MENU, POPUP, SONGS, TAG_LIST, TICK, TITLES, TOTAL, USB, WAVEFORM, browse, category, cursor, drag, first_level, line, lists, look,      # noqa: F401
                         name, open_tracks, shows, text, tracks, turn)
 
@@ -129,12 +128,12 @@ def test_what_is_done_with_one_touch(browse, look):     # noqa: F811
 
 
 def test_the_colour_of_the_stick(plain, look, layout):  # noqa: F811
-    """seen while it is chosen, kept, over every list, and as a line on the playing screen"""
+    """the ground of the stick at the top left: seen while it is chosen, kept, over every list and on the playing screen. Nothing else has it"""
     open_menu(plain)
     in_window(plain, "BACKGROUND COLOR", "BACKGROUND COLOR")
     turn(plain, 2)
     plain.wait(lambda: plain.u32(COLOUR) == 2, "red", 3)
-    shows(plain, look.list_title("USB", USB, colour=2), *window_lines(plain, look))
+    shows(plain, look.icon(2), look.list_title("USB", USB), *window_lines(plain, look))
     drag(plain, (600, 380), (600, 330), (600, 280), (600, 230))
     plain.wait(lambda: plain.u32(CELL + 0x110C - 0x20) == 2, "the last colours", 4)
     time.sleep(.6)
@@ -145,18 +144,17 @@ def test_the_colour_of_the_stick(plain, look, layout):  # noqa: F811
     plain.wait(lambda: box(plain), "that it was saved", 2)
     no_message(plain)
     open_tracks(plain)
-    shows(plain, look.list_title("TRACK", SONGS, colour=7), *tracks(plain, look, 1))
+    shows(plain, look.icon(7), look.list_title("TRACK", SONGS), *tracks(plain, look, 1))
     plain.touch(*WAVEFORM)
     plain.wait(lambda: plain.u32(MODEW) == 1, "the playing screen", 4)
     time.sleep(.6)
-    s = plain.screen()
-    assert (s[53:55] == TINT[7]).all()
-    assert not (s != layout.background)[52].any() or (s[52] != TINT[7]).any()
+    shows(plain, layout.icon(7))
+    assert (plain.screen()[53:55] == layout.background[53:55]).all()
     plain.shortcut()                                    # a page of ours is over it, and gone
     time.sleep(1)
-    assert not (plain.screen()[53:55] == TINT[7]).all()
+    assert not (plain.screen()[14:53, :54] == layout.icon(7)[2]).all()
     plain.shortcut()
-    plain.wait(lambda: (plain.screen()[53:55] == TINT[7]).all(), "the line", 4)
+    shows(plain, layout.icon(7))
 
 
 def test_a_message_can_be_seen_and_is_closed_by_a_finger(plain):

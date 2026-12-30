@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
 from layout import LINK, MENU, PERFORM, PREVIOUS, REKORDBOX, UTILITY
-from test_lists import HELD, INFO, OPEN_INFO, POPUP, STICK, TAG_LIST, WAVEFORM, browse, category, line, lists, look, name, open_tracks, shows, text, tracks, turn      # noqa: F401
+from test_lists import HELD, INFO, OPEN_INFO, POPUP, SEARCH, STICK, TAG_LIST, WAVEFORM, browse, category, line, lists, look, name, open_tracks, shows, text, tracks, turn      # noqa: F401
 from test_page import CLOSE, PAGE
 
 BESIDE = 300, 200                                       # on the waveform; on a line of a list
@@ -217,7 +217,7 @@ def test_the_lines_from_everywhere(browse, look, where):        # noqa: F811
             browse.touch(*OPEN_INFO)
             browse.wait(lambda: browse.u32(MODEW) == 4, "INFO", 5)
         elif where == "search":
-            browse.touch(526, 26, 150)
+            browse.touch(*category(SEARCH), 150)
             browse.wait(lambda: browse.u32(0x0DA77DB0) == 1, "the keyboard", 6)
         time.sleep(1)
     go()

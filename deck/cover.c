@@ -25,7 +25,7 @@
 typedef struct { u32 player, id, tries, when; u8 asked, there, drawn, w, h, by, skip; s16 x, y; u16 *small; } art_t;
 static u16 cover_small[40 * 41];
 static art_t cover = {.w = 40, .h = 41, .by = 11, .skip = 2, .x = 62, .y = 6, .small = cover_small};
-static struct { u32 player, id; volatile u32 again; } wanted;      /* the cover's name: player, device and kind in one word; 0 = the track has none. again: a new track, and from another stick the same name is another cover */
+static struct { u32 player, id, count; volatile u32 again; } wanted;       /* the cover's name: player (the low byte), device and kind in one word; 0 = the track has none. again, count: a new track, and from another stick the same name is another cover */
 
 /* in the interface's task. line: {kind, name (2 words), u16 length, text}; the first is the header's own */
 u32 ui_header(u32 line, u32 lines)
@@ -34,6 +34,7 @@ u32 ui_header(u32 line, u32 lines)
     wanted.player = ok ? R32(line + 4u) : 0;
     wanted.id = ok ? R32(line + 8u) : 0;
     wanted.again = 1;
+    wanted.count++;
     settled = ui_count[0] + SETTLE;
     return ((u32 (*)(u32, u32))HEADER)(line, lines);
 }
@@ -114,6 +115,68 @@ static void art_fetch(u32 server, u32 message)
         ((int (*)(u32, u32))SEND)(R32(COVERBOX), (u32)m);
     }
     drop(data);
+}
+
+/* The large one, for INFO of the loaded track. The database names a file of 80 x 80, a7.jpg, and that is all the firmware ever
+ * reads; rekordbox writes another one next to it, a7_m.jpg, of 240 x 240. So we ask for the cover once more, with the firmware's own
+ * question, and while that is on its way this row's name gets the _m. Only for this player's stick: another player gives what
+ * its own database says. If there is no such file, or it is not what we can decode, the small one stays. */
+#define LARGER 96u                  /* a question of ours */
+static struct {
+    volatile u32 state;             /* 0 not asked for, 1 on its way, 2 there, 3 there is none */
+    volatile u32 row;               /* the cover whose name is to be the other one's, 0 = none */
+    u32 good;                       /* it could be read */
+    u32 count, w, h;                /* count: the track's, see wanted */
+    u16 *at;                        /* w * h colours; taken once and kept */
+} large;
+
+/* in the task that reads the database. A row of its covers: number, text; a short text is {2 * (its length + 1) + 1, letters} */
+static u32 large_name(u32 s)
+{
+    static u8 name[128];
+    const u8 *p = (const u8 *)s;
+    u32 n = p[0] >> 1, i;
+    if (s & 3u || !(p[0] & 1u) || n < 8u || n > 120u || R32(s - 4u) != large.row || p[1] != '/' || p[n - 4u] != '.') return s;
+    for (i = 1; i < n - 4u; i++) name[i] = p[i];
+    name[i++] = '_'; name[i++] = 'm';
+    for (; i < n + 2u; i++) name[i] = p[i - 2u];
+    name[0] = (u8)(p[0] + 4u);
+    return (u32)name;
+}
+
+/* in the task that talks to other players, and to our own database */
+static void large_fetch(u32 server, u32 message)
+{
+    u32 source = R32(message + 44u), id = R32(message + 48u), size = 0, data = 0;
+    u32 player = ((u32 (*)(u32, u32 *))REACH)(server, &source);
+    if (player) {
+        large.row = id;
+        int r = ((int (*)(u32, u32, u32 *, u32 *))IMAGE)(player, id, &size, &data);
+        large.row = 0;
+        if (r && data && size <= 0x40000u) large.good = (u32)jpeg((const u8 *)data, size, large.at, JPEG_MOST * JPEG_MOST, &large.w, &large.h);
+        drop(data);
+        drop(player);
+    }
+}
+
+/* after that, however it went */
+static void large_end(void)
+{
+    large.row = 0;
+    large.state = large.good ? 2u : 3u;
+    large.good = 0;
+}
+
+/* in every picture with INFO of the loaded track: 1 = on its way, 2 = there, 0 = the small one has to do */
+static u32 large_there(void)
+{
+    if (large.state != 1u && (!large.state || large.count != wanted.count)) {
+        if (!wanted.id || (wanted.player & 255u) != R32(PLAYERNO) || (!large.at && !(large.at = (u16 *)keep(JPEG_MOST * JPEG_MOST * 2u)))) return 0;
+        large.count = wanted.count;
+        large.state = 1;
+        if (!link_send(LARGER, 0, wanted.player, wanted.id)) large.state = 3;
+    }
+    return large.state == 3u ? 0 : large.count == wanted.count ? large.state : 1u;
 }
 
 /* it, or what is under it in the picture */

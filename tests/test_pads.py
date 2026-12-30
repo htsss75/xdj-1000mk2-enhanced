@@ -279,7 +279,7 @@ def test_call(player, layout, tmp_path):
         time.sleep(1)
     player.shortcut()
     time.sleep(.8)
-    player.touch(*layout.spot("hotload", 0))
+    player.choose(layout, "hotload", 0)
     time.sleep(.6)
     player.touch(*CLOSE)
     player.wait(lambda: page(player) == 3, "the pads", 4)

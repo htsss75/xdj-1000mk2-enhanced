@@ -66,7 +66,7 @@ static u32 filter_button(void) { return !filter.there ? 0 : filter_wish() == 1u 
 static void filter_master(void);
 static void filter_look(void)       /* once a picture of a list, before lamps and title */
 {
-    if (!driving()) filter.there = (u8)filter_can();
+    if (!driving() && !(ordering() && window())) filter.there = (u8)filter_can();
     if (ui_page == FILTER || (filter.to.by & BY_FOLLOW && filter_is_on())) filter_master();
 }
 

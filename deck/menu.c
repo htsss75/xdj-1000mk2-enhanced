@@ -71,6 +71,8 @@ static const hit_t *menu_move(const hit_t *h, int x, int y)
     return 0;
 }
 
+static void page_utility(void) { page_want = 0; menu_choose(M_UTILITY); }       /* a button on SHORTCUT */
+
 static void menu_step(u32 now)      /* with every report of the panel */
 {
     u32 m = R32(MODEW);
@@ -83,7 +85,7 @@ static void menu_step(u32 now)      /* with every report of the panel */
         menu.does = 0;
     } else if (menu.does == M_LINK || menu.does == M_REKORDBOX) {
         press_at(USB_X, menu.does == M_LINK ? LINK_Y : REKORDBOX_Y, now);
-        drive.to = -1; way.what = 0;                        /* no other way any more */
+        drive.to = -1; way.what = order.what = 0;           /* no other way any more */
         way.far = 1;
         menu.does = menu_want = 0;
     } else if (menu.does == M_UTILITY) {

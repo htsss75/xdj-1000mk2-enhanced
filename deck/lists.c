@@ -31,6 +31,8 @@
 #define PIC_BPMS     0x85u          /* sorted by them */
 #define PIC_TIMES    0x92u
 #define PIC_KEYS     0x8Bu
+#define PIC_AS_IT_WAS 0xA1u         /* DEFAULT in SORT */
+#define PIC_SORT     0xA6u          /* that window, and the line that opens it in the menu of some lists */
 #define PIC_MORE     1u             /* in a window: a push opens another one */
 #define PIC_CANCEL   0x9Eu
 #define PIC_OK       0x9Du          /* that everything is to be deleted */
@@ -38,8 +40,6 @@
 #define PIC_PLAIN    0x63u
 #define PIC_BEFORE   0x24u
 #define PIC_SEARCH   0x91u
-#define PIC_GOES     0x34u          /* a key that goes with the playing track's */
-#define PIC_KEY      0x0Fu          /* one that does not */
 #define TYPED 41u                   /* a field_t's src for a text that may be cut */
 
 #define FUNNEL 716                  /* on the right of the list's name, from here on: TRACK FILTER, when it can be used */
@@ -49,7 +49,7 @@
 
 typedef struct { s16 y, high, x, end, art, icon, text, base, bpm, bpm_end, key, key_text, wide, wide_text, less, less_text, time, time_end, bar, bar_wide, head, head_high, head_base,
                  title, title_base, title_end, crumb_base, under_base, cats_end, sort, cats[8];
-                 u8 letters, heads, labels, small, large, pad[3];
+                 u8 letters, heads, labels, small, large, big, pad[2];
                  u16 odd, even, lit, open, white, green, grey, hair, panel, thumb, soft, played, sorted, nocover, nonote, body, on, on_green, on_played, on_grey, nmarks, hole;      /* white: letters. on...: on the lit line */
                  u32 marks; } lists_t;
 typedef struct { u8 number, letter, category, pad; char name[16], label[12]; } mark_name_t;
@@ -74,6 +74,7 @@ static struct {
     u8 rows;                        /* so many of that one's rows are painted, by eights */
     u32 facts;                      /* how many answers there were when the columns were painted */
     u8 cells[LINES + 1u];           /* 1 its key goes, 2 what we ask for is there */
+    u32 columns;
     u32 all;                        /* what every line depends on: if that is another, all are painted */
 } seen;
 
@@ -227,6 +228,14 @@ static int bpm_and_key(u32 at, char *bpm, u16 *key)
     return 1;
 }
 
+static u32 driving(void);           /* a finger's way to another list is not over: what is on the way there is not shown */
+static u32 ordering(void);          /* a finger is on a column's name: what the list is going to be sorted by */
+static u32 ordered_by(void)         /* what it is sorted by, if that was chosen */
+{
+    u32 to = ordering();
+    return to ? to : R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0;
+}
+
 enum { NO_COLUMN = 0, BPM_KEY = 1, WORDS = 2, TIMES = 4, ARTISTS = 8 };       /* WORDS: the firmware's text, what the list is sorted by. The last two if they are wanted, see page.c */
 static u32 right_column(void)       /* what stands on the right in this list */
 {
@@ -254,7 +263,8 @@ static int column_at(u32 columns)   /* where the first one starts */
 static u32 cell_state(u32 r)        /* of seen.cells[] */
 {
     u32 at = item(r);
-    return at ? (R8(at + 0x11u) != 0) | (u32)(fact_of(facts_source(), R32(at), title_sum(at + 0x14u)) != 0) << 1 : 0;
+    const fact_t *f = at ? fact_of(facts_source(), R32(at), title_sum(at + 0x14u)) : 0;
+    return at ? (u32)(f ? goes_with(R8(at + 0x11u), f->key) : R8(at + 0x11u) != 0) | (u32)(f != 0) << 1 : 0;
 }
 
 /* artist, length, BPM and key of a line */
@@ -295,7 +305,7 @@ static void cells_paint(u32 r, u32 columns, u32 ink, u32 back)
         }
     } else {
         if (!bpm_and_key(TEXT(1, r), bpm, key)) bpm[0] = 0, key[0] = 0;
-        goes = picture_no(1, r) == PIC_GOES;
+        goes = goes_with(picture_no(1, r) == PIC_GOES, key);
     }
     fill(g->bpm, y, g->bpm + 1, e, hair); fill(g->bpm + 1, y, g->bpm + 2, e, back);
     say(g->letters, 2, g->bpm_end, base, g->bpm + 2, y, g->key - 2, e, ink, back, bpm);
@@ -403,7 +413,7 @@ static void head_paint(u32 columns, u32 line, u32 total)
     *o = 0;
     say(g->heads, 0, g->x + 12, base, g->x, y, right, e, g->white, g->panel, s);
     if (columns == NO_COLUMN) return;
-    u32 by = R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0;       /* what the list is sorted by, if that was chosen */
+    u32 by = ordered_by();
     if (columns & (WORDS | ARTISTS)) {
         int all = columns & BPM_KEY, to = !all ? g->end : columns & TIMES ? g->time : g->bpm;
         fill(right, y, right + 2, e, g->hair);
@@ -425,23 +435,29 @@ static void head_paint(u32 columns, u32 line, u32 total)
     say(g->heads, 0, g->key_text, base, g->key + 2, y, g->end, e, by == PIC_KEYS ? g->sorted : g->white, g->panel, s);
 }
 
-/* the colour that was chosen for the stick the list is on, in rekordbox or in the menu of its first level: for the title,
- * and on the playing screen for a line under what is at the top. While one is being chosen it is that */
+/* the colour that was chosen for the stick the list is on, in rekordbox or in the menu of its first level: the ground of the
+ * stick at the top left. While one is being chosen it is that */
 static const u16 TINT[] = {0, 0xA8F2u, 0xB0A3u, 0xBAA0u, 0x8BE0u, 0x2BE5u, 0x0BEFu, 0x1A78u, 0x69B4u};
 static u32 tint(void) { u32 c = R32(COLOUR); return c < sizeof TINT / sizeof *TINT ? TINT[c] : 0; }
-static u32 tinted;                  /* what that line is: 0 not known, 1 none */
-static void tint_line(void)
+static void tint_icon(void)
 {
-    u32 c = tint(), is = c ? c : 1u;
+    u32 c = tint(), theirs = lit(29u), is = c << 1 | theirs | 1u << 17;
     if (is == tinted) return;
+    picture(NUMBERED, 0, ICON_W, NUMBERED); picture(0, NUMBERED, ICON_W, ICON_H);               /* not where the player's number is */
+    const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
+    for (u32 i = 0; theirs && i < V->nlamps; i++) if (l[i].which == 29u) stamp_lamp(&l[i], 0);
     tinted = is;
-    if (c) fill(0, 53, 800, 55, c); else picture(0, 53, 800, 55);
+    for (int y = 0; c && y < ICON_H; y++)                       /* blue to white becomes this one to white */
+        for (int x = y < NUMBERED ? NUMBERED : 0; x < ICON_W; x++) {
+            u32 light = L[y * 800 + x] >> 5 & 63u;
+            L[y * 800 + x] = light <= ICON_BLUE ? (u16)c : mix((u16)c, 0xFFFF, (light - ICON_BLUE) * 15u / (63u - ICON_BLUE));
+        }
 }
 
 static void title_paint(void)
 {
     const lists_t *g = lists();
-    u32 no = seen.past ? PIC_BEFORE : picture_no(0, 0), back = tint() ? tint() : g->panel, white = tint() ? g->on : g->white, grey = tint() ? white : g->grey;
+    u32 no = seen.past ? PIC_BEFORE : picture_no(0, 0), back = g->panel, white = g->white, grey = g->grey;
     int keys = typing();
     if (R32(MODEW) == 3) no = 0x5E;
     if (keys) no = PIC_SEARCH;
@@ -503,7 +519,7 @@ static void bar_place(u32 top, u32 total)       /* how much of the list is seen,
         at = (int)((u32)(high - size) * (top > total - (u32)n ? total - (u32)n : top) / (total - (u32)n));
     }
     fill(g->bar, y0, g->bar + g->bar_wide, y0 + at, g->panel);
-    fill(g->bar, y0 + at, g->bar + g->bar_wide, y0 + at + size, (int)total <= n ? g->panel : tint() ? mix((u16)tint(), 0xFFFF, 4) : g->thumb);
+    fill(g->bar, y0 + at, g->bar + g->bar_wide, y0 + at + size, (int)total <= n ? g->panel : g->thumb);
     fill(g->bar, y0 + at + size, g->bar + g->bar_wide, y0 + high, g->panel);
 }
 
@@ -544,6 +560,13 @@ static void sort_paint(void)
 /* INFO: more about the chosen track, where SORT's window is, and its cover as large as the firmware has it */
 #define ART_WIDE 109
 #define ART_HIGH 117
+static void no_cover(int x, int y, int w, int h)        /* a note on a square, as in the lines */
+{
+    const lists_t *g = lists();
+    int side = glyph(font(g->big), 32)->w, at = y + (h - side) / 2;
+    fill(x, y, x + w, y + h, g->nocover);
+    say_icon(g->big, 4, (x + (w - side) / 2) & ~1, at + side, at, at + side, g->nonote, g->nocover);
+}
 static void info_paint(u32 line)
 {
     const lists_t *g = lists();
@@ -560,10 +583,11 @@ static void info_paint(u32 line)
         if (!r) { *add_text(s, "INFO") = 0; say(g->heads, 0, x + 14, y + g->head_base, x, y, e, y1, g->white, g->open, s); continue; }
         fill(x, y, x + 14, y1, g->panel);
         fill(x + 14, y, x + 34, y + 9, g->panel); fill(x + 14, y + 31, x + 34, y1, g->panel);
-        say_icon(g->small, no, x + 14, y + 30, y + 9, y + 31, no == PIC_GOES ? g->green : g->grey, g->panel);
         fill(x + 34, y, text, y1, g->panel);
+        if (no == PIC_KEY || no == PIC_GOES) no = goes_with(no == PIC_GOES, (const volatile u16 *)(t + 2u)) ? PIC_GOES : PIC_KEY;
         if (no == PIC_GOES || no == PIC_KEY) *key_text((const volatile u16 *)(t + 2u), s, own(OWN_KEY), 0) = 0;
         else *letters((const volatile u16 *)(t + 2u), 90, s) = 0;
+        say_icon(g->small, no, x + 14, y + 30, y + 9, y + 31, no == PIC_GOES ? g->green : g->grey, g->panel);
         say(g->letters, 0, text, y + g->base, text, y, end - 8, y1 - 1, no == PIC_GOES ? g->green : g->white, g->panel, s);
         fill(end - 8, y, end, y1, g->panel);
         if (end < e) fill(end, y, e, y1, g->panel);
@@ -573,14 +597,15 @@ static void info_paint(u32 line)
     u32 sum = line && seen.sum[line] ? seen.sum[line] : 1u;     /* the chosen line has it too */
     if (seen.art == sum) return;
     seen.art = sum;
-    if (sum == 1u) { fill(ax, ay, ax + ART_WIDE, ay + ART_HIGH, g->nocover); return; }
+    if (sum == 1u) { no_cover(ax, ay, ART_WIDE, ART_HIGH); return; }
     u32 from = R32(TEXT(0, line) - COVERAT) + 2u * (2u * ACROSS + 2u);
     for (int j = 0; j < ART_HIGH; j++, from += 2u * ACROSS)
         for (int i = 0; i < ART_WIDE; i++) L[(ay + j) * 800 + ax + i] = R16(from + 2u * (u32)i);
 }
 
 /* INFO of the loaded track: lines as in a list, and its cover twice as large as the firmware has it. What is between
- * two of its points is made of both. Some rows in every picture: nobody sees that, and no picture takes long */
+ * two of its points is made of both. Better is the one that has so many, see cover.c. Some rows in every picture: nobody
+ * sees that, and no picture takes long */
 static void card_head(void)
 {
     const lists_t *g = lists();
@@ -593,19 +618,41 @@ static void card_head(void)
 }
 
 static u32 between(u32 a, u32 b) { return (a & b) + (((a ^ b) & 0xF7DEu) >> 1); }
+static void card_large(int x, int y)
+{
+    u32 sx = (large.w << 8) / (2u * ART_WIDE), sy = (large.h << 8) / (2u * ART_HIGH);
+    for (u32 end = seen.rows + 26u; seen.rows < end && seen.rows < 2u * ART_HIGH; seen.rows++) {
+        u32 v = seen.rows * sy, down = (v >> 8) + 1u < large.h ? large.w : 0, b = v >> 3 & 31u;
+        const u16 *p = large.at + (v >> 8) * large.w;
+        volatile u32 *o = (volatile u32 *)(L + ((u32)y + seen.rows) * 800u + (u32)x);
+        for (u32 i = 0, u = 0, two = 0; i < 2u * ART_WIDE; i++, u += sx) {
+            const u16 *q = p + (u >> 8);
+            u32 a = u >> 3 & 31u, side = (u >> 8) + 1u < large.w;
+#define SPREAD(c) (((c) | (u32)(c) << 16) & 0x07E0F81Fu)
+            u32 m = (SPREAD(q[0]) * (32u - a) + SPREAD(q[side]) * a) >> 5 & 0x07E0F81Fu;
+            u32 n = (SPREAD(q[down]) * (32u - a) + SPREAD(q[down + side]) * a) >> 5 & 0x07E0F81Fu;
+#undef SPREAD
+            m = (m * (32u - b) + n * b) >> 5 & 0x07E0F81Fu;
+            m = opaque((m | m >> 16) & 0xFFFFu);
+            if (i & 1u) *o++ = two | m << 16; else two = m;
+        }
+    }
+}
+
 static void card_art(void)
 {
     const lists_t *g = lists();
     int x = g->end - 2 * ART_WIDE - 8, y = g->y + ((int)LINES * g->high - 2 * ART_HIGH) / 2, x1 = x + 2 * ART_WIDE, y1 = y + 2 * ART_HIGH;
-    u32 sum = cover_sum(0) | 1u;
+    u32 better = large_there(), sum = better == 2u ? 3u + (wanted.count << 2) : better ? 1u : (cover_sum(0) | 1u) & ~2u;       /* none looks like the other */
     if (seen.art != sum) { seen.art = sum; seen.rows = 0; }
-    if (seen.rows >= ART_HIGH) return;
+    if (seen.rows >= (better == 2u ? 2u * ART_HIGH : ART_HIGH)) return;
     if (!seen.rows) {
         fill(CARD_END, g->y, g->end, y, g->panel); fill(CARD_END, y1, g->end, g->y + (int)LINES * g->high, g->panel);
         fill(CARD_END, y, x, y1, g->panel); fill(x1, y, g->end, y1, g->panel);
     }
+    if (better == 2u) { card_large(x, y); return; }
     if (sum == 1u) {                /* it has none, or not yet */
-        fill(x, y, x1, y1, g->nocover);
+        no_cover(x, y, 2 * ART_WIDE, 2 * ART_HIGH);
         seen.rows = ART_HIGH;
         return;
     }
@@ -622,12 +669,12 @@ static void card_art(void)
     }
 }
 
-static u32 driving(void);           /* a finger's way to another list is not over: what is on the way there is not shown */
 
 static void lists_paint(void)
 {
     u32 past = (u32)earlier(), total = past ? line_count() : R32(TOTAL), top = past ? line_top() : R32(TOP), line = chosen_line(past), first = first_level(), side = first | past, how = own(OWN_KEY), keys = (u32)typing(), rows = rows_seen(), columns = first ? NO_COLUMN : right_column(), info = !first && info_open(), card = (u32)card_open();
     if (total > 0xFFFFFu) total = 0;
+    if (sorting() && ordering()) return;                /* a finger's work: that window is not shown */
     if (sorting()) {
         if (seen.line[1]) { title_step(); sort_paint(); return; }
         columns = NO_COLUMN;                            /* everything has to be painted: first what is under the window */
@@ -652,16 +699,16 @@ static void lists_paint(void)
         if (from != seen.from) { seen.from = (u8)from; roll.line = 0; for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0; }
     }
     if (driving()) return;
-    u32 tracks = !first && (R32(KIND) == 3u || R32(KIND) == 4u || info || keys), all = first | tracks << 1 | info << 2 | how << 3 | columns << 5 | card << 9 | past << 10;
+    u32 tracks = !first && (R32(KIND) == 3u || R32(KIND) == 4u || info || keys), all = first | tracks << 1 | info << 2 | how << 3 | columns << 5 | card << 9 | past << 10 | loaded.count << 11;       /* another track: other keys go with it */
     if (all != seen.all) { seen.all = all; seen.head = seen.art = 0; for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0; }
-    seen.first = (u8)first; seen.tracks = (u8)tracks; seen.card = (u8)card; seen.past = (u8)past;
+    seen.columns = columns; seen.first = (u8)first; seen.tracks = (u8)tracks; seen.card = (u8)card; seen.past = (u8)past;
     if (info && !seen.info) info_paint(line);           /* first: the lines are shorter then */
     title_step();
     u32 h;
-    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ (R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0)) << 1 | 1u;
+    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ ordered_by()) << 1 | 1u;
     if (card) h = sum_text(0, TEXT(1, 0)) << 1 | 1u;
     if (seen.head != h) { seen.head = h; if (card) card_head(); else head_paint(columns, top + line, total); }
-    h = first ? 1u : (((top + seen.from) * 4099u ^ total) * 33u ^ R32(COLOUR)) << 1 | 1u;
+    h = first ? 1u : (((top + seen.from) * 4099u ^ total) * 33u) << 1 | 1u;
     if (seen.bar != h) { seen.bar = h; bar_place(first ? 0 : top + seen.from, first ? 0 : total); }
     for (u32 r = 1u + seen.from; r <= rows + seen.from; r++) {
         u32 t = TEXT(side, r);
@@ -679,7 +726,7 @@ static void lists_paint(void)
         if (c != seen.cover[r] && (c || !seen.sum[r])) cover_put(r, c, R32(t - CHOSENAT) & 8u ? lists()->lit : plain(r));
     }
     seen.facts = facts.count;
-    if (from_facts(columns)) facts_step(line);
+    if (!first && !past) facts_step(line, from_facts(columns));
     if (info) info_paint(line);
     if (card) card_art();
     roll_step(side);

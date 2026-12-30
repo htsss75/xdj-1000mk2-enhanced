@@ -12,7 +12,7 @@ POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
 MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (24, 87)      # the first two: on the original screen only
-CLOSE = {1: (770, 26), 2: (127, 26), 3: (260, 26), 4: (669, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
+CLOSE = {1: (770, 26), 2: (127, 26), 3: (397, 26), 4: (669, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
 
 
 def mode(player):

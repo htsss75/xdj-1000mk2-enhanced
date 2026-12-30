@@ -100,15 +100,16 @@ static void mate_fetch(u32 server, u32 message)
     link_free((far_t *)swap(&mate.fresh, (u32)f));
 }
 
-/* a question of ours to the task that asks other players */
-static void link_send(u32 question, u32 what, u32 source, u32 id)
+/* a question of ours to the task that asks other players; 0 = it is not on its way */
+static int link_send(u32 question, u32 what, u32 source, u32 id)
 {
     u32 *m = (u32 *)((u32 (*)(u32))MALLOC)(0x70u);
-    if (!m) return;
+    if (!m) return 0;
     for (int i = 0; i < 0x70 / 4; i++) m[i] = 0;
     m[1] = TAG('_', 'M', 'S', 'G'); m[2] = 0xD4u; m[4] = 0x40u; m[8] = 0x70u;       /* as the firmware's, but that task frees it */
     m[9] = question; m[10] = what; m[11] = source; m[12] = id;
     ((int (*)(u32, u32))SEND)(R32(LINKBOX), (u32)m);
+    return 1;
 }
 
 static void mate_ask(void)
@@ -120,7 +121,7 @@ static void mate_ask(void)
 static void mate_forget(void)
 {
     link_free(mate.now);
-    mate.now = 0; mate.grid = 0; mate.beats = 0; mate.d.kind = 0; mate.pos = mate.beat = mate.said = mate.from = 0;
+    mate.now = 0; mate.grid = 0; mate.beats = 0; mate.d.kind = mate.d.nhue = 0; mate.pos = mate.beat = mate.said = mate.from = 0;
     mate.lane[0].hi = mate.lane[0].lo = 0;
 }
 
@@ -130,6 +131,7 @@ static void mate_use(far_t *f)
     mate_forget();
     mate.now = f;
     if (f->at[1]) { mate.grid = (const beat_t *)(f->at[1] + 28u); mate.beats = R32(f->at[1] + 4u); }
+    data_hue(&mate.d, f->at[3]);
     if (!f->at[0] || !data_bands(&mate.d, f->at[0], f->at[2])) {
         const u8 *q = f->at[3] ? entries(f->at[3], 2, &m) : 0;
         if (q) mate.d.kind = mate.look == AS_BANDS ? SPLIT : RGB;
@@ -280,6 +282,7 @@ static void lane_draw(int ours, int a, int b)
             if (e == i) e++;
             if (mate.d.kind < SPLIT) one[j] = solid(&mate.d, i, e, h[j]); else heights(&mate.d, i, e, h[j]);
             for (int m = 0; m < 3; m++) h[j][m] = (h[j][m] * 13u + 32u) >> 6;       /* as high as this strip allows */
+            if (!(h[j][0] | h[j][1] | h[j][2])) one[j] = line_of(&mate.d, i, e, h[j]);
         }
         volatile u32 *q = (volatile u32 *)(wave.ring + (u32)(c + RING * 4096) % RING + (WH + (ours ? HALF : 0)) * PITCH);
         if (!wave_) {                                       /* they meet in the middle; the first of a bar is longer */

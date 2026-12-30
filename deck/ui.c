@@ -68,6 +68,7 @@ typedef unsigned int u32;
 #define POSMS    0x0E3413DCu        /* play position, ms */
 #define LENMS    0x0E3413E0u        /* track length, ms */
 #define BEAT     0x0E341400u        /* ours in the bar, 1..4 */
+#define SINGLE   0x0C7A48C4u
 #define ISMASTER 0x0E341404u        /* 1: this player is the tempo master, or in step with the one that is (MASTER) */
 #define MASTER   0x0E341408u        /* another one is: 1..4 a player, 5 the mixer, 6 rekordbox; 0 none */
 #define MBEAT    0x0E34140Cu        /* its beat in the bar */
@@ -104,6 +105,7 @@ typedef struct {
     s16 mate[4];
     u32 info, cards, pads[3], tones, letters, lists, filter, filters, menu;
     s16 drop[4];                    /* where that menu hangs */
+    u32 tabs[2];                    /* SHORTCUT's other two; the first is page */
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
@@ -185,7 +187,16 @@ static void moved(u32 pic, int x0, int y0, int x1, int y1, const u16 *map, int d
     }
 }
 static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map) { moved(pic, x0, y0, x1, y1, map, 0); }
-static void picture(int x0, int y0, int x1, int y1) { rows(BLOB + V->pic, x0, y0, x1, y1, 0); }
+#define ICON_W 54                   /* the stick at the top left, */
+#define ICON_H 53
+#define NUMBERED 14                 /* the square in its corner, */
+#define ICON_BLUE 12u               /* and how green its blue is, see design.py */
+static u32 tinted;                  /* the colour it has, see lists.c; 0: that of the picture, perhaps not everywhere */
+static void picture(int x0, int y0, int x1, int y1)
+{
+    if (x0 < ICON_W && y0 < ICON_H) tinted = 0;
+    rows(BLOB + V->pic, x0, y0, x1, y1, 0);
+}
 
 static void fill(int x0, int y0, int x1, int y1, u32 c)
 {
@@ -310,7 +321,6 @@ static u32 key(int src, const now_t *n)
     case 4: v = n->len; break;
     case 5: case 6: v = ok << 16 | (R32(BPM100) & 0xFFFFu); break;
     case 7: v = (u32)(n->tempo & 0xFFFF) << 2 | (R8(RANGE) & 3u); break;
-    case 8: v = R8(RANGE) & 3u; break;
     case 9: v = R32(PLAYERNO); break;
     case 19: v = link_player() << 16 | (R32(PLAYERNO) & 0xFFFFu); break;
     case 10: v = R32(TRACKNO) & 0xFFFFu; break;
@@ -358,11 +368,6 @@ static void value(int src, const now_t *n, char *o)
         break;
     case 6: case 12: if (beats) { *o++ = '.'; *o++ = (char)('0' + bpm % 10u); } break;
     case 7: o = percent(o, n->tempo); break;
-    case 8: {                           /* ` is drawn as plus-minus */
-        const char *r = "`6\0\0\0`10\0\0`16\0\0WIDE" + 5u * (R8(RANGE) & 3u);
-        while (*r) *o++ = *r++;
-        break;
-    }
     case 10: if (no - 1u < 9999u) o = no > 99u ? num(o, no) : two(o, no); else { *o++ = '-'; *o++ = '-'; } break;
     case 13: {                          /* its number for a length in beats; never seen: 2, 3, 9 and 11 */
         static const char size[22][5] = {"--", "--", "--", "--", "1/64", "1/32", "1/16", "1/8", "1/4", "--", "1/2", "--",
@@ -476,6 +481,8 @@ static u32 filter_button(void);     /* filter.c */
 static u32 lit(u32 which)
 {
     static const u32 at[] = {QUANTON, SLIPON, SYNCON, MTON, ACUEON, LOOPON};
+    if (which == 75u) return R32(SINGLE) == 1u;             /* PLAY MODE: after this track it stops, as the original says too */
+    if (which > 70u) return (R8(RANGE) & 3u) == which - 71u;            /* 71..74 the tempo range */
     if (which == 7u) return R32(ISMASTER) == 1 && !R32(MASTER);
     if (which < 8u) return which == 3u ? R8(SYNCON) != 0 : R8(at[which - 1u]) == 1;
     if (which < 10u) return R32(HOTLOAD) == which - 7u;                 /* 8 as set in rekordbox, 9 on */
@@ -507,7 +514,8 @@ static void refresh(int x0, int y0, int x1, int y1)
     for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) if (d->x0 < x1 && d->x1 > x0 && d->y0 < y1 && d->y1 > y0) last[i] = 0;
 }
 
-static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == FILTER ? B->filter : page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : B->page)); }
+static u32 tab;                     /* of SHORTCUT, 0..2 */
+static const page_t *sheet(u32 page) { return (const page_t *)(BLOB + (page == FILTER ? B->filter : page >= PADS ? B->pads[page - PADS] : page == 2u ? B->info : tab ? B->tabs[tab - 1u] : B->page)); }
 
 /* a page covers these rows. Noted once a picture: what is asked for every value and lamp has to be quick */
 static int under, below;
@@ -555,6 +563,7 @@ static void lamps(void)
 #include "heap.c"
 #include "sound.c"
 #include "over.c"
+#include "jpeg.c"
 #include "cover.c"
 #include "touch.c"
 #include "cards.c"
@@ -653,9 +662,9 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     else if (view) { if (!menu_up) lists_paint(); }
     else {
         if (ui_page) pads_paint(turned);
-        cover_paint(); stem_paint(); tint_line();
+        cover_paint(); stem_paint();
     }
-    if (view || (ui_page && !ARE_PADS(ui_page))) tinted = 0;
+    if (!ui_page || ARE_PADS(ui_page)) tint_icon();
     if (!keys) over_paint();
     menu_paint();
 }
@@ -694,7 +703,7 @@ static void live(volatile u32 *q)
         return;
     }
     s16 wide[4] = {B->wave[0], B->wave[1], B->wave[2], (s16)(B->wave[1] + tall)};
-    if (size == 0x01F8008Fu) { b = wide; sx = 116; sy = 170; FIT(504, 143); }          /* the waveform */
+    if (size == 0x01F8008Fu) { b = wide; sx = 116; sy = 170; FIT(504, 143); }          /* the waveform, should there be no memory for ours */
     else if (overview(q)) {                                 /* a track without colours: the firmware's own */
         static const s16 box[2][4] = {{62, 404, 798, 478}, {198, 404, 602, 478}};
         b = box[up]; sx = 108; sy = 385; FIT(528, 60);
@@ -728,17 +737,12 @@ static void list(u32 req)
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
             if (w[i + 2] == 0x01F8008Fu && ui_page && !ARE_PADS(ui_page)) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
-            if (w[i + 2] == 0x01F8008Fu && wave.kind) { wave_show(req, w, i, n); return; }
+            if (w[i + 2] == 0x01F8008Fu && wave.ring) { wave_show(req, w, i, n); return; }
             if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u && !boxed(&w[i])) {      /* covers and bars of the original's lists */
                 for (u32 k = 0; k < len; k++) w[i + k] = NOP;
                 continue;
             }
-            if (!overview(&w[i]) && !(w[i + 2] == 0x01F8008Fu && wave_soon(0))) {
-                u32 whole = w[i + 2] == 0x01F8008Fu;
-                live(&w[i]);
-                if (whole && menu_up) { live_around(req, w, i, n); return; }
-                continue;
-            }
+            if (!overview(&w[i])) { live(&w[i]); continue; }
             if (w[i + 2] == 0x0008002Bu && in_ram(from)) {
                 u16 c = R16(RAW(from) + 2u * (20u * 8u + 2u));
                 if (c == NEEDLE) over.needle = 1u + ((w[i + 4] >> 16) - 113u) * (u32)WIDTH / 504u;
@@ -923,6 +927,7 @@ int ui_beats(u32 file, u32 *n)
 u32 ui_words(u32 s, u32 upper)
 {
     static const u32 none = 3;                  /* the usual empty one */
+    if (large.row && s) s = large_name(s);
     if (s) {
         u32 kind = *(const volatile u8 *)s;     /* odd: short, twice its length and 3. Or one byte or two for each letter; then the bytes, with these 4 */
         if (kind & 1 ? kind == 1 : (s & 3u) || ((kind & 0xC0u) != 0x40 && (kind & 0xC0u) != 0x80) || R32(s) >> 8 < 4 || R32(s) >> 8 > 0x10000u) s = (u32)&none;

@@ -24,6 +24,7 @@ static int is_track(u32 number);    /* lists.c. What SEARCH finds is mixed */
 static fact_t fact[FACTS];
 static struct {
     u32 source, id, sum, since;     /* what has been asked for; id 0 = nothing */
+    u32 key;                        /* it was the loaded track, for its key */
     u32 top, still;                 /* the first line that is seen, and since when it is that one */
     u32 count;                      /* goes up with every answer */
 } facts;
@@ -74,26 +75,44 @@ static void facts_keep(const detail_t *d)       /* d 0: no answer has come */
     facts.id = 0; facts.count++;
 }
 
-static void facts_forget(void) { for (u32 i = 0; i < FACTS; i++) fact[i].id = 0; }
+static void facts_forget(void) { for (u32 i = 0; i < FACTS; i++) fact[i].id = 0; loaded.id = 0; }
 
-/* once per picture of a list with these columns */
-static void facts_step(u32 line)
+/* The loaded track is asked for in the same way, once: with a list open the firmware tells nobody about a new one */
+static int facts_loaded(void) { return loaded.id == link.id && loaded.source == link.source; }
+static void facts_key(const detail_t *d)        /* d 0: no answer has come */
+{
+    tone_t k = {.major = -1};
+    if (d && d->id == facts.id && d->source == facts.source) key_read(d->key, &k);
+    if (k.major != loaded.major || k.minor != loaded.minor) loaded.count++;
+    loaded.major = k.major; loaded.minor = k.minor;
+    loaded.source = facts.source; loaded.id = facts.id;
+    facts.id = 0;
+}
+
+/* once per picture of a list. rows: its columns want them */
+static void facts_step(u32 line, int rows)
 {
     u32 now = ui_count[0], top = R32(TOP);
     if (about[0].fresh) {
         detail_t *d = (detail_t *)swap(&about[0].fresh, 0);
-        if (d && facts.id && (!d->id || (d->id == facts.id && d->source == facts.source))) facts_keep(d);      /* another one: it was waited for no longer */
+        if (d && facts.id && (!d->id || (d->id == facts.id && d->source == facts.source))) { if (facts.key) facts_key(d); else facts_keep(d); }      /* another one: it was waited for no longer */
         drop((u32)d);
     }
     if (top != facts.top) { facts.top = top; facts.still = now; }
-    if (facts.id && now - facts.since > NO_REPLY) facts_keep(0);
-    if (facts.id || now - facts.still < 6u || now & 1u) return;
+    if (facts.id && now - facts.since > NO_REPLY) { if (facts.key) facts_key(0); else facts_keep(0); }
+    if (facts.id || now & 1u) return;
+    if (link.id && !facts_loaded()) {
+        facts.source = link.source; facts.id = link.id; facts.since = now; facts.key = 1;
+        link_send(DETAILS, 0, facts.source, facts.id);
+        return;
+    }
+    if (!rows || now - facts.still < 6u) return;
     u32 source = facts_source();
     if (!source) return;
     for (u32 i = 0; i <= LINES; i++) {
         u32 r = i ? i : line, at = r ? item(r) : 0, sum;
         if (!at || (typing() && !is_track(R32(at + 4u) & 0xFFu)) || fact_of(source, R32(at), sum = title_sum(at + 0x14u))) continue;
-        facts.source = source; facts.id = R32(at); facts.sum = sum; facts.since = now;
+        facts.source = source; facts.id = R32(at); facts.sum = sum; facts.since = now; facts.key = 0;
         link_send(DETAILS, 0, source, facts.id);
         return;
     }
