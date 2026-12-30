@@ -1,8 +1,9 @@
-"""A "stop" the sound processor loses (deck/sound.c): just when it goes on by itself, after it had run out of music. The next track then
-cannot be played, or never comes, on the original either. Ours says it again."""
+"""A "stop" the sound processor loses (deck/sound.c): just when it goes on by itself, after it had run out of music. The next track
+then never comes, or none can be played any more, on the original either. Ours says it again."""
 import struct
+import time
 
-from conftest import TRACK
+from conftest import MODEW, TRACK
 from test_heap import Call
 from test_wave import play
 
@@ -51,8 +52,15 @@ def test_a_lost_stop_is_said_again(player):
     assert player.u32(player.u32(STOPPED)) == helped + 1
 
 
-def test_the_original_cannot_play_it(start):
+def test_the_original_cannot_play_any_more(start):
     stock = start(ours=False)
     stock.next_track()
     lose_the_stop(stock)
     stock.wait(lambda: stock.u32(STATE) == FAILED, "the failure", 10)
+    stock.key("0x13:0x04")                      # nor one that is chosen from the list
+    stock.wait(lambda: stock.u32(MODEW) == 2, "the list", 5)
+    time.sleep(1)
+    stock.key("0x11:0x01")
+    stock.wait(lambda: stock.u32(MODEW) == 1, "the playing screen", 5)
+    time.sleep(5)
+    assert stock.u32(STATE) == FAILED and not stock.u32(TRACK)

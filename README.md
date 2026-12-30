@@ -171,7 +171,7 @@ Nothing has been tried on a real XDJ-1000MK2 so far.
 | More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ⏳ |
 | If this firmware ever makes a mistake, the music plays on: the player goes back to the original screens by itself instead of freezing | ✅ | ⏳ |
 | Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
-| A rare hiccup that can leave the player at "Now loading", or make it refuse a good track, is caught: the track loads | ✅ | ⏳ |
+| A rare hiccup after which the player refuses every track, or stays at "Now loading", until you switch it off is caught: the track loads | ✅ | ⏳ |
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
 | **An update you can install** | ⬜ | ⬜ |
 

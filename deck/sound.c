@@ -4,9 +4,9 @@
  * processor runs out of music, though, it waits by itself, and goes on by itself once there is some again: it looks whether it waits,
  * does a few other things, then writes that it goes on. A "stop" that is taken between the two is written over. It has been answered,
  * so nobody says it again, and "load" is only taken by a sound processor that has stopped. The main processor asks for two seconds
- * whether it has been taken. Then, depending on where it was in the loading, it says that the track cannot be played, though nothing
- * is wrong with it, or asks on without an end: the player stays at "Now loading", without sound, until it is switched off.
- * It is so in the original's program. In our emulator it came up twice, in thousands of tracks changed as fast as a hand can.
+ * whether it has been taken. Then, depending on where it was in the loading, it says that the track cannot be played, and so of every
+ * track from then on, or asks on without an end and stays at "Now loading". Only switching the player off helps.
+ * It is so in the original's program. In our emulator it came up three times, in thousands of tracks changed as fast as a hand can.
  *
  * ui_taken() comes in place of that question, in the eleven places where a "load" is sent. It is asked every 2 ms, and only while
  * somebody waits for the answer. When a third of a second has gone by and the sound processor does not mean to stop, it is told to
