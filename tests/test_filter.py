@@ -17,7 +17,7 @@ SETTINGS = "PIONEER/rekordbox/RBFLTR.DAT"              # and where that keeps it
 OPEN = 8                                                # ui_page, while the page is up
 ON, CHECK, BPM, RANGE, KEY, RATING, COLOUR, MASTER = (2, 0), 3, 4, 5, 6, 7, 8, (9, 0)      # the parts of the page
 BIT = {"bpm": 16, "key": 8, "rating": 4, "colour": 2, "master": 1}
-BUTTON = 750, 80
+BUTTON = 755, 74
 FIRST = "After The Ferry"                               # what change_stick() loads: 8A, and like all the made-up tracks it plays the file of another, at 128 BPM
 PLAYBPM = 0x0E3413CC
 
@@ -171,7 +171,7 @@ def test_where_the_button_is(browse, look):             # noqa: F811
     """in lists of tracks, and nowhere else"""
     def none():
         s = browse.screen()
-        return (s[62:100, FUNNEL:798] == s[62, 790]).all()
+        return (s[56:94, FUNNEL:798] == s[56, 795]).all()
     assert none()
     for what, title in ((ARTIST, "ARTIST"), (PLAYLIST, "PLAYLIST"), (KEYS, "KEY")):
         browse.touch(*category(what), 150)

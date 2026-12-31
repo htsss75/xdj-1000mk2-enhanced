@@ -8,7 +8,7 @@ from conftest import LENMS, MODEW, PACKED, POSMS
 from layout import INFO, LIGHT, OWN, SETTINGS, SOON, near, own, themed
 from test_screen import NAV, clock, lamp, shows
 
-PAGE, CLOSE = 0x0A000028, (35, 32)                          # the address of the flag that it is up; the cross
+PAGE, CLOSE = 0x0A000028, (27, 26)                          # the address of the flag that it is up; the cross
 SLIP, QUANTIZE, TOLD = 0x0D5AE8DC, 0x0C7A485C, 0x0DA45848     # the last: which of its messages the firmware shows
 WORDS = {"time": 0x0E341338, "lock": 0x0C7A48C0, "hotload": 0x0C7A48CC, "hotcolour": 0x0C7A48D0, "quantize": 0x0C7A48C8,
          "slipflash": 0x0C7A48A4, "light": 0x0C7A4854,
@@ -264,7 +264,7 @@ def test_what_is_under_the_page_is_dead(player, layout):
     """CALL, SLIP's old place, the firmware's buttons in their own places, and the space between ours"""
     show(player, layout)
     before = values(player)
-    for spot in ((300, 26), (400, 26), (165, 64), (380, 64), (700, 64)):
+    for spot in ((300, 26), (400, 26), (165, 58), (380, 58), (700, 58)):
         player.touch(*spot, 150)
         time.sleep(.3)
         assert is_up(player) and player.u32(MODEW) == 1 and values(player) == before, spot

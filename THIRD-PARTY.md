@@ -8,6 +8,8 @@ This repository is under the MIT License ([LICENSE](LICENSE)), except for these 
 | [keyshift/](keyshift/) | GNU GPL, version 2 or later |
 | [tools/insncount.c](tools/insncount.c), [tools/emulator-covers.patch](tools/emulator-covers.patch) | GNU GPL, version 2 or later |
 | [deck/fonts/Cabin-VF.ttf](deck/fonts/Cabin-VF.ttf) | SIL Open Font License 1.1 |
+| [deck/fonts/texgyreheros-regular.otf](deck/fonts/texgyreheros-regular.otf), [texgyreheros-bold.otf](deck/fonts/texgyreheros-bold.otf) | GUST Font License |
+| [deck/fonts/DejaVuSans.ttf](deck/fonts/DejaVuSans.ttf) | Bitstream Vera and Arev licences |
 
 ## XDJ Mod Studio
 
@@ -53,6 +55,10 @@ The folder [keyshift/](keyshift/) is under the GNU GPL, version 2 or later, unli
 
 `deck/fonts/Cabin-VF.ttf` is under the SIL Open Font License 1.1: [deck/fonts/Cabin-OFL.txt](deck/fonts/Cabin-OFL.txt).
 
-## Helvetica Neue
+## TeX Gyre Heros
 
-Not included. `deck/design.py` reads it from macOS and draws its letters into the layout file. That file is not in this repository: do not distribute one made with Helvetica Neue.
+`deck/fonts/texgyreheros-regular.otf` and `texgyreheros-bold.otf`, by the GUST e-foundry (<https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros>), are under the GUST Font License: [deck/fonts/TeXGyreHeros-GUST.txt](deck/fonts/TeXGyreHeros-GUST.txt). The files are as they were published.
+
+## DejaVu Sans
+
+`deck/fonts/DejaVuSans.ttf` (<https://dejavu-fonts.github.io>) is under the licences of Bitstream Vera and Arev: [deck/fonts/DejaVu-LICENSE.txt](deck/fonts/DejaVu-LICENSE.txt). The stars, hearts and arrows come from it.

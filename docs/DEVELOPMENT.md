@@ -40,7 +40,7 @@ For people who want to read, build or change the code. The [README](../README.md
 | The start-up screen has the Pioneer DJ logo alone, white and in the middle, with "Ver 1.45 Enhanced"; UTILITY says "Ver 1.45 E2" | |
 | PERFORM: pads under a waveform that is lower and goes on. Eight hot cues, with a bar of the cue's colour on each pad that has one, and DELETE and CALL; below them loops from 1/4 to 32 beats, or jumps from 1 to 32 beats, a running loop included (the original: 16, and 4 in a loop); MEMORY and DELETE for cue points | Jumps of 64 beats: a player jumps only where it has read the music already, 29 s ahead while it plays |
 | BROWSE and TAG LIST in the look of the 1500X: categories on the left, covers, columns for BPM and key, for artist and time if they are wanted, and one for what the list is sorted by if that is something else (in the artist's place), the bar at the right, the window SORT, and INFO's panel about the chosen track. The loaded track is green, those played already are in a softer green. Keys that go with the loaded track's are green too (the same, its other mode, a fifth away), on a player that is alone as well. A touch on "BPM" or "Key" above a list sorts it by that, a second one puts the order back. Letters beyond ASCII: those of western and northern Europe, and signs such as `★ ◐ ♥` | Other scripts (Japanese, Cyrillic, Greek...) show as `?` |
-| A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere | |
+| A finger on a list: a track is chosen, and loaded by a second touch; other lines open at once; a finger that moves takes the list with it, and on the bar goes through all of it. A category leads to its list from anywhere. | |
 | TRACK FILTER in every list of tracks, by BPM (± 0 to 16 %), key with the three that go with it, rating (that many stars, not more) and colour. A touch on the button turns it on or off, held it opens the page. MASTER PLAYER takes BPM and key from the tempo master, or from this player if there is none, and follows them 1.5 s after a change, never while a finger or the selector is at work. The conditions are kept on the stick, in a file of the firmware's own (`RBFLTR.DAT`); the filter itself goes off when a list is left, which is the firmware's way | My Tags; two linked players: BPM and key of the other one were only tried with XDJ-1000MK2s |
 | SEARCH: what is found, in the same lines as every list, five of them, with artist, BPM and key, and the cover of a line once the cursor has been on it, which is when the firmware reads it | The keyboard under them is the original's |
 
@@ -92,7 +92,9 @@ In SEARCH the lower third of the display belongs to the firmware's keyboard. Eac
 
 [deck/facts.c](../deck/facts.c) finds artist, length, BPM and key for lists that do not have them. The firmware's task for lists knows the number of each track that is seen, so we ask the database about it, the same question as for LINK INFO: one track at a time, only lines that are seen, and only when the list stands still. The last 64 answers are kept, and one counts only if the title in it is the one in the line.
 
-Text is drawn from coverage maps of each letter. In the fonts for words every letter is there four times, a quarter of a pixel further right each, and a table says how much closer or wider each pair of letters stands. Where the letters of a text go is worked out once, then it is painted row by row. Titles are in [Cabin](https://github.com/impallari/Cabin) (SIL Open Font License, in [deck/fonts/](../deck/fonts/)), the free font whose letters came closest to those on AlphaTheta's pictures of the CDJ-1500X among some 500.
+Text is drawn from coverage maps of each letter. In the fonts for words every letter is there four times, a quarter of a pixel further right each, and a table says how much closer or wider each pair of letters stands. Where the letters of a text go is worked out once, then it is painted row by row. All fonts are free ones, in [deck/fonts/](../deck/fonts/). Titles are in [Cabin](https://github.com/impallari/Cabin) (SIL Open Font License), whose letters came closest to those on AlphaTheta's pictures of the CDJ-1500X among some 450 font files. Labels and digits are in [TeX Gyre Heros](https://www.gust.org.pl/projects/e-foundry/tex-gyre/heros) (GUST Font License). It has only a regular and a bold weight: what lies between, and the thin digits of the time, is the regular one drawn with thicker or thinner strokes.
+
+The display's pixels are not square but some 7 % wider than high: Pioneer draws its square covers 109 x 117. So letters and icons are drawn narrower than they are (`PIXEL` in [deck/marks.py](../deck/marks.py)), and look right on the player. On a picture taken from the emulator they look a little slim.
 
 [deck/drive.c](../deck/drive.c) is the finger on a list. The original has no such thing, so we turn and push the rotary selector in the panel's report as a hand would. Nothing else in the firmware is touched, and LOAD LOCK holds. Steps can get lost while a list fills, so where the cursor ends up is looked at, and put right.
 
@@ -102,7 +104,7 @@ Text is drawn from coverage maps of each letter. In the fonts for words every le
 
 [deck/design.py](../deck/design.py) draws the layout and the page and packs them, with their fonts, into one file for the deck. It draws them twice at once, for the dark theme and the light one: a colour made with `Tone` is another one in the light theme, any other is the same in both. A picture has one set of pixels, numbers of colours, and two tables of what these are, so the second theme costs a table and not a picture, and nothing while it runs. What is under a waveform is black in both.
 
-The player's frame ends right where the display does, and hides a little of it when you do not look straight at it. So 8 pixels at the sides and 6 above and below stay free on every screen (`SIDES` and `ENDS`), but for the waveforms. A finger counts up to the very edge.
+The player's frame ends right where the display does, and hides a little of it when you do not look straight at it. So 8 pixels at the sides and 6 below stay free on every screen (`SIDES` and `ENDS`), but for the waveforms and the bar at the top, which goes from edge to edge. A finger counts up to the very edge.
 
 [tools/bootscreen.py](../tools/bootscreen.py) changes the start-up screen and the version UTILITY shows, in the firmware's own image. It comes with no picture: the three the firmware has of its logo get another colour and another place. With a picture as its third argument it shows that instead, up to 800 x 356. That picture and our two texts come after the end of the original image. The number itself stays 1.45, as the player tells it to the others over LINK. Emulators started from a saved point do not show any of this; `DECK_MAIN=IMAGE` with `deck.py start ""` powers one on with that image.
 
@@ -199,7 +201,7 @@ These pictures were 50 ms apart. At 30 a second a picture costs less, as what go
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 
-In memory, four things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (386,112 bytes), 48 small covers for the lists (138,624), the large cover of INFO (115,200) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory, and at the heap as a whole, every five minutes.
+In memory, four things are taken from the firmware's heap and never given back, each once, when it is first needed: the centre waveform (396,096 bytes), 48 small covers for the lists (138,624), the large cover of INFO (115,200) and three for LINK INFO (18,792). With no stick in, that is the whole difference to the original, but for a few bytes. If there is no room the screen does without, and asks again later. [tools/soak.py](../tools/soak.py) plays a long restless set and looks at the free memory, and at the heap as a whole, every five minutes.
 
 A key shift costs the main processor nothing worth counting. For the sound processor's part, see [keyshift/README.md](../keyshift/README.md#cost).
 
@@ -212,8 +214,7 @@ There is no one-step setup yet. You need:
 - the official 1.45 update from Pioneer DJ. **It is not included here, and must not be added to this repository**;
 - [cdj-nxs2-qemu](https://github.com/Stijn-Jacobs/cdj-nxs2-qemu) in `work/cdj-nxs2-qemu`, set up for the XDJ-1000MK2, with a Python environment in `.venv` (numpy, pillow, capstone) and a saved point named `loaded` with a track playing. For covers, apply [tools/emulator-covers.patch](../tools/emulator-covers.patch) to it before it is built: it gives the XDJ the JPEG decoder the emulator already has for the CDJ-2000NXS2;
 - GCC for `sh-elf`, with its libgcc, in `work/sh-tools`;
-- GCC 14 and binutils for `tic6x-elf`, the sound processor, in `work/tic6x-tools` (`--target=tic6x-elf --enable-languages=c --without-headers --disable-shared --disable-threads`);
-- macOS, for Helvetica Neue. On another system, change `HN` and `FACE` in `deck/design.py`.
+- GCC 14 and binutils for `tic6x-elf`, the sound processor, in `work/tic6x-tools` (`--target=tic6x-elf --enable-languages=c --without-headers --disable-shared --disable-threads`).
 
 ```sh
 PY=work/cdj-nxs2-qemu/.venv/bin/python
@@ -252,5 +253,5 @@ They need the setup above and are skipped without it, because the firmware canno
 ## Before you publish anything made with this
 
 - Pioneer's firmware, whole or in parts, does not belong in this repository or in a release.
-- The layout file contains letters of the font it was drawn with. Do not distribute one made with Helvetica Neue. The patcher's page has the layout file in it, so this goes for the page too.
+- The layout file contains letters of the fonts it was drawn with, and the patcher's page has the layout file in it. The three fonts in [deck/fonts/](../deck/fonts/) may be passed on this way; look at the licence of any other before you use it.
 - [exfat/](../exfat/) is GPL-2.0-only and [keyshift/](../keyshift/) GPL-2.0-or-later: whoever passes on a firmware with them has to pass on the source too. See [THIRD-PARTY.md](../THIRD-PARTY.md).

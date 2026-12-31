@@ -8,7 +8,7 @@ from layout import BROWSE, EYE, INFO, SOON
 from make_test_tracks import TRACKS
 
 # our button, the one that closes the screen again, the screen
-NAV = {"browse": (BROWSE, (178, 32), 2), "info": (INFO, (618, 32), 4)}
+NAV = {"browse": (BROWSE, (173, 26), 2), "info": (INFO, (624, 26), 4)}
 GREY = 110 * 31 // 255 << 11 | 110 * 63 // 255 << 5 | 110 * 31 // 255
 
 
@@ -104,7 +104,7 @@ def test_loop_length(player, layout):
     showing("4")
     arrows(True)
     for half, text in ((1, "2"), (1, "1"), (1, "1/2"), (1, "1/4"), (0, "1/2"), (0, "1"), (0, "2"), (0, "4"), (0, "8")):
-        player.touch(32 if half else 71, 93)                # in a loop the CALL buttons halve and double it
+        player.touch(32 if half else 71, 87)                # in a loop the CALL buttons halve and double it
         showing(text)
     player.key("0x10:0x04")                                 # EXIT
     player.wait(lambda: any(shows(player.screen(), layout, "loop", t, colour=GREY) for t in ("8", "4")), "a grey length", 5)
@@ -133,16 +133,16 @@ def test_other_screens_come_and_go(player, layout, name):
 def test_the_eye_hides_the_title(player, layout):
     """and the cover; the next track's too, until it is touched again"""
     def cover():
-        return player.screen()[12:53, 70:110]
+        return player.screen()[6:47, 62:102]
     def state(is_hidden):
         s = player.screen()
         return lamp(s, layout, "title hidden") == is_hidden and shows(s, layout, "title", "" if is_hidden else player.title())
     player.wait(lambda: state(False), "the title", 4)
     player.touch(*EYE, 150)
     player.wait(lambda: state(True), "no title", 3)
-    assert np.array_equal(cover(), layout.background[12:53, 70:110])
+    assert np.array_equal(cover(), layout.background[6:47, 62:102])
     player.next_track()
-    assert state(True) and np.array_equal(cover(), layout.background[12:53, 70:110])
+    assert state(True) and np.array_equal(cover(), layout.background[6:47, 62:102])
     player.key("0x13:0x04")                                 # BROWSE, and back: all of it is painted again
     player.wait(lambda: player.u32(MODEW) == 2, "the list", 4)
     time.sleep(.6)

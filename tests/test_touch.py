@@ -11,8 +11,8 @@ from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
 RANGE, SLIP, SYNC, MT, QUANTIZE = 0x0D5AEA84, 0x0D5AE8DC, 0x0D5AE918, 0x0D5B0E64, 0x0C7A485C
-MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (32, 93)      # the first two: on the original screen only
-CLOSE = {1: (762, 32), 2: (178, 32), 3: (397, 32), 4: (618, 32), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
+MEMORY, DELETE, CALL_BACK = (748, 190), (675, 190), (32, 87)      # the first two: on the original screen only
+CLOSE = {1: (770, 26), 2: (173, 26), 3: (397, 26), 4: (624, 26), 6: (165, 37)}     # all ours, but for UTILITY. 1: the window over the playing screen
 
 
 def mode(player):
@@ -56,7 +56,7 @@ def test_screens_open(player, spot, want):
     player.wait(lambda: mode(player) == want, f"screen {want}", 4)
 
 
-@pytest.mark.parametrize("spot", [(35, 32), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
+@pytest.mark.parametrize("spot", [(27, 26), LINK, REKORDBOX], ids=["usb", "link", "rekordbox"])
 def test_sources_open(player, spot):
     player.menu(spot) if spot in (LINK, REKORDBOX) else player.touch(*spot)
     player.wait(lambda: mode(player) == 2, "the list", 4)
@@ -137,7 +137,7 @@ def test_unseen_original_buttons_are_dead(player, spot):
 
 def test_one_press_does_not_go_on_in_the_next_screen(player):
     """the stick's list opens under the finger, and its button there, which opens a window, must not be pressed"""
-    player.touch(35, 32, 1200)
+    player.touch(27, 26, 1200)
     time.sleep(.6)
     assert mode(player) == 2 and not player.bytes(POPUP, 1)[0] & 8
 
@@ -164,10 +164,10 @@ def test_a_sliding_finger_stays_with_its_button(player):
 
 def test_pressed_button_lights_up(player, layout):
     def box():
-        return player.screen()[76:111, 53:89]
-    want = layout.background[76:111, 53:89]
+        return player.screen()[70:105, 53:89]
+    want = layout.background[70:105, 53:89]
     assert np.array_equal(box(), want)
-    tap = b"71:93:1200:tap"                              # CALL >; not touch(): that keeps screen() waiting
+    tap = b"71:87:1200:tap"                              # CALL >; not touch(): that keeps screen() waiting
     socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(tap, ("127.0.0.1", player.d.KEYPORT))
     player.wait(lambda: (box() != want).mean() > .9, "the pressed look", 3)
     player.wait(lambda: np.array_equal(box(), want), "the button as it was", 3)

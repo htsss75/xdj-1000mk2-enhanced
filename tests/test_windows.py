@@ -149,10 +149,10 @@ def test_the_colour_of_the_stick(plain, look, layout):  # noqa: F811
     plain.wait(lambda: plain.u32(MODEW) == 1, "the playing screen", 4)
     time.sleep(.6)
     shows(plain, layout.icon(7))
-    assert (plain.screen()[59:61] == layout.background[59:61]).all()
+    assert (plain.screen()[53:55] == layout.background[53:55]).all()
     plain.shortcut()                                    # a page of ours is over it, and gone
     time.sleep(1)
-    assert not (plain.screen()[20:59, 8:62] == layout.icon(7)[2]).all()
+    assert not (plain.screen()[14:53, :54] == layout.icon(7)[2]).all()
     plain.shortcut()
     shows(plain, layout.icon(7))
 

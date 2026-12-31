@@ -221,7 +221,7 @@ def test_link_info_before_anything_is_loaded(linked, layout):
     linked.touch(*INFO, ms=1100)
     linked.wait(lambda: link_info(linked, layout, number=2, title=None, artist=None, key=None, bpm=None, plays=False, sync=False,
                                   master=linked.u32(MASTER) == 2), "a card without a track", 5)
-    linked.touch(35, 32)
+    linked.touch(27, 26)
     linked.wait(lambda: not linked.u32(linked.u32(PAGE)), "the playing screen", 3)
     assert linked.alive()
 
@@ -537,7 +537,7 @@ def test_link_info(linked, layout):
     for on in (True, False):
         two.touch(675, 353)
         card(f"SYNC {on}", plays=True, sync=on)
-    one.touch(35, 32)
+    one.touch(27, 26)
     one.wait(lambda: not one.u32(one.u32(PAGE)), "the playing screen", 3)
 
 
@@ -557,7 +557,7 @@ def test_link_info_gives_its_memory_back(linked):
         two.key("0x12:0x02")                                    # the next track
         time.sleep(2)
         free.append(settled())
-    one.touch(35, 32)
+    one.touch(27, 26)
     print(free)
     assert all(abs(a - b) < 40000 for a, b in zip(free[:4], free[4:])), free
 
@@ -660,7 +660,7 @@ def test_track_filter_goes_by_the_master(linked, layout):
             time.sleep(1.5)
             one.touch(*layout.filter_parts[ON], 150)
             one.wait(lambda: one.u32(0x0DA77DE8) == len(TITLES), "all tracks", 8)
-            one.touch(35, 32)
+            one.touch(27, 26)
             time.sleep(1.5)
         one.touch(110, 26)
         one.wait(lambda: one.u32(MODEW) == 1, "the playing screen", 6)

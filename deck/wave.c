@@ -41,9 +41,9 @@ static u32 keep(u32 bytes)
 
 #define RING 816                    /* columns; 16 more than the screen shows, so none in view is overwritten */
 #define PITCH 832                   /* the playhead waits in the columns behind */
-#define WH 184                      /* rows, = the box in design.py */
+#define WH 190                      /* rows, = the box in design.py */
 static int tall = WH;               /* so many of them are in use: fewer over the pads, and everything is drawn that much lower */
-#define LOWER 108u                  /* Q8: the highest column ends where the beats' lines begin */
+#define LOWER 114u                  /* Q8: the highest column ends where the beats' lines begin */
 
 enum { AS_BANDS, AS_RGB, AS_BLUE };     /* the setting, see page.c */
 enum { BLUE = 1, RGB = 2, SPLIT = 5, BANDS = 7 };

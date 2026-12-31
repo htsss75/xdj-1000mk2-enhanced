@@ -16,7 +16,7 @@ from test_why import LOOP
 TRACK, MARKS, WAVEPOS, WAVEZOOM, MODEW = 0x0DA7B920, 0x0DA7B920 + 0x2EE10, 0x0E3413D4, 0x0E341444, 0x13BCB740
 PLAY, LOOP_IN, LOOP_OUT, EXIT = "0x10:0x01", "0x10:0x10", "0x10:0x08", "0x10:0x04"
 MEMORY, DELETE = (748, 190), (675, 190)                     # on the original screen
-HOT_A, HOT_B, CALL_BACK, CALL_FORTH, CUE = (117, 228), (195, 228), (32, 93), (71, 93), "0x10:0x02"
+HOT_A, HOT_B, CALL_BACK, CALL_FORTH, CUE = (117, 228), (195, 228), (32, 87), (71, 87), "0x10:0x02"
 WHITE, RED, GREEN = 0xFFFF, 0xF800, 0x07E0
 STATE = 0x0D5B0E34                                      # 3 it plays, 4 in a loop, 5 stopped, 7 at the cue point
 AT_CUE = 7
@@ -334,7 +334,7 @@ def test_playhead_is_red_when_needle_search_works(track, layout):
     def colours():
         s = track.screen()
         x = track.u32(WAVEPOS) * OVER_WIDTH // track.u32(TRACK) + OVER
-        return {int(s[200, PLAYHEAD - 1]), int(s[200, PLAYHEAD]), int(s[117, PLAYHEAD - 1]), int(s[304, PLAYHEAD]), int(s[454, x])}
+        return {int(s[200, PLAYHEAD - 1]), int(s[200, PLAYHEAD]), int(s[111, PLAYHEAD - 1]), int(s[304, PLAYHEAD]), int(s[454, x])}
     play(track)
     track.wait(lambda: colours() == {WHITE}, "a white playhead")
     pause(track)

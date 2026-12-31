@@ -42,8 +42,8 @@ STOPPED = 0x0A000000 + 4 * 26            # -> how often a lost "stop" was said a
 PLAY, CUE, EXIT, OUT, IN, PUSH, NEXT, PREVIOUS = "0x10:0x01", "0x10:0x02", "0x10:0x04", "0x10:0x08", "0x10:0x10", "0x11:0x01", "0x12:0x02", "0x12:0x01"
 QUANTIZE, TIME, BACK, TAG, SHORTCUT, FILTER = "0x13:0x01", "0x13:0x02", "0x13:0x04", "0x13:0x08", "0x13:0x10", "0x13:0x20"
 BROWSE, USB, PADS, MENU = (165, 37), (51, 262), (712, 37), (567, 37)            # on the original; the third is PERFORM
-FUNNEL, OUR_PADS = (750, 80), (697, 32)                 # TRACK FILTER, PERFORM
-LINES = (762, 32), (672, 86), (672, 139), (672, 192), (672, 245), (762, 32)          # the three lines and the menu under them, on ours: opened, a line of it, or closed again
+FUNNEL, OUR_PADS = (755, 74), (705, 26)                 # TRACK FILTER, PERFORM
+LINES = (770, 26), (680, 80), (680, 133), (680, 186), (680, 239), (770, 26)          # the three lines and the menu under them, on ours: opened, a line of it, or closed again
 QUIET = 600                             # so many actions without a new track: something has got stuck
 NEVER = 30                              # seconds: a track that has not come by then does not come any more
 
@@ -117,7 +117,7 @@ class Set:
                 time.sleep(.5)
             self.turn(-30)
             time.sleep(.3)
-            self.turn(self.r.randrange(3))                          # artists, albums or tracks, if it is the first level
+            self.turn(self.r.randrange(3))                          # one of the first three categories, if it is the first level
             time.sleep(.3)
         else:
             if self.u32(MODEW) != 2:

@@ -13,9 +13,18 @@ import unicodedata
 
 from PIL import Image, ImageDraw, ImageFont
 
-SYMBOLS = "/System/Library/Fonts/Apple Symbols.ttf"     # Cabin has no stars and hearts. Only drawn into the layout file, like Helvetica
-DINGBATS = "/System/Library/Fonts/ZapfDingbats.ttf"
+HERE = os.path.dirname(os.path.abspath(__file__))
+SYMBOLS = os.path.join(HERE, "fonts", "DejaVuSans.ttf")         # Cabin has no stars and hearts
 K = 12                                                  # shapes are drawn so much larger
+PIXEL = 117 / 109                                       # a pixel of the player's display is so much wider than high: the firmware makes a square cover 109 x 117
+
+
+def narrow(im):
+    """in the same square, so that it looks as wide on that display as it is here"""
+    out = Image.new("L", im.size, 0)
+    w = round(im.width / PIXEL)
+    out.paste(im.resize((w, im.height), Image.BOX), ((im.width - w) // 2, 0))
+    return out
 
 
 class Pen:
@@ -50,14 +59,14 @@ class Pen:
 
     def text(self, s, x, y, high, font, fill=255):
         """high: of its capitals"""
-        f = ImageFont.truetype(*font[:1], round(high / .714 * self.k), index=font[1])
+        f = ImageFont.truetype(font, round(high / .729 * self.k))
         self.d.text(self.at(x, y), s, font=f, fill=fill, anchor="mm")
 
     def done(self):
-        return self.im.resize((self.size, self.size), Image.BOX)
+        return narrow(self.im).resize((self.size, self.size), Image.BOX)
 
 
-BOLD = "/System/Library/Fonts/HelveticaNeue.ttc", 1
+BOLD = os.path.join(HERE, "fonts", "texgyreheros-bold.otf")
 
 
 def note(p, x=0):
@@ -290,7 +299,7 @@ def letter_font(c, size, own):
     """what draws this letter: own, the lists' font, if it has it"""
     if c in LATIN + "•∞√×÷№":
         return own
-    return ImageFont.truetype(DINGBATS if c == "✓" else SYMBOLS, round(size * {"★": 1.4, "☆": 1.18, "✓": .9}.get(c, 1.1)))
+    return ImageFont.truetype(SYMBOLS, round(size * {"★": 1.04, "☆": 1.04, "✓": 1}.get(c, .8 if c in "→←↑↓" else .88)))
 
 
 PLAIN = {"‘": "'", "’": "'", "‚": ",", "‛": "'", "“": '"', "”": '"', "„": '"', "′": "'", "″": '"', "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-",

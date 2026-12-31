@@ -7,9 +7,11 @@ Positions, colours and letter shapes are measured on pictures of the real
 1500X. Its screen is 800x499 at our width and ours is 800x480, so everything
 from the info row down is 19 px higher and the waveform is that much shorter.
 
-Fonts: Helvetica Neue (labels, digits), read from this Mac and only drawn into
-the file, and Cabin (SIL OFL, titles). Helvetica Neue belongs to its owner:
-a build made with it stays on this computer.
+Fonts, all free and in fonts/: TeX Gyre Heros (labels, digits), Cabin (titles)
+and DejaVu Sans (stars, hearts, arrows). Of some 450 free ones these two are the
+nearest to AlphaTheta's own pictures of the 1500X, letter by letter. The
+display's pixels are wider than high, so letters and small pictures are drawn
+that much narrower: see WIDE.
 
 File, little endian (read by ui.c):
   u32 magic 'DK01', size; the playing screen and that of the lists, each: u32 picture, fields, count, lamps, count, buttons, count;
@@ -64,18 +66,22 @@ import os
 import struct
 import sys
 
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageChops, ImageDraw, ImageFont, features
 
 import marks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HN = "/System/Library/Fonts/HelveticaNeue.ttc"
-CABIN = os.path.join(HERE, "fonts", "Cabin-VF.ttf")
+CABIN, HEROS, HEROS_BOLD = (os.path.join(HERE, "fonts", f) for f in ("Cabin-VF.ttf", "texgyreheros-regular.otf", "texgyreheros-bold.otf"))
 NUMBERS = "0123456789+-:%."
-FACE = {"light": (HN, 7), "regular": (HN, 0), "medium": (HN, 10), "bold": (HN, 1)}
-CAPITAL = 0.714                                 # Helvetica's capitals, of the size
+# the file, and how much each edge of a stroke is moved outwards, of the size: it has neither a light one nor one between regular and bold
+FACE = {"title": (CABIN, 0), "light": (HEROS, -0.0075), "regular": (HEROS, 0), "medium": (HEROS, 0.014), "bold": (HEROS_BOLD, 0)}
+CAPITAL = 0.729                                 # Heros' capitals, of the size
+WIDE = {"title": 0.96 / marks.PIXEL}            # letters are drawn so wide, so that they look on the display as they do on the 1500X's: it has Cabin a little narrower,
+HEROS_WIDE = 1.02 / marks.PIXEL                 # and these a little wider
+SHARP = 8                                       # letters are drawn so much larger and scaled down: at these sizes those drawn directly are bent to the pixels, each in its own way, and so are the gaps
 W, H = 800, 480
-SIDES, ENDS = 8, 6                              # nothing but grounds and waveforms is nearer to the display's edges: the player's frame is right there
+SIDES, ENDS = 8, 6                              # nothing but grounds and waveforms is nearer to the display's edges: the player's frame is right there.
+                                                # But for the bars at the top, which go up to it like the 1500X's
 
 
 class Tone(tuple):
@@ -118,8 +124,8 @@ MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0),
 # 300 tracks: the big waveform has one column per entry and one row per value (there), all bands alike, each times the
 # track's own gain for it; the overview stacks 0.49 low + 0.32 mid + 0.25 high (beat-link's numbers, and they fit)
 STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
-WAVE_ROWS, WAVE_HEIGHT = 0.555, 72                # rows per value, rows at most above and under the middle line
-WAVE = 119, 303                                 # its rows
+WAVE_ROWS, WAVE_HEIGHT = 0.578, 75                # rows per value, rows at most above and under the middle line
+WAVE = 113, 303                                 # its rows
 PLAYHEAD = 200                                  # its right one of two columns: a quarter of the music that is seen is over, as on the 1500X
 OVER_ROWS = 0.83                                # 46 rows are free for the bands
 OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
@@ -146,13 +152,50 @@ def rows_high(face, size):
 
 
 def font(face, size):
-    assert face != "marks"
+    """as it is in the file: neither narrower nor thinner"""
+    f = ImageFont.truetype(FACE[face][0], size)
     if face == "title":
-        f = ImageFont.truetype(CABIN, size)
-        f.set_variation_by_axes([450, 100])
-        return f
-    path, index = FACE[face]
-    return ImageFont.truetype(path, size, index=index)
+        f.set_variation_by_axes([480, 100])
+    return f
+
+
+def stroke(face, size):
+    """(the size at which its capitals are as high as they should be once the strokes are thicker or thinner, by how many pixels they are)"""
+    more = FACE[face][1] * size
+    return size - 2 * more / CAPITAL, more
+
+
+def length(face, size, s, own=None):
+    """from the start of its first letter to that of the one after it, px"""
+    real, more = stroke(face, size)
+    return ((own or font(face, real * SHARP)).getlength(s) / SHARP + 2 * more * len(s)) * WIDE.get(face, HEROS_WIDE)
+
+
+def reach(face, size, s, own=None):
+    """what is seen of it, from its start and its baseline: x0, y0, x1, y1, px"""
+    real, more = stroke(face, size)
+    x0, y0, x1, y1 = (v / SHARP for v in (own or font(face, real * SHARP)).getbbox(s, anchor="ls"))
+    k = WIDE.get(face, HEROS_WIDE)
+    return x0 * k, y0 - 2 * more, (x1 + 2 * more) * k, y1
+
+
+def ink(w, h, face, size, letters, own=None):
+    """how much of each of w x h pixels is covered. letters: (x, baseline, letter), px. own: another font for them, SHARP times as large"""
+    real, more = stroke(face, size)
+    z = SHARP if own or not more else 2 * SHARP                 # the edge is moved by whole points of the large picture
+    across, by, f = z / WIDE.get(face, HEROS_WIDE), round(more * z), own or font(face, real * z)
+    beside = abs(by) + 1
+    m = Image.new("L", (round(w * across) + 2 * beside, h * z + 2 * beside), 0)
+    d = ImageDraw.Draw(m)
+    for x, y, c in letters:
+        d.text((round(x * across) + by + beside, round(y * z) - by + beside), c, font=f, fill=255, anchor="ls")
+    if by:
+        n, mix = abs(by), ImageChops.lighter if by > 0 else ImageChops.darker
+        steps = {(round(n * math.cos(a * math.pi / 4 / n)), round(n * math.sin(a * math.pi / 4 / n))) for a in range(8 * n)}
+        was = m
+        for x, y in steps:
+            m = mix(m, ImageChops.offset(was, x, y))
+    return m.crop((beside, beside, m.width - beside, m.height - beside)).resize((w, h), Image.BOX)
 
 
 class Screen:
@@ -213,18 +256,13 @@ class Screen:
         self.paste(fill, (0, 0), m.resize((W, H), Image.LANCZOS))
 
     def text(self, x, y, s, face, size, col=WHITE, align=0, track=0.0):
-        """y = baseline; track = extra space between letters, px. Drawn 8x and scaled down: at these sizes letters drawn
-        directly are bent to the pixels, each in its own way, and so are the gaps. Capitals are a whole number of rows high"""
-        k, y = 8, round(y)
-        f = font(face, rows_high(face, size) * k)
-        w = f.getlength(s) / k + track * (len(s) - 1)
-        x -= w * align / 2
+        """y = baseline; track = extra space between letters, px. Capitals are a whole number of rows high"""
+        y, size = round(y), rows_high(face, size)
+        x -= (length(face, size, s) + track * (len(s) - 1)) * align / 2
         left, up = int(x) - 2, int(size) + 2
-        m = Image.new("L", ((int(w) + 6) * k, (up + int(size / 2) + 2) * k), 0)
-        d = ImageDraw.Draw(m)
-        for i, c in enumerate(s):
-            d.text((round((x - left + track * i) * k + f.getlength(s[:i + 1]) - f.getlength(c)), up * k), c, font=f, fill=255, anchor="ls")
-        self.put(col, (left, y - up), m.resize((m.width // k, m.height // k), Image.BOX))
+        w = int(length(face, size, s) + track * len(s)) + 6
+        letters = [(x - left + track * i + length(face, size, s[:i + 1]) - length(face, size, c), up, c) for i, c in enumerate(s)]
+        self.put(col, (left, y - up), ink(w, up + int(size / 2) + 2, face, size, letters))
 
     def button(self, x0, y0, x1, y1, lines, size=10, fill=BUTTON, edge=None, col=WHITE, track=0.6, rad=3, lead=12):
         self.box(x0, y0, x1, y1, fill, edge, rad, 2 if edge else 1)
@@ -266,8 +304,8 @@ class Screen:
         """box: where the text may be, cut down to the rows letters can reach"""
         x0, y0, x1, y1 = self.moved(box)
         x, y = x + self.dx, y + self.dy
-        up, down = font(face, size).getbbox("A\u00c0bgjpqy|_" if source in WORDS else NUMBERS, anchor="ls")[1::2]
-        box = (x0 & ~1, max(y0, y + up - 1), x1 + 1 & ~1, min(y1, y + down + 1))
+        up, down = reach(face, rows_high(face, size), "A\u00c0bgjpqy|_" if source in WORDS else NUMBERS)[1::2]
+        box = (x0 & ~1, max(y0, y + math.floor(up) - 1), x1 + 1 & ~1, min(y1, y + math.ceil(down) + 1))
         key = (face, size, track)
         if key not in self.fonts:
             self.fonts.append(key)
@@ -301,16 +339,16 @@ class Screen:
 
 # The three lines at the top right open a menu that hangs under them, as on the 1500X: they turn into a cross in a square as high as
 # the bar, and it is one piece with the lines below. Sizes from a photo of one, but for the lines: 10 mm high here, for a finger.
-SQUARE = 736, 7, 788, 58                        # last pixels inside, its frame included; the row under it is the menu's
-DROP = 563, 59, 788, 271
+SQUARE = 744, 1, 796, 52                        # last pixels inside, its frame included; the row under it is the menu's
+DROP = 571, 53, 796, 265
 MENU = "UTILITY", "LINK", "REKORDBOX", "LOAD PREVIOUS TRACK"        # what a finger touches of it: 1 to 4, see menu.c; 0 the square
 RIM = Tone((184, 184, 184))
 
 
 def menu_icon(s, area):
     s.touch(SQUARE, menu=0, area=area)
-    for y in (22, 32, 42):
-        s.box(750, y, 774, y + 1, SOFT)
+    for y in (16, 26, 36):
+        s.box(758, y, 782, y + 1, SOFT)
 
 
 def gear(s, x, y, col=WHITE):
@@ -327,7 +365,7 @@ def gear(s, x, y, col=WHITE):
         dot(7.2 - less, fill)
     dot(3.6, 255)
     dot(2.1, 0)
-    s.put(col, (x - n // 2, y - n // 2), m.resize((n, n), Image.BOX))
+    s.put(col, (x - n // 2, y - n // 2), marks.narrow(m).resize((n, n), Image.BOX))
 
 
 def logo(s, x, y, col=WHITE):
@@ -399,15 +437,8 @@ def eye(s, x, y, open_):
 
 def corner(s):
     """top left: the stick the track is on. Opens the list of the one that is in this player"""
-    s.box(0, 0, W - 1, 52 + ENDS, PANEL)
+    s.box(0, 0, W - 1, 52, PANEL)
     s.night = True
-    with s.inside(SIDES, ENDS):
-        stick_in(s)
-    s.night = False
-    s.touch((SIDES, ENDS, SIDES + 53, ENDS + 52), (51, 262), area=(0, 0, SIDES + 54, ENDS + 53))
-
-
-def stick_in(s):
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
     s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
@@ -420,6 +451,8 @@ def stick_in(s):
         s.box(10, 39, 43, 50, USB)
         s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
     s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
+    s.night = False
+    s.touch((0, 0, 53, 52), (51, 262), grow=0)
 
 
 def tempo_range(s, box):
@@ -437,35 +470,33 @@ def build():
     s.fonts = [LETTERS]
     # ---- top bar
     corner(s)
-    with s.inside(SIDES, ENDS):
-        s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
-        note(s, 77, 34, NOTHING)
-        s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-        s.live("title", 124, 26, (122, 4, 500, 32), *LETTERS[:2], track=LETTERS[2])
-        s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
-        s.box(163, 38, 163, 45, LINE_GREY)
-        s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
-        s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
-        s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
-        s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
-    with s.inside(-SIDES, ENDS):
-        s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
-        s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
-        x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
-        for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
-            area = x - 2, 0, x + w + 1, 57
-            if name == "PERFORM":                                   # a page of ours, see build_pads()
-                s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
-                s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3),
-                       lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE, track=0.3))
-            else:
-                s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == "INFO" else 0)
-                s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
-            x += w + 3
-    menu_icon(s, (735, 0, W, 63))
+    s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
+    note(s, 77, 34, NOTHING)
+    s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
+    s.live("title", 124, 26, (122, 4, 516, 32), *LETTERS[:2], track=LETTERS[2])
+    s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
+    s.box(163, 38, 163, 45, LINE_GREY)
+    s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
+    s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
+    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
+    s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
+    s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
+    s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
+    x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
+    for name, at in (("BROWSE", (165, 37)), ("INFO", (433, 37)), ("PERFORM", None)):
+        area = x - 2, 0, x + w + 1, 57
+        if name == "PERFORM":                                   # a page of ours, see build_pads()
+            s.touch((x, 6, x + w - 1, 46), page=PERFORM, area=area)
+            s.lamp("pads", (x, 6, x + w - 1, 46), lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3),
+                   lambda: s.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE, track=0.3))
+        else:
+            s.touch((x, 6, x + w - 1, 46), at, area=area, hold=2 if name == "INFO" else 0)
+            s.button(x, 6, x + w - 1, 46, [name], 10.5, track=0.3)
+        x += w + 3
+    menu_icon(s, (743, 0, W, 57))
     # ---- phase row. From here to the info row it is dark in both themes, as what the waveforms are drawn on
     s.night = True
-    with s.inside(SIDES, ENDS):
+    with s.inside(SIDES, 0):
         def call(looping):                                          # in a loop the same two buttons halve and double it
             s.text(43.5, 65, "LOOP" if looping else "CALL", "bold", 9, ORANGE if looping else GREY, 1, 0.6)
             for x, d, size in ((6, -1, "1/2X"), (45, 1, "2X")):
@@ -478,35 +509,34 @@ def build():
         s.touch((6, 70, 41, 104), (675, 264), area=(0, 57, 44, 112))
         s.touch((45, 70, 80, 104), (748, 264), area=(44, 57, 91, 112))
         s.lamp("looping", (6, 56, 80, 104), lambda: call(False), lambda: call(True))
-    with s.inside(0, ENDS):
-        def leader(who):                                            # which player, or what, is the tempo master
-            s.box(92, 63, 106, 77, ORANGE, None, 1)
-            if who == "mixer":                                      # three faders
-                for x, y in ((95, 71), (99, 66), (103, 69)):
-                    s.box(x, 65, x, 75, BLACK)
-                    s.box(x - 1, y, x + 1, y + 1, BLACK)
-            else:
-                s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
-        for who in (1, 2, 3, 4, "mixer", "rekordbox"):
-            s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
-        def seen(who):                                              # whose waveform it is, when that is not the master
-            s.box(92, 63, 106, 77, BLACK, EDGE, 1)
-            s.text(99.5, 75, str(who), "bold", 13, WHITE, 1)
-        for who in (1, 2, 3, 4):
-            s.lamp(f"shows {who}", (92, 63, 106, 77), lambda: None, lambda: seen(who))
-        for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
-            s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
-            s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
-        for i in range(4):                                          # the beats of the bar: the master's, ours
-            x = 200 + 101 * i
-            for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
-                s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
-            edge = RED if not i else ORANGE
-            s.lamp(f"master beat {i + 1}", (x, 63, x + 96, 77), lambda: None, lambda: s.box(x, 63, x + 96, 77, (24, 24, 24), edge, 2, 2))
-            s.lamp(f"beat {i + 1}", (x, 85, x + 96, 99), lambda: None,
-                   lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
-            if i:
-                s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
+    def leader(who):                                            # which player, or what, is the tempo master
+        s.box(92, 63, 106, 77, ORANGE, None, 1)
+        if who == "mixer":                                      # three faders
+            for x, y in ((95, 71), (99, 66), (103, 69)):
+                s.box(x, 65, x, 75, BLACK)
+                s.box(x - 1, y, x + 1, y + 1, BLACK)
+        else:
+            s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
+    for who in (1, 2, 3, 4, "mixer", "rekordbox"):
+        s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
+    def seen(who):                                              # whose waveform it is, when that is not the master
+        s.box(92, 63, 106, 77, BLACK, EDGE, 1)
+        s.text(99.5, 75, str(who), "bold", 13, WHITE, 1)
+    for who in (1, 2, 3, 4):
+        s.lamp(f"shows {who}", (92, 63, 106, 77), lambda: None, lambda: seen(who))
+    for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
+        s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
+        s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
+    for i in range(4):                                          # the beats of the bar: the master's, ours
+        x = 200 + 101 * i
+        for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
+            s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
+        edge = RED if not i else ORANGE
+        s.lamp(f"master beat {i + 1}", (x, 63, x + 96, 77), lambda: None, lambda: s.box(x, 63, x + 96, 77, (24, 24, 24), edge, 2, 2))
+        s.lamp(f"beat {i + 1}", (x, 85, x + 96, 99), lambda: None,
+               lambda: s.box(x, 85, x + 96, 99, *(((176, 16, 16), RED) if not i else (BLUE, SKY)), 2, 2))
+        if i:
+            s.lamp(f"beat {i + 1}, master", (x, 85, x + 96, 99), lambda: None, lambda: s.box(x, 85, x + 96, 99, AMBER, ORANGE, 2, 2))
     # ---- waveform. The playhead's ends, above and under it
     s.box(PLAYHEAD - 1, WAVE[0] - 3, PLAYHEAD, WAVE[1] + 2, WHITE)
     with s.inside(-SIDES, -ENDS):
@@ -532,8 +562,7 @@ def build():
         s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
         for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
             s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
-    with s.inside(SIDES, ENDS):
-        s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
+    s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
     with s.inside(SIDES, -ENDS):
         for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
             s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
@@ -554,11 +583,11 @@ def build():
         s.lamp("autocue", (145, 370, 217, 386), lambda: None, lambda: sign(370, "A.CUE", WHITE))
     with s.inside(0, -ENDS):
         def clock(played):
-            for name, x, on in (("REMAIN", 250, not played), ("/", 296, False), ("TIME", 303, played)):
+            for name, x, on in (("REMAIN", 250, not played), ("/", 293, False), ("TIME", 300, played)):
                 s.text(x, 352, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
         s.lamp("time played", (249, 343, 331, 354), lambda: clock(False), lambda: clock(True))
-        s.live("remain", 247, 390, (244, 357, 360, 396), "light", 42, WHITE)
-        s.live("ms", 361, 390, (360, 357, 402, 396), "regular", 19, WHITE)
+        s.live("remain", 247, 390, (244, 357, 348, 396), "light", 42, WHITE)
+        s.live("ms", 350, 390, (348, 357, 398, 396), "regular", 19, WHITE)
         s.touch((244, 343, 398, 391), choice=(SETTINGS["time"], OTHER), area=(228, 337, 403, 396))
     with s.inside(-SIDES, -ENDS):
         s.box(411, 344, 603, 391, PANEL, EDGE, 3)
@@ -578,8 +607,8 @@ def build():
         s.lamp("sync", (684, 353, 734, 382), lambda: s.button(684, 353, 734, 382, ["SYNC"], 11),
                lambda: s.button(684, 353, 734, 382, ["SYNC"], 11, fill=BLUE))
         s.touch((739, 353, 790, 382), (748, 353), area=(737, 341, W, 396))
-        s.lamp("master", (739, 353, 790, 382), lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, track=0.3),
-               lambda: s.button(739, 353, 790, 382, ["MASTER"], 10.5, fill=AMBER, edge=ORANGE, track=0.3))
+        s.lamp("master", (739, 353, 790, 382), lambda: s.button(739, 353, 790, 382, ["MASTER"], 10, track=0.1),
+               lambda: s.button(739, 353, 790, 382, ["MASTER"], 10, fill=AMBER, edge=ORANGE, track=0.1))
     with s.inside(SIDES, -ENDS):
         # ---- bottom left. The two buttons are small: a finger may land well above and under them
         def quantize(col):
@@ -598,30 +627,30 @@ def build():
     # ---- the whole track. Its last columns on the right are out of reach of the original's needle search
     s.box(68, 393, W - 1, H - 1, BLACK)
     s.wave, s.over = (0, WAVE[0], W, WAVE[1]), (76, 394, 784, 474)
-    s.mate = 196, 63, 800, 111                                  # another player's waveform, over the beats of the bar
+    s.mate = 196, 57, 800, 105                                  # another player's waveform, over the beats of the bar
     s.touch((76, 398, 777, 468), strip=(116, 440, 500), area=(70, 390, W, H))
     return s
 
 
-# BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.3 mm high. The strip under them is as high as the overview
+# BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.5 mm high. The strip under them is as high as the overview
 LETTERS = "title", 20, 0.5                        # the font of titles, the first: it has more than ASCII, see marks.py
-LISTS = dict(y=126, high=38, x=72, end=776,     # the lines: first row, how high, columns
+LISTS = dict(y=120, high=39, x=72, end=776,     # the lines: first row, how high, columns
              art=72, icon=116, text=142, base=26,                       # in a line: cover (38 x 38), small picture, text, baseline
              bpm=604, bpm_end=676, key=688, key_text=700,               # the lines left of the BPM and of the key, where one ends and the other starts
              wide=520, wide_text=532,                                   # the same for another second column,
              less=396, less_text=408,                                   # and when BPM and key come after it: there, or left of the time, if that is wanted
              time=530, time_end=594,
              bar=781, bar_wide=6,                                       # where in the list it is
-             head=102, head_high=24, head_base=17,                       # the names of the columns
-             title=86, title_base=87, title_end=784, crumb_base=74, under_base=95,      # the list's name; or two lines, the category above it
+             head=96, head_high=24, head_base=17,                       # the names of the columns
+             title=80, title_base=81, title_end=791, crumb_base=68, under_base=89,      # the list's name; or two lines, the category above it
              cats=68, sort=440, cats_x=8,                                         # the left column: where it ends and starts
              mark=29)                                                             # the small pictures of a line stand on this row of it
-CATS = [102 + 292 * k // 7 for k in range(8)]   # its seven places
-HEADS, LABELS, SMALL, LARGE, BIG = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 26, 0), ("note", 64, 0)      # the last one: only that, where INFO has no cover
+CATS = [96 + 298 * k // 7 for k in range(8)]   # its seven places
+HEADS, LABELS, SMALL, LARGE, BIG = ("regular", 14, 0), ("medium", 8.6, 0.1), ("marks", 20, 0), ("marks", 24, 0), ("note", 64, 0)      # the last one: only that, where INFO has no cover
 ODD, EVEN, LIT, CHOSEN, HAIR = Tone((33, 36, 33)), BODY, BLUE, Tone((74, 78, 78)), Tone((72, 72, 72))
 GREEN, PLAYED, SORTED = Tone((72, 232, 72), (0, 132, 36)), Tone((99, 186, 99), (72, 150, 84)), Tone((74, 174, 255), (0, 86, 204))     # the loaded track, one that was played, the column a list is sorted by
 ROW, CATEGORIES, SCROLL, ORDER = 1, 2, 3, 4      # what a finger touches of a list
-FUNNEL = 708                                    # from this column on is TRACK FILTER's button, beside the list's name
+FUNNEL = 714                                    # from this column on is TRACK FILTER's button, beside the list's name
 F_FUNNEL, F_ON, F_CHECK, F_BPM, F_RANGE, F_KEY, F_RATING, F_COLOUR, F_MASTER = range(1, 10)      # and what of it a finger touches
 
 
@@ -631,35 +660,34 @@ def build_lists(s):
     p.fonts = s.fonts
     corner(p)
     p.fonts += [f for f in (HEADS, LABELS, SMALL, LARGE, BIG) if f not in p.fonts]
-    w = 216
+    w = 222
     def top(x, name, lit, spot):
-        look = lambda on: lambda: (p.button(x, 12, x + w - 1, 52, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
-                                   (p.box(x, 12, x + w - 1, 52, BLUE, None, 3), p.text(x + w / 2, 33, name, "bold", 10.5, ON, 1, 0.3),
-                                    p.box(x + 73, 38, x + w - 74, 49, (16, 84, 172), None, 2), p.text(x + w / 2, 47, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
-        p.lamp(lit, (x, 12, x + w - 1, 52), look(False), look(True))
-        p.touch((x, 12, x + w - 1, 52), spot, area=(x - 2, 0, x + w + 1, 63))
-    top(70, "BROWSE", "browsing", (165, 37))
-    top(289, "TAG LIST", "tag list", (299, 37))
-    p.box(507, 12, 507, 52, LINE_GREY)
-    info = lambda on: lambda: p.button(510, 12, 725, 52, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
-    p.lamp("info", (510, 12, 725, 52), info(False), info(True))
-    p.touch((510, 12, 725, 52), (433, 37), area=(507, 0, 730, 63), hold=2)
-    menu_icon(p, (730, 0, W, 63))
+        look = lambda on: lambda: (p.button(x, 6, x + w - 1, 46, [name], 10.5, fill=BLUE if on else BUTTON, track=0.3) if not on else
+                                   (p.box(x, 6, x + w - 1, 46, BLUE, None, 3), p.text(x + w / 2, 27, name, "bold", 10.5, ON, 1, 0.3),
+                                    p.box(x + 76, 32, x + w - 77, 43, (16, 84, 172), None, 2), p.text(x + w / 2, 41, "WAVEFORM", "medium", 8, ON, 1, 0.3)))
+        p.lamp(lit, (x, 6, x + w - 1, 46), look(False), look(True))
+        p.touch((x, 6, x + w - 1, 46), spot, area=(x - 2, 0, x + w + 1, 57))
+    top(62, "BROWSE", "browsing", (165, 37))
+    top(287, "TAG LIST", "tag list", (299, 37))
+    p.box(512, 6, 512, 46, LINE_GREY)
+    info = lambda on: lambda: p.button(516, 6, 733, 46, ["INFO"], 10.5, fill=BLUE if on else BUTTON, track=0.3)
+    p.lamp("info", (516, 6, 733, 46), info(False), info(True))
+    p.touch((516, 6, 733, 46), (433, 37), area=(513, 0, 738, 57), hold=2)
+    menu_icon(p, (738, 0, W, 57))
     # ---- the list's name, and back
-    p.box(0, 60, W - 1, 100, PANEL)
-    with p.inside(SIDES, ENDS):
-        p.box(6, 58, 66, 90, BUTTON, None, 14)
-        p.box(30, 58, 66, 90, BUTTON, None, 3)
-        p.put(WHITE, (29, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
-        p.text(37.5, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
-        p.touch((6, 58, 66, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
+    p.box(0, 54, W - 1, 94, PANEL)                              # its buttons begin and end where the columns under them do
+    p.box(8, 58, 67, 90, BUTTON, None, 14)
+    p.box(32, 58, 67, 90, BUTTON, None, 3)
+    p.put(WHITE, (30, 61), marks.icon(32 + marks.ICONS.index(marks.back), 18))
+    p.text(39, 87, "BACK", "bold", 8.5, WHITE, 1, 0.4)
+    p.touch((8, 58, 67, 90), key=(0x13, 0x04), area=(0, 57, 74, 96))
     def funnel(on):                                             # as on the 1500X. A touch: on or off; held: the page
-        p.box(714, 64, 785, 96, BLUE if on else BUTTON, None, 3)
-        p.put(ON if on else WHITE, (741, 66), marks.drawn(marks.funnel, 18))
-        p.text(749.5, 93, "\u2013 EDIT", "bold", 8.5, ON if on else WHITE, 1, 0.3)
+        p.box(720, 58, 791, 90, BLUE if on else BUTTON, None, 3)
+        p.put(ON if on else WHITE, (747, 60), marks.drawn(marks.funnel, 18))
+        p.text(755.5, 87, "\u2013 EDIT", "bold", 8.5, ON if on else WHITE, 1, 0.3)
     for on in (False, True):
-        p.lamp("filter on" if on else "filter off", (FUNNEL, 60, W - 1, 100), lambda: None, lambda: funnel(on))
-    p.touch((714, 64, 785, 96), filters=(F_FUNNEL, 0), area=(FUNNEL - 8, 60, W, 102))
+        p.lamp("filter on" if on else "filter off", (FUNNEL, 54, W - 1, 94), lambda: None, lambda: funnel(on))
+    p.touch((720, 58, 791, 90), filters=(F_FUNNEL, 0), area=(FUNNEL - 8, 54, W, 96))
     p.box(g["x"], g["head"], W - SIDES - 1, g["y"] - 2, PANEL)
     p.touch((g["cats_x"], CATS[0], g["cats"], CATS[7] - 1), lines=(CATEGORIES, 0), area=(0, CATS[0], g["x"], CATS[7]))
     for x, end, what in ((g["bpm"], g["key"], 0x85), (g["key"], W, 0x8B)):       # the names of the two columns: the list by them, see lists.c
@@ -673,7 +701,7 @@ def build_lists(s):
         p.text(28.5, 421, "PLAYER", "regular", 9, WHITE, 1, 0.3)
         p.live("player", 28, 446, (10, 426, 47, 451), "regular", 24, WHITE, 1)
         def clock(played):
-            for name, x, on in (("REMAIN", 62, not played), ("/", 108, False), ("TIME", 115, played)):
+            for name, x, on in (("REMAIN", 62, not played), ("/", 105, False), ("TIME", 112, played)):
                 p.text(x, 419, name, "regular", 9.5, WHITE if on else DIM, 0, 0.4)
         p.lamp("time played", (61, 410, 143, 421), lambda: clock(False), lambda: clock(True))
         p.live("remain", 59, 456, (56, 424, 174, 462), "light", 42, WHITE)
@@ -683,7 +711,7 @@ def build_lists(s):
     p.over = 204, 394, 596, 474
     p.touch((204, 398, 591, 468), strip=(116, 440, 500), area=(202, 394, 600, H))
     with p.inside(-SIDES, -ENDS):
-        tempo_range(p, (610, 408, 654, 428))
+        tempo_range(p, (613, 408, 657, 428))                  # the overview is copied up to 604
         p.lamp("mt", (662, 409, 690, 427), lambda: p.text(676, 424, "MT", "bold", 13, LINE_GREY, 1), lambda: p.text(676, 424, "MT", "bold", 13, ORANGERED, 1))
         p.live("tempo", 682, 454, (608, 434, 683, 458), "light", 20, WHITE, 2)
         p.text(684, 454, "%", "light", 10)
@@ -717,7 +745,8 @@ def pack_lists(fonts, at):
 
 def pack_letters(face, size, track, base, at):
     """the letters beyond ASCII. base: how many bytes of shapes the first font has already. (the block, those shapes)"""
-    own, heads, bits = font(face, size * SHARP), b"", b""
+    size, heads, bits = rows_high(face, size), b"", b""
+    own = font(face, size * SHARP)
     for ch in marks.MORE:
         head, b = glyph(face, size, ch, track, base + len(bits), marks.letter_font(ch, size * SHARP, own))
         heads, bits = heads + head, bits + b
@@ -734,17 +763,16 @@ ROWS = 331                                      # of the page of settings: down 
 
 def head(p, name):
     """a page's title, and what closes it"""
-    p.box(0, 0, W - 1, 52 + ENDS, PANEL)
-    with p.inside(SIDES, ENDS):
-        p.box(14, 13, 40, 39, NOCOVER, None, 13)
-        for d in (-1, 1):
-            p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
-        p.touch((0, 0, 53, 52), page=0, area=(0, 0, 54, 53))
-        p.text(57, 33, name, "medium", 19, WHITE)
+    p.box(0, 0, W - 1, 52, PANEL)
+    p.box(14, 13, 40, 39, NOCOVER, None, 13)
+    for d in (-1, 1):
+        p.poly([(27.5 + e * 6 * d + f * .7, 26.5 + e * 6 - f * .7 * d) for e, f in ((-1, -1), (-1, 1), (1, 1), (1, -1))], WHITE)
+    p.touch((0, 0, 53, 52), page=0, area=(0, 0, 54, 53))
+    p.text(57, 33, name, "medium", 19, WHITE)
 
 
-CARD_TOP, CARD_HIGH, CARD_PITCH, CARDS = 65, 85, 89, 3
-CARD_ART = 86, 78
+CARD_TOP, CARD_HIGH, CARD_PITCH, CARDS = 59, 87, 91, 3
+CARD_ART = 86, 73
 
 
 def build_cards(s):
@@ -758,17 +786,17 @@ def build_cards(s):
         if i:                                                   # only the first one's values and lamps are kept
             p.fields, p.lamps = [], []
         p.box(14, y, 785, y + CARD_HIGH - 1, PANEL, None, 4)
-        with p.inside(SIDES, -2):
+        with p.inside(SIDES, -1):
             p.box(16, y + 20, 63, y + 67, PANEL, EDGE)
             p.text(40, y + 35, "PLAYER", "regular", 9.5, WHITE, 1, 0.5)
             p.live("its number", 40, y + 59, (20, y + 39, 60, y + 64), "regular", 24, WHITE, 1)
         x, t = CARD_ART[0], CARD_ART[1] + i * CARD_PITCH
         p.box(x, t, x + 53, t + 57, NOCOVER)
         note(p, x + 21, t + 37, NOTHING)
-        with p.inside(SIDES, -2):
+        with p.inside(SIDES, -1):
             p.live("its title", 146, y + 38, (144, y + 14, 498, y + 45), *LETTERS[:2], track=LETTERS[2])
             p.live("its artist", 146, y + 65, (144, y + 48, 500, y + 71), "regular", 14, SOFT)
-        with p.inside(0, -2):
+        with p.inside(0, -1):
             def state(plays):
                 if plays:
                     p.poly([(516, y + 32), (516, y + 56), (536, y + 44)], Tone((40, 200, 70), (0, 150, 50)))
@@ -782,7 +810,7 @@ def build_cards(s):
             p.live("its bpm10", 615, y + 62, (614, y + 34, 634, y + 68), "light", 18, WHITE)
             p.text(656, y + 26, "KEY", "regular", 9.5, WHITE, 0, 0.5)
             p.live("its key", 656, y + 62, (654, y + 42, 708, y + 68), "regular", 18)
-        with p.inside(-SIDES, -2):
+        with p.inside(-SIDES, -1):
             for name, text, at, fill, edge in (("is master", "MASTER", y + 13, AMBER, ORANGE), ("is synced", "SYNC", y + 46, BLUE, None)):
                 p.lamp(name, (718, at, 781, at + 28), lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=FLAT, col=DIM, track=0.3),
                        lambda: p.button(718, at, 781, at + 28, [text], 10.5, fill=fill, edge=edge, track=0.3))
@@ -795,21 +823,21 @@ def build_cards(s):
 
 
 TABS = "PLAY", "DISPLAY", "PLAYER"
-TABS_X, TAB_WIDE = 418, 122
+TABS_X, TAB_WIDE = 426, 122
 PAGE_X, PAGE_END, PAGE_GAP = 16, 784, 16        # what is on it, and between two settings
-PAGE_ROWS, PAGE_HIGH = (80, 166, 252), 52       # its three rows: where their names stand, how high a button is
+PAGE_ROWS, PAGE_HIGH = (76, 164, 252), 52       # its three rows: where their names stand, how high a button is
 
 
 def build_page(tab):
     """the player's settings. tab: see TABS"""
     p = Screen(BODY)
     head(p, "SHORTCUT")
-    p.box(TABS_X, 13, TABS_X + 3 * TAB_WIDE + 1, 53, FRAME, None, 4)
+    p.box(TABS_X, 7, TABS_X + 3 * TAB_WIDE + 1, 47, FRAME, None, 4)
     for i, name in enumerate(TABS):
         x, on = TABS_X + 2 + TAB_WIDE * i, i == tab
-        p.box(x, 15, x + TAB_WIDE - 3, 51, FRAME if on else BODY)
-        p.text(x + TAB_WIDE / 2 - 1, 38, name, "bold", 13, BODY if on else WHITE, 1, 0.3)
-        p.touch((x, 15, x + TAB_WIDE - 3, 51), choice=(SETTINGS["tab"], i), area=(x - 2, 0, x + TAB_WIDE - 2 if i < 2 else W, 60))
+        p.box(x, 9, x + TAB_WIDE - 3, 45, FRAME if on else BODY)
+        p.text(x + TAB_WIDE / 2 - 1, 32, name, "bold", 13, BODY if on else WHITE, 1, 0.3)
+        p.touch((x, 9, x + TAB_WIDE - 3, 45), choice=(SETTINGS["tab"], i), area=(x - 2, 0, x + TAB_WIDE - 2 if i < 2 else W, 55))
 
     def row(n, *parts):
         """a full row of settings: (name, setting, options, how wide its buttons are, by those of the others)"""
@@ -948,7 +976,7 @@ def build_pads(jumps):
 
 
 FILTER_ROWS = 394                               # its page is only seen over a list: down to the strip under that
-FILTER_TOP, FILTER_HIGH, FILTER_PITCH = 64, 78, 82
+FILTER_TOP, FILTER_HIGH, FILTER_PITCH = 58, 78, 84
 
 
 def build_filter(s):
@@ -956,17 +984,16 @@ def build_filter(s):
     p = Screen(BODY)
     p.fonts = s.fonts
     head(p, "TRACK FILTER")
-    with p.inside(-SIDES, ENDS):
-        p.live("filter count", 622, 33, (440, 14, 624, 40), "regular", 18, SOFT, 2)
-        def switch(on):
-            p.box(640, 6, 793, 46, FRAME, None, 4)
-            for i, name in enumerate(("OFF", "ON")):
-                x = 642 + 75 * i
-                fill = None if i != on else BLUE if on else FRAME
-                p.box(x, 8, x + 74, 44, fill or BODY)
-                p.text(x + 37.5, 31, name, "bold", 13, BODY if fill == FRAME else ON if fill else WHITE, 1, 0.3)
-        p.lamp("filtering", (640, 6, 793, 46), lambda: switch(0), lambda: switch(1))
-        p.touch((640, 6, 793, 46), filters=(F_ON, 0), area=(620, 0, W, 55))
+    p.live("filter count", 622, 33, (440, 14, 624, 40), "regular", 18, SOFT, 2)
+    def switch(on):
+        p.box(640, 6, 793, 46, FRAME, None, 4)
+        for i, name in enumerate(("OFF", "ON")):
+            x = 642 + 75 * i
+            fill = None if i != on else BLUE if on else FRAME
+            p.box(x, 8, x + 74, 44, fill or BODY)
+            p.text(x + 37.5, 31, name, "bold", 13, BODY if fill == FRAME else ON if fill else WHITE, 1, 0.3)
+    p.lamp("filtering", (640, 6, 793, 46), lambda: switch(0), lambda: switch(1))
+    p.touch((640, 6, 793, 46), filters=(F_ON, 0), area=(620, 0, W, 55))
 
     def sign(x, y, w, what, plus, left, right):                 # minus or plus
         p.box(x, y + 10, x + w - 1, y + FILTER_HIGH - 11, BUTTON, None, 5)
@@ -1024,7 +1051,7 @@ def build_filter(s):
         p.text(711, y + 90, "PLAYER", "bold", 17, ON if on else WHITE, 1, 0.4)
         p.text(711, y + 112, "BPM AND KEY", "regular", 10, ON if on else SOFT, 1, 0.3)
     p.lamp("follows", (636, y, 785, end), lambda: master(False), lambda: master(True))
-    p.touch((636, y, 785, end), filters=(F_MASTER, 0), area=(633, 61, W, end + 4))
+    p.touch((636, y, 785, end), filters=(F_MASTER, 0), area=(633, 55, W, end + 4))
     return p
 
 
@@ -1143,23 +1170,16 @@ def coverage(im):
     return b + bytes(-len(b) % 4)
 
 
-SHARP = 8                                       # letters of words are drawn so much larger and scaled down, see Screen.text
-
-
 def glyph(face, size, ch, track, at, own=None):
-    """(head, shapes) of a letter in a font for words: four times, each a quarter of a pixel further right. own: the font itself, SHARP times larger,
-    if it is not the letter's. at: how many bytes of shapes are before it"""
-    f = own or font(face, size * SHARP)
-    x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
-    x0, y0, x1, y1 = math.floor(x0 / SHARP), math.floor(y0 / SHARP), math.ceil((x1 + SHARP * 3 / 4) / SHARP), math.ceil(y1 / SHARP)
+    """(head, shapes) of a letter in a font for words: four times, each a quarter of a pixel further right. own: see ink(). at: how many bytes of shapes are before it"""
+    x0, y0, x1, y1 = reach(face, size, ch, own)
+    x0, y0, x1, y1 = math.floor(x0), math.floor(y0), math.ceil(x1 + 3 / 4), math.ceil(y1)
     w, h, b = x1 - x0, y1 - y0, b""
     if ch == " " or w <= 0 or h <= 0:
         w = h = x0 = y0 = 0
     for q in range(4 if w else 0):
-        im = Image.new("L", (w * SHARP, h * SHARP), 0)
-        ImageDraw.Draw(im).text((q * SHARP // 4 - x0 * SHARP, -y0 * SHARP), ch, font=f, fill=255, anchor="ls")
-        b += coverage(im.resize((w, h), Image.BOX))
-    return struct.pack("<HBBbbH", at // 4, w, h, x0, y0, round((f.getlength(ch) / SHARP + track) * 64)), b
+        b += coverage(ink(w, h, face, size, [(q / 4 - x0, -y0, ch)], own))
+    return struct.pack("<HBBbbH", at // 4, w, h, x0, y0, round((length(face, size, ch, own) + track) * 64)), b
 
 
 PLAINLY = ["-liga", "-clig", "-dlig"] if features.check("raqm") else None       # f and i stay two letters
@@ -1168,8 +1188,8 @@ PLAINLY = ["-liga", "-clig", "-dlig"] if features.check("raqm") else None       
 def kerning(face, size):
     """how much closer or wider two letters stand than their widths say, see step() in ui.c. Equal rows and columns are there once"""
     f, letters = font(face, 1000), [chr(c) for c in range(32, 127)] + ["\u2026"]
-    alone = [f.getlength(c) for c in letters]
-    rows = [tuple(max(-128, min(127, round((f.getlength(a + b, features=PLAINLY) - alone[i] - alone[j]) * size * 64 / 1000))) if face == "title" or not (a + b).isdigit() else 0
+    alone, scale = [f.getlength(c) for c in letters], size * WIDE.get(face, HEROS_WIDE) * 64 / 1000
+    rows = [tuple(max(-128, min(127, round((f.getlength(a + b, features=PLAINLY) - alone[i] - alone[j]) * scale))) if face == "title" or not (a + b).isdigit() else 0
                   for j, b in enumerate(letters)) for i, a in enumerate(letters)]
     kinds = sorted(set(rows))
     columns = list(zip(*kinds))
@@ -1194,31 +1214,22 @@ def glyphs(face, size, track, numbers, words):
     """numbers: it never shows anything else; words: what it shows is read, not only looked at: its letters stand where they belong, see glyph()"""
     if face in ("marks", "note"):
         return pictures(size) if face == "marks" else pictures(size, 1)
-    heads, bits = b"", b""
-    if words:
-        size = rows_high(face, size)
-        own = font(face, size * SHARP)
-        for code in range(32, 128):
-            head, b = glyph(face, size, "\u2026" if code == 127 else "\u00b1" if code == 96 else chr(code), track, len(bits), own)       # ` = plus-minus
-            heads, bits = heads + head, bits + b
-        return heads, bits
-    f = font(face, size)
-    digit = max(f.getlength(c) for c in "0123456789")
+    heads, bits, size = b"", b"", rows_high(face, size)
+    digit = max(length(face, size, c) for c in "0123456789")
     for code in range(32, 128):
         ch = "\u2026" if code == 127 else "\u00b1" if code == 96 else chr(code)      # ` = plus-minus
-        adv = digit if ch.isdigit() and face != "title" else f.getlength(ch)
-        x0, y0, x1, y1 = f.getbbox(ch, anchor="ls")
-        x0, x1 = x0 - 1, x1 + 1
-        w, h = max(x1 - x0, 0), max(y1 - y0, 0)
-        shift = (adv - f.getlength(ch)) / 2
-        if ch == " " or numbers and ch not in NUMBERS + "/":
-            w = h = 0
-        im = Image.new("L", (w or 1, h or 1), 0)
-        if w:
-            ImageDraw.Draw(im).text((shift - x0, -y0), ch, font=f, fill=255, anchor="ls")
-        b = coverage(im) if w else b""
-        heads += struct.pack("<HBBbbH", len(bits) // 4, w, h, x0, y0, round(adv + track) * 64)
-        bits += b
+        if words:
+            head, b = glyph(face, size, ch, track, len(bits))
+        else:                                                   # whole pixels, and all digits are as wide
+            own = length(face, size, ch)
+            adv = round((digit if ch.isdigit() else own) + track)
+            x0, y0, x1, y1 = reach(face, size, ch)
+            shift = (adv - track - own) / 2
+            x0, y0, x1, y1 = math.floor(x0 + shift), math.floor(y0), math.ceil(x1 + shift), math.ceil(y1)
+            w, h = (0, 0) if ch == " " or numbers and ch not in NUMBERS + "/" else (x1 - x0, y1 - y0)
+            b = coverage(ink(w, h, face, size, [(shift - x0, -y0, ch)])) if w else b""
+            head = struct.pack("<HBBbbH", len(bits) // 4, w, h, x0, y0, adv * 64)
+        heads, bits = heads + head, bits + b
     return heads, bits
 
 
@@ -1234,11 +1245,9 @@ def shapes():
         return im.resize((13, 13), Image.LANCZOS).tobytes()
 
     for c in "ABCDEFGH":
-        f = font("bold", 9 / CAPITAL * k)                       # 9 rows high, 2 free above and under it
-        x0, y0, x1, y1 = f.getbbox(c, anchor="ls")
-        im = Image.new("L", (13 * k, 13 * k), 0)                # what is seen of the letter goes in the middle, not its cell
-        ImageDraw.Draw(im).text(((13 * k - x0 - x1) / 2, (13 * k - y0 - y1) / 2), c, font=f, fill=255, anchor="ls")
-        out += bytes(0xF0 | (v * 15 + 127) // 255 for v in im.resize((13, 13), Image.BOX).tobytes())
+        size = 9 / CAPITAL                                      # 9 rows high, 2 free above and under it
+        x0, y0, x1, y1 = reach("bold", size, c)                 # what is seen of the letter goes in the middle, not its cell
+        out += bytes(0xF0 | (v * 15 + 127) // 255 for v in ink(13, 13, "bold", size, [((13 - x0 - x1) / 2, (13 - y0 - y1) / 2, c)]).tobytes())
     for t in ([(0, 1), (13, 1), (6.5, 11.5)], [(0, 8), (13, 8), (6.5, 0)]):
         out += bytes(((v * 15 + 127) // 255) << 4 for v in triangle(t))
     return out

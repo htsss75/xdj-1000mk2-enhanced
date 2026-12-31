@@ -115,7 +115,7 @@ def test_the_rest_of_the_screen_stays(track, layout, stick):
 
     def right():
         s, state = track.screen(), wave_state(track, stick)
-        return (np.array_equal(s[y0:y0 + 72, x0:x1], layout.waveform(state, 72)) and np.array_equal(s[BOTTOM[1]:BOTTOM[3], BOTTOM[0]:BOTTOM[2]], layout.overview(state))
+        return (np.array_equal(s[y0:y0 + 78, x0:x1], layout.waveform(state, 78)) and np.array_equal(s[BOTTOM[1]:BOTTOM[3], BOTTOM[0]:BOTTOM[2]], layout.overview(state))
                 and (s[SMALL_STEM] == state["head"]).all())
     track.wait(right, "the lower waveform", 5)
     s = track.screen()
@@ -248,7 +248,7 @@ def test_a_pressed_pad_lights_up(track, layout):
 def test_the_pads_come_back(track, layout):
     """after another screen, a page of ours or a window, the one with jumps too; and the key's row of buttons takes their place"""
     go(track, layout, 5)
-    for spot, back, there in ((BROWSE, (178, 32), lambda: track.u32(MODEW) == 2), (track.previous, (762, 32), lambda: track.bytes(POPUP, 1)[0] & 8),
+    for spot, back, there in ((BROWSE, (173, 26), lambda: track.u32(MODEW) == 2), (track.previous, (770, 26), lambda: track.bytes(POPUP, 1)[0] & 8),
                               (track.shortcut, CLOSE, lambda: page(track) == 1)):
         spot() if callable(spot) else track.touch(*spot)
         track.wait(there, f"what {spot} opens", 4)

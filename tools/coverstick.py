@@ -21,7 +21,7 @@ from exfatstick import STICK
 PAGE, KEYS, ARTWORK, TRACKS, ARTISTS = 4096, 5, 13, 0, 2
 KEY = {"Midnight Drive": "F#m", "Glass Harbour": "8A", "Slow Burner With A Rather Long Title": "Eb", "Night Bus": "12B"}
 ARTIST = {"Test Artist Two": "\u2605\u2606 \u25d0\u25cf \u2665 \u00c9te\u0301 \u00e0 No\u00ebl \u2019na \u2013 \u65e5\u672c",
-          "Test Artist Three": "Test Artist With A Name That Goes On And On And Does Not Fit In Its Column"}
+          "Test Artist Three": "Test Artist With A Name That Goes On And On And On And Does Not Fit In Its Wide Column"}
 COVER = {"Midnight Drive": 1, "Glass Harbour": 2, "Slow Burner With A Rather Long Title": 3}
 
 

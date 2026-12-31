@@ -42,7 +42,7 @@
 #define PIC_SEARCH   0x91u
 #define TYPED 41u                   /* a field_t's src for a text that may be cut */
 
-#define FUNNEL 708                  /* on the right of the list's name, from here on: TRACK FILTER, when it can be used */
+#define FUNNEL 714                  /* on the right of the list's name, from here on: TRACK FILTER, when it can be used */
 #define CARD_END 540                /* INFO of the loaded track: so far go the lines, then comes its cover */
 
 #include "facts.c"
@@ -209,6 +209,7 @@ static void cover_put(u32 r, u32 which, u32 back)
         volatile u32 *o = (volatile u32 *)(L + ((u32)y + j) * 800u + (u32)x);
         for (u32 i = 0; i < SIDE; i += 2, p += 2) *o++ = p[0] | (u32)p[1] << 16;
     }
+    fill(x, y + (int)SIDE, x + (int)SIDE, y + g->high, 0);  /* a line is a row higher than a cover */
 }
 
 /* -------------------------------------------------------------- lines -- */
@@ -445,13 +446,13 @@ static void tint_icon(void)
 {
     u32 c = tint(), theirs = lit(29u), is = c << 1 | theirs | 1u << 17;
     if (is == tinted) return;
-    picture(ICON_X + NUMBERED, ICON_Y, ICON_X + ICON_W, ICON_Y + NUMBERED); picture(ICON_X, ICON_Y + NUMBERED, ICON_X + ICON_W, ICON_Y + ICON_H);               /* not where the player's number is */
+    picture(NUMBERED, 0, ICON_W, NUMBERED); picture(0, NUMBERED, ICON_W, ICON_H);               /* not where the player's number is */
     const lamp_t *l = (const lamp_t *)(BLOB + V->lamps);
     for (u32 i = 0; theirs && i < V->nlamps; i++) if (l[i].which == 29u) stamp_lamp(&l[i], 0);
     tinted = is;
     for (int y = 0; c && y < ICON_H; y++)                       /* blue to white becomes this one to white */
         for (int x = y < NUMBERED ? NUMBERED : 0; x < ICON_W; x++) {
-            volatile u16 *o = L + (ICON_Y + y) * 800 + ICON_X + x;
+            volatile u16 *o = L + y * 800 + x;
             u32 light = *o >> 5 & 63u;
             *o = light <= ICON_BLUE ? (u16)c : mix((u16)c, 0xFFFF, (light - ICON_BLUE) * 15u / (63u - ICON_BLUE));
         }
@@ -466,9 +467,9 @@ static void title_paint(void)
     if (keys) no = PIC_SEARCH;
     const mark_name_t *m = mark_name(no), *c = !seen.first && !keys && R32(MODEW) == 2 && !category(no) && !source_level() ? mark_name(seen.chosen) : 0;
     char s[100];
-    int x = g->title, y0 = 62, y1 = 100, base = c ? g->under_base : g->title_base, text = x + 28, button = filter_button() != 0, end = button ? FUNNEL - 4 : g->title_end;
+    int x = g->title, y0 = 56, y1 = 94, base = c ? g->under_base : g->title_base, text = x + 28, button = filter_button() != 0, end = button ? FUNNEL - 4 : g->title_end;
     if (!m || !m->letter) m = 0, text = x;
-    fill(80, 60, button ? FUNNEL : 800, 101, back);
+    fill(74, 54, button ? FUNNEL : 800, 95, back);
     if (m) say_icon(g->small, no, x, base + 3, base - 17, y1, white, back);
     if (c) {
         *add_text(s, c->label) = 0;
@@ -504,12 +505,12 @@ static void cat_paint(u32 i, u32 number, u32 how)       /* how: 0, 1 it is in it
     const mark_name_t *m = number ? mark_name(number) : 0;
     fill(x0, e, x, e + 1, g->body);
     if (!m) { fill(x0, y, x, e, g->panel); return; }
-    fill(x0, y, x, y + 2, back);
-    fill(x0, y + 2, l, y + 30, back); fill(l + w, y + 2, x, y + 30, back);
-    say_icon(g->large, number, l, y + 29, y + 2, y + 30, ink, back);
+    fill(x0, y, x, y + 2, back);                            /* six rows free above the picture, six between it and its name, five under that */
+    fill(x0, y + 2, l, y + 28, back); fill(l + w, y + 2, x, y + 28, back);
+    say_icon(g->large, number, l, y + 27, y + 2, y + 28, ink, back);
     char s[16];
     *add_text(s, m->label) = 0;
-    say(g->labels, 1, (x0 + x) / 2, y + 38, x0, y + 30, x, e, ink, back, s);
+    say(g->labels, 1, (x0 + x) / 2, y + 37, x0, y + 28, x, e, ink, back, s);
 }
 
 static void bar_place(u32 top, u32 total)       /* how much of the list is seen, and where that is */
@@ -563,7 +564,7 @@ static void sort_paint(void)
 /* INFO: more about the chosen track, where SORT's window is, and its cover as large as the firmware has it */
 #define ART_WIDE 109
 #define ART_HIGH 117
-#define ART_SEEN 112                /* its rows beside three lines: they are not as high. A little of its top and its bottom is not seen then */
+#define ART_SEEN 115                /* its rows beside three lines: they are not as high. A little of its top and its bottom is not seen then */
 static void no_cover(int x, int y, int w, int h)        /* a note on a square, as in the lines */
 {
     const lists_t *g = lists();

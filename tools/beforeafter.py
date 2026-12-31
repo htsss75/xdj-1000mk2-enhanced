@@ -52,7 +52,7 @@ OPEN = (("perform", (712, 37), 250), ("browse", (165, 37), 250), ("tag-list", (2
         ("info", (433, 37), 250), ("link-info", (433, 37), 1500), ("menu", (567, 37), 250), ("utility", (567, 37), 1500),
         ("usb", (51, 262), 250), ("search", (165, 37), 1500), ("link", (51, 161), 250), ("rekordbox", (51, 60), 250))
 CLOSE = {1: (567, 37), 2: (165, 37), 3: (299, 37), 4: (433, 37), 6: (165, 37), 7: (712, 37)}      # by the screen's number
-OURS = {1: (762, 32), 2: (178, 32), 3: (397, 32), 4: (618, 32)}                                                  # and where that is on ours
+OURS = {1: (770, 26), 2: (173, 26), 3: (397, 26), 4: (624, 26)}                                                  # and where that is on ours
 SONGS, SEARCH, SORT_LINE = 0x83, 0x91, {"ARTIST": 3, "BPM": 5, "KEY": 7}
 STEPS = {"playing": ("lecture", "pause", "zoom", "doigt", "boucle"),
          "selector": ("boucle-choisie", "boucle-au-selecteur"),
@@ -201,7 +201,7 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
                 time.sleep(.6)
         if page:
             shot(page + "-changes")
-        deck.touch(35, 32)
+        deck.touch(27, 26)
         time.sleep(1)
 
     def playing():
@@ -278,7 +278,7 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
             time.sleep(wait)
         play(True)
         key("0x10:0x04", 1)                     # out of the loop
-        deck.touch(697, 32)
+        deck.touch(705, 26)
         time.sleep(1)
         pad(0, 2)
         time.sleep(2)
@@ -298,7 +298,7 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         shot("pads-effacer")
         deck.touch(46, 297)
         time.sleep(.5)
-        deck.touch(697, 32)
+        deck.touch(705, 26)
         time.sleep(1)
 
     def closed():
@@ -307,13 +307,32 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
     def screens():
         for name, spot, ms in OPEN:
             if build and name == "menu":        # ours opens under the three lines; its second line is what the original has there
-                deck.touch(762, 32, 150)
+                deck.touch(770, 26, 150)
                 time.sleep(.8)
                 shot("menu")
-                deck.touch(762, 32, 150)
+                deck.touch(770, 26, 150)
                 time.sleep(.8)
                 continue
-            until(lambda: tryui.original(*spot, ms), lambda: not closed(), name)
+            if build and name == "perform":     # pages of ours: the firmware goes on showing its playing screen, so they are opened by a finger on ours
+                deck.touch(705, 26, 150)
+                time.sleep(1.5)
+                shot(name)
+                deck.touch(46, 297)             # LOOP / JUMP
+                time.sleep(1.2)
+                shot("perform-beat-jump")
+                deck.touch(46, 297)
+                time.sleep(.6)
+                deck.touch(705, 26, 150)
+                time.sleep(1)
+                continue
+            if build and name == "link-info":
+                deck.touch(630, 26, 1500)
+                time.sleep(1.5)
+                shot(name)
+                deck.touch(27, 26, 150)
+                time.sleep(1)
+                continue
+            until(lambda: tryui.original(*spot, ms), lambda: not closed(), name)        # UTILITY is the original's on ours too
             time.sleep(1.5)
             shot(name)
             if name == "perform":
@@ -349,16 +368,16 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         turn(6)
         until(lambda: key("0x11:0x01", 3, 300), lambda: deck.peek(MODEW)[0] == 1, "loading a track")        # the other stick's goes on in an emergency loop
         play(True)
-        until(lambda: deck.touch(*((622, 32) if build else (433, 37))), lambda: deck.peek(MODEW)[0] == 4, "INFO of the track")
+        until(lambda: deck.touch(*((630, 26) if build else (433, 37))), lambda: deck.peek(MODEW)[0] == 4, "INFO of the track")
         time.sleep(2)
         shot("info-du-morceau")
-        until(lambda: deck.touch(*((618, 32) if build else (433, 37))), lambda: deck.peek(MODEW)[0] == 1, "the playing screen")
+        until(lambda: deck.touch(*((624, 26) if build else (433, 37))), lambda: deck.peek(MODEW)[0] == 1, "the playing screen")
         until(lambda: key("0x13:0x04", 1.5), lambda: deck.peek(MODEW)[0] == 2, "BROWSE")
         key("0x13:0x04", 3)                     # BACK
         shot("liste-premier-niveau")
 
         def colour(which):                      # the stick's: 0 none, 2 red
-            until(lambda: deck.touch(*((762, 32, 1000) if build else (567, 37))), lambda: deck.peek(POPUP)[0] & 8, "MENU")
+            until(lambda: deck.touch(*((770, 26, 1000) if build else (567, 37))), lambda: deck.peek(POPUP)[0] & 8, "MENU")
             turn(3 - line(1))
             key("0x11:0x01", 2, 300)
             turn(9 * (1 if which else -1))      # to one end, for it opens at the one that is chosen
@@ -377,7 +396,7 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         shot("liste-morceaux")
         turn(9)
         shot("liste-plus-loin")
-        info = (618, 32) if build else (433, 37)
+        info = (624, 26) if build else (433, 37)
         until(lambda: deck.touch(*info), lambda: deck.peek(KIND)[0] == 6, "INFO")
         time.sleep(2)
         shot("liste-info")
@@ -389,13 +408,13 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
             deck.touch(710, 140)                # MASTER PLAYER
             time.sleep(3)
             shot("filtre-page")
-            deck.touch(35, 32)
+            deck.touch(27, 26)
             time.sleep(1.5)
             shot("filtre-liste")
             deck.touch(750, 80)
             time.sleep(2)
         for by, step in (("ARTIST", "liste-par-artiste"), ("BPM", "liste-par-bpm"), ("KEY", "liste-par-tonalite")):
-            until(lambda: deck.touch(762, 32, 1000) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
+            until(lambda: deck.touch(770, 26, 1000) if build else deck.touch(567, 37), lambda: deck.peek(POPUP)[0] & 8, "MENU")
             time.sleep(1)
             if by == "ARTIST":
                 shot("liste-tri")
@@ -453,8 +472,11 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         key("0x13:0x04", 4, 300)                # USB
         if name:
             shot(name + "-liste")
-        socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", deck.KEYPORT))
-        time.sleep(1.5)
+        line = lambda: [r for r in range(1, 8) if deck.peek(0x0DA77E0C + 0x220 * r - 0x1C)[0] & 8]
+        while (at := line()) != (album := [r for r in range(1, 8) if deck.peek(0x0DA77E0C + 0x220 * r - 0x14)[0] & 255 == 0x82]):
+            if at and album:
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:%d:0:rot" % (1 if at < album else 255), ("127.0.0.1", deck.KEYPORT))
+            time.sleep(1.5)
         for _ in range(3):                      # albums, the first one, its first track
             key("0x11:0x01", 3, 300)
         time.sleep(4)
@@ -592,7 +614,7 @@ def linked(build, out, folder, covers, parts, light):
         time.sleep(1)
         tabs = [design.build_page(i) for i in range(len(design.TABS))]
         tab, spot = next((i, h[4:8]) for i, p in enumerate(tabs) for h in p.hits if h[11] == 4 and h[12:14] == (design.SETTINGS[name], value))
-        for x0, y0, x1, y1 in (next(h[4:8] for h in tabs[0].hits if h[11] == 4 and h[12:14] == (design.SETTINGS["tab"], tab)), spot, (35, 32, 35, 32)):
+        for x0, y0, x1, y1 in (next(h[4:8] for h in tabs[0].hits if h[11] == 4 and h[12:14] == (design.SETTINGS["tab"], tab)), spot, (27, 26, 27, 26)):
             one.touch((x0 + x1) // 2, (y0 + y1) // 2)
             time.sleep(1)
 
@@ -610,10 +632,10 @@ def linked(build, out, folder, covers, parts, light):
 
     def cards():
         together(0)
-        one.touch(*((622, 32, 1500) if build else (433, 37, 1500)))       # INFO, held
+        one.touch(*((630, 26, 1500) if build else (433, 37, 1500)))       # INFO, held
         time.sleep(6)
         one.shot(os.path.join(out, "page-link-info.png"))
-        one.touch(*((35, 32) if build else (433, 37)))
+        one.touch(*((27, 26) if build else (433, 37)))
         time.sleep(1.5)
 
     def shift():
@@ -648,7 +670,7 @@ def linked(build, out, folder, covers, parts, light):
             swap_track(folder, covers, two)
         time.sleep(6)
         if build:                               # it is a line of the menu there
-            one.touch(762, 32, 150)
+            one.touch(770, 26, 150)
             time.sleep(.5)
         one.touch(*((672, 139) if build else (51, 161)))
         time.sleep(3)

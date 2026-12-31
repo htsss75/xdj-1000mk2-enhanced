@@ -24,7 +24,7 @@
  * skip rows at its top left out, become 4. small: w * h colours */
 typedef struct { u32 player, id, tries, when; u8 asked, there, drawn, w, h, by, skip; s16 x, y; u16 *small; } art_t;
 static u16 cover_small[40 * 41];
-static art_t cover = {.w = 40, .h = 41, .by = 11, .skip = 2, .x = 70, .y = 12, .small = cover_small};
+static art_t cover = {.w = 40, .h = 41, .by = 11, .skip = 2, .x = 62, .y = 6, .small = cover_small};
 static struct { u32 player, id, count; volatile u32 again; } wanted;       /* the cover's name: player (the low byte), device and kind in one word; 0 = the track has none. again, count: a new track, and from another stick the same name is another cover */
 
 /* in the interface's task. line: {kind, name (2 words), u16 length, text}; the first is the header's own */

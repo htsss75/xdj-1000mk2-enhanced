@@ -19,7 +19,7 @@ PACKED, TRACKNO, SYNC, GRID, PLAYBPM = 0x0D737C88, 0x0E3413C4, 0x0D5AE918, 0x0E3
 COVERS, NEXT, COUNT = 0x157F905C, 0x7818, 512               # the firmware's store of decoded covers
 AUTO, NOTE, WHEEL = 0, 1, 2
 ALBUM = ("Glass Harbour", "Midnight Drive")
-COVER = slice(12, 53), slice(70, 110)
+COVER = slice(6, 47), slice(62, 102)
 
 # the wheel DJs use: hour, minor (A), major (B)
 CAMELOT = [(1, "Ab", "B"), (2, "Eb", "F#"), (3, "Bb", "Db"), (4, "F", "Ab"), (5, "C", "Eb"), (6, "G", "Bb"), (7, "D", "F"),
