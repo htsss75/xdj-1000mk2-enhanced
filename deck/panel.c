@@ -127,6 +127,7 @@ static void report(u32 now, u32 none)
     drive_all(now, loop_key(now));
     past_step(now);
     menu_step(now);
+    info_back(now);
     menu_key(now);
     vinyl_knob();
 }

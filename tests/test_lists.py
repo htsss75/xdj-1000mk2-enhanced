@@ -347,6 +347,41 @@ def test_artist_and_time(browse, look, layout):
         choose(browse, layout, 0, "artists")
 
 
+@pytest.mark.parametrize("close", [INFO, BACK], ids=["info", "back"])
+def test_info_where_no_track_is_chosen(browse, look, close):
+    """on a category or a playlist INFO is that of the loaded track, and leads back to the same line; the playing screen on the way is not seen"""
+    assert browse.u32(LENMS)
+    turn(browse, 2 - cursor(browse))
+    time.sleep(.6)
+    was, seen = (name(browse), cursor(browse)), []
+
+    def goes_to(mode, spot):
+        browse.touch(*spot, 100)
+        t = time.time()
+        while time.time() - t < 6:
+            s = browse.screen()
+            seen.append((s[look.wave[1]:look.wave[3], PLAYHEAD - 1:PLAYHEAD + 1] == 0xFFFF).all())        # the playhead
+            if browse.u32(MODEW) == mode and time.time() - t > 1:
+                return
+        pytest.fail(f"not {mode}: {browse.u32(MODEW)}")
+    goes_to(4, INFO)
+    browse.wait(lambda: browse.u32(KIND) == 8 and text(browse, 1) in TITLES, "INFO of the loaded track", 4)
+    time.sleep(.5)
+    assert lamp(browse.screen(), look, "info")
+    goes_to(2, close)
+    browse.wait(lambda: (name(browse), cursor(browse)) == was, "the list as it was", 4)
+    time.sleep(.5)
+    assert not any(seen) and len(seen) > 8 and not lamp(browse.screen(), look, "info")
+    if close == INFO:                                       # a list of playlists; and the second time as the first
+        browse.touch(*category(PLAYLIST), 150)
+        browse.wait(lambda: name(browse) == "PLAYLIST", "the playlists", 5)
+        time.sleep(.6)
+        goes_to(4, INFO)
+        goes_to(2, INFO)
+        browse.wait(lambda: name(browse) == "PLAYLIST", "the playlists again", 4)
+        assert not any(seen)
+
+
 def test_more_about_a_track(browse, look):
     """INFO: a panel about the chosen track, over the columns. It goes along with the cursor, and a finger on it does nothing"""
     open_tracks(browse)

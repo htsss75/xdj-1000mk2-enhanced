@@ -37,6 +37,8 @@
 #define REKORDBOX_Y 60
 #define MENU_X    567               /* and its MENU, for us the three lines: opens a window, and closes it */
 #define MENU_Y    37
+#define BROWSE_X  165               /* the buttons that open a list, and close it, */
+#define TAGS_X    299
 #define INFO_X    433               /* and INFO, which closes it too. BACK does not on the original: here it does */
 #define INFO_Y    37
 #define SETTLED   130u              /* ms: so long after a step the cursor is where it is going */

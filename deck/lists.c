@@ -127,6 +127,8 @@ static int rating(void) { return card_open() && R32(TEXT(0, chosen_line(0)) - CH
 static int info_open(void) { return R32(MODEW) - 2u < 2u && !sorting() && !typing() && R32(KIND) - 6u < 2u; }
 static u32 line_count(void) { return TOTALOF(window()); }
 static u32 line_top(void) { return TOPOF(window()); }
+/* INFO has nothing to tell of the chosen line, a category or a playlist: on the original the button does nothing then */
+static int nothing_told(void) { return R32(MODEW) - 2u < 2u && !window() && !typing() && (!R32(KIND) || !R32(TOTAL)); }
 static int source_level(void) { u32 n = picture_no(0, 0); return n == PIC_SOURCES || n == PIC_SOURCE_1 || n - PIC_SOURCE_2 < 4u || n == PIC_SOURCE_3; }
 static int first_level(void) { return R32(MODEW) == 2 && !typing() && category(picture_no(0, 1)); }
 static int nowhere(void)            /* LINK or rekordbox, and no stick or library chosen, or none there: it has no categories */

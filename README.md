@@ -157,6 +157,7 @@ The right-hand column is what I saw on a real XDJ-1000MK2 with the first version
 | The tracks you loaded before, one tap away on the deck screen | ✅ | ✅ |
 | More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⚠️ |
 | Full page of information about the track you play, with a large cover. Tap its artist, album or key to see what else there is | ✅ | ⚠️ |
+| INFO opens that page from the lists too, when you are on a category, an artist or a playlist | ✅ | ⏳ |
 | Track filter: show only the tracks with this BPM, key, rating or colour. One button turns it on or off, hold it to choose | ✅ | ✅ |
 | Find tracks that match the master player's BPM and key, and keep following it | ✅ | ⏳ |
 | Library opens by itself when you plug in a stick, unless a track is loaded | ✅ | ⏳ |

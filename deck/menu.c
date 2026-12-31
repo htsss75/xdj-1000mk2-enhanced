@@ -13,13 +13,18 @@
  * when the three lines are held there: nothing else on the player empties a history. While such a window is up they are
  * the original's MENU, which closes it.
  *
- * While it is up a list under it stands still, a lamp that lights up under it is painted over again, and the waveforms go
- * around it (wave.c). All that is done before the picture goes to the display: nothing flickers, and it costs next to nothing. */
+ * While the menu is up a list under it stands still, a lamp that lights up under it is painted over again, and the waveforms go
+ * around it (wave.c). All that is done before the picture goes to the display: nothing flickers, and it costs next to nothing.
+ *
+ * INFO in a list tells about the chosen track. Where that line is none, a category or a playlist, the original's button does
+ * nothing: here it opens INFO of the loaded track, which is a screen that only the playing screen leads to. So the way goes
+ * through that one, and back the same way when INFO is closed. The list stays on the display meanwhile, for less than half a second. */
 #define M_UTILITY   1u              /* the lines, as in design.py; 0 the square with the cross */
 #define M_LINK      2u
 #define M_REKORDBOX 3u
 #define M_PREVIOUS  4u
 #define M_THEIRS    5u              /* the original's menu of a list */
+#define M_INFO      6u              /* no line of it: INFO of the loaded track, from a list */
 #define IN_UTILITY  6u              /* MODEW */
 #define SHORT_WAY   3000u           /* ms: if it is not done by then it will not be */
 #define LIT         0x1BBDu         /* a line with a finger on it */
@@ -29,6 +34,7 @@ static struct {
     u32 left;                       /* the original's button that closes a list is pressed: since when */
     u32 pressed;                    /* MENU is: since when */
     u32 there;                      /* since when it is the playing screen */
+    u32 back;                       /* INFO was opened from this list, 2 or 3: it leads back there */
 } menu;
 
 static const page_t *menu_sheet(void) { return (const page_t *)(BLOB + B->menu); }
@@ -71,6 +77,29 @@ static const hit_t *menu_move(const hit_t *h, int x, int y)
     return 0;
 }
 
+/* ---- INFO of the loaded track, from a list */
+#define SETTLES 200u                /* ms: so long it is the playing screen before a button of it is pressed */
+static int passing(void) { return R32(MODEW) == 1u && !window() && (menu.does == M_INFO || menu.back); }
+
+static void info_from_list(void)
+{
+    u32 from = R32(MODEW);
+    if (menu.does) return;
+    menu_choose(M_INFO);
+    menu.back = from;
+}
+
+static void info_back(u32 now)      /* with every report of the panel */
+{
+    u32 m = R32(MODEW);
+    if (menu.does || !menu.back) return;
+    if (m == 4u) { menu.there = now; menu.pressed = 0; return; }        /* it is up */
+    if (m != 1u || now - menu.there > 1000u) { menu.back = 0; return; }
+    if (menu.pressed || now - menu.there < SETTLES || pen) return;
+    press_at(menu.back == 3u ? TAGS_X : BROWSE_X, INFO_Y, now);
+    menu.pressed = now ? now : 1;                           /* once: BROWSE that is held is SEARCH */
+}
+
 static void page_utility(void) { page_want = 0; menu_choose(M_UTILITY); }       /* a button on SHORTCUT */
 
 static void menu_step(u32 now)      /* with every report of the panel */
@@ -80,7 +109,10 @@ static void menu_step(u32 now)      /* with every report of the panel */
     if (now - menu.since > SHORT_WAY || m == IN_UTILITY) { menu.does = menu_want = 0; return; }
     if (pen) return;                                        /* the finger is still there */
     if (!now) now = 1;
-    if (menu.does == M_THEIRS) {
+    if (menu.does == M_INFO && m == 4u) {
+        menu.does = 0;
+        menu.there = now;
+    } else if (menu.does == M_THEIRS) {
         press_at(MENU_X, MENU_Y, now);
         menu.does = 0;
     } else if (menu.does == M_LINK || menu.does == M_REKORDBOX) {
@@ -96,12 +128,12 @@ static void menu_step(u32 now)      /* with every report of the panel */
     } else if (m != 1u) {                                   /* the buttons that close what is up: BROWSE, TAG LIST, INFO */
         menu.there = now;
         if (menu.left && now - menu.left < 700u) return;
-        if (m - 2u < 3u) press_at(m == 2u ? 165 : m == 3u ? 299 : INFO_X, INFO_Y, now);
+        if (m - 2u < 3u) press_at(m == 2u ? BROWSE_X : m == 3u ? TAGS_X : INFO_X, INFO_Y, now);
         menu.left = now;
     } else if (window()) {
         menu.does = menu_want = 0;
-    } else if (now - menu.there > 250u && (!menu.pressed || now - menu.pressed > 1000u)) {
-        press_at(MENU_X, MENU_Y, now);
+    } else if (now - menu.there > (menu.does == M_INFO ? SETTLES : 250u) && (!menu.pressed || now - menu.pressed > 1000u)) {
+        press_at(menu.does == M_INFO ? INFO_X : MENU_X, MENU_Y, now);
         menu.pressed = now;
     }
 }

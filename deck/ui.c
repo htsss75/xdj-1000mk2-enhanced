@@ -166,6 +166,7 @@ static inline __attribute__((always_inline)) u32 screen_now(void)
 static u32 screen(void) { return screen_now(); }
 static int typing(void) { return R32(KEYBOARD) == 1u && R32(MODEW) == 2u; }        /* SEARCH: the keyboard is the firmware's, what is above it ours */
 static int active(void) { return screen() == 1u; }
+static int passing(void);           /* the playing screen is only on the way from a list to INFO, or back */
 #include "pace.c"
 
 /* ------------------------------------------------------------- painting -- */
@@ -737,7 +738,7 @@ static void list(u32 req)
         if (i + len > n) return;
         if (op == 0x18 && w[i + 1] == 0x4Cu) from = w[i + 2];
         if (op == 0x82) {
-            if (w[i + 2] == 0x01F8008Fu && ui_page && !ARE_PADS(ui_page)) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
+            if (w[i + 2] == 0x01F8008Fu && (up || (ui_page && !ARE_PADS(ui_page)))) { for (u32 k = 0; k < len; k++) w[i + k] = NOP; continue; }
             if (w[i + 2] == 0x01F8008Fu && wave.ring) { wave_show(req, w, i, n); return; }
             if (up && !overview(&w[i]) && w[i + 2] != 0x0210002Bu && w[i + 2] != 0x032001E0u && !boxed(&w[i])) {      /* covers and bars of the original's lists */
                 for (u32 k = 0; k < len; k++) w[i + k] = NOP;
@@ -793,7 +794,13 @@ static void flush(u32 now, u32 req)
         kept_back = 1;
         return;
     }
-    if (composes(req)) { ui_count[0]++; wave_track(); paint(now - 1u); }
+    if (composes(req)) {
+        static u32 waited;
+        ui_count[0]++;
+        wave_track();
+        if (passing()) waited = 1;              /* the list stays on the display, see menu.c */
+        else { if (waited) waited = painted = 0; paint(now - 1u); }
+    }
     list(req);
 }
 

@@ -41,6 +41,8 @@ static int pressing(int *x, int *y);
 static int window(void);
 static const hit_t *menu_open(const hit_t *h), *menu_down(int x, int y), *menu_move(const hit_t *h, int x, int y);         /* see menu.c */
 static void menu_choose(u32 what);
+static int nothing_told(void);                              /* see lists.c */
+static void info_from_list(void);                           /* see menu.c */
 static const hit_t *late;           /* a button that was left before it opened a page: pressed for the firmware now */
 
 static const hit_t aside = {.kind = SPOT, .x = 400, .y = 240};          /* nothing of the original's is there */
@@ -65,7 +67,10 @@ static void touched(u32 xs, u32 ys)
     int px = *x, py = *y;
     if (px <= 0 || px >= 800 || py <= 0 || py >= 480) {
         const hit_t *h = held;
-        if (pen && h && h->kind == SPOT && h->byte) { late = h; down = R32(CLOCK); }
+        if (pen && h && h->kind == SPOT && h->byte) {
+            if (nothing_told() && R32(TRACKID)) info_from_list();       /* that of the loaded track then */
+            else { late = h; down = R32(CLOCK); }
+        }
         if (pen && h && h->kind == LIST) tip_up();
         if (pen && h && h->kind == FILTERS && h->byte == F_FUNNEL) filter_tap();
         if (pen && h && h->kind == THREE && h->byte) menu_choose(h->byte);
@@ -89,6 +94,7 @@ static void touched(u32 xs, u32 ys)
         pen = 2;
         u32 said = message();
         if (said && said != closed) { closed = said; held = &aside; h = end; }
+        if (passing()) h = end;                 /* what is seen are not the buttons of this screen */
         if (menu_want && h < end) { held = menu_down(px, py); h = end; }
         for (; h < end; h++) {
             if (px < h->area[0] || px >= h->area[2] || py < h->area[1] || py >= h->area[3]) continue;
