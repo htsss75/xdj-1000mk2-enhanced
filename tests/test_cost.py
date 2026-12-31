@@ -13,9 +13,9 @@ from test_screen import lamp
 from test_wave import choose, play
 
 PICTURE = 3_300_000
-OURS, UNCACHED = 63_000, 1_200  # our code alone (58,200 and 950; RGB 59,900, PERFORM 61,000): instructions, memory accesses past the cache,
+OURS, UNCACHED = 66_000, 1_200  # our code alone (60,200 and 970; RGB and PERFORM 62,200, the menu 63,300): instructions, memory accesses past the cache,
                                 # from the cue point on; up to 68,000 where the music is louder. 5,300 are the way out of a mistake, rescue.c
-LINKED = 64_000                 # and with another player's waveform above ours (61,400)
+LINKED = 68_000                 # and with another player's waveform above ours (63,000), or its beats (65,900): 1,100 more than before the letters of E3, which are larger
 
 
 def measured(seconds, limit, run=None):
