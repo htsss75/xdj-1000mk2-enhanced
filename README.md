@@ -12,16 +12,13 @@ Same buttons, same rekordbox sticks.
 
 ![The new deck screen while a track plays, with the waveform of the other player above it](docs/playing.gif)
 
-![Status: experimental](https://img.shields.io/badge/status-experimental-orange)
 ![Player: XDJ-1000MK2](https://img.shields.io/badge/player-XDJ--1000MK2-blue)
 ![Firmware: 1.45](https://img.shields.io/badge/firmware-1.45-blue)
 
 </div>
 
-> [!WARNING]
-> **This is an experimental version.** It started in an emulator, a computer program that imitates the player, and has been running on one real XDJ-1000MK2 since December 30, 2026. One player and one evening are not much, and **there is nothing to download yet**. Please don't plan a gig around it!
->
-> How it will go is already written down: **[Install, update, go back](docs/INSTALL.md)**.
+> [!NOTE]
+> It has been running on a real XDJ-1000MK2 since December 30, 2026, one player so far. **There is nothing to download yet.** How it will go is already written down: **[Install, update, go back](docs/INSTALL.md)**.
 
 ## Before and after
 
@@ -151,40 +148,40 @@ The right-hand column is what I saw on a real XDJ-1000MK2 with the first version
 | Tap a track to choose it, tap it again to load it | ✅ | ✅ |
 | Whole covers next to the tracks, instead of a slice | ✅ | ✅ |
 | BPM and key in columns of their own, in every list of tracks | ✅ | ✅ |
-| Keys that match the track you are playing, in green | ✅ | ⚠️ |
+| Keys that match the track you are playing, in green | ✅ | ✅ |
 | Touch "BPM" or "Key" above a list to sort by it, touch it again to go back | ✅ | ⏳ |
-| Artist and length of the tracks as extra columns, if you want them | ✅ | ⚠️ |
+| Artist and length of the tracks as extra columns, if you want them | ✅ | ✅ |
 | Search results in the same look, with artist, BPM and key | ✅ | ✅ |
 | The tracks you loaded before, one tap away on the deck screen | ✅ | ✅ |
-| More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ⚠️ |
-| Full page of information about the track you play, with a large cover. Tap its artist, album or key to see what else there is | ✅ | ⚠️ |
-| INFO opens that page from the lists too, when you are on a category, an artist or a playlist | ✅ | ⏳ |
+| More details about a track while you browse: artist, length, BPM, key, rating, genre, comment and a large cover | ✅ | ✅ |
+| Full page of information about the track you play, with a large cover. Tap its artist, album or key to see what else there is | ✅ | ✅ |
+| INFO opens that page from the lists too, when you are on a category, an artist or a playlist | ✅ | ✅ |
 | Track filter: show only the tracks with this BPM, key, rating or colour. One button turns it on or off, hold it to choose | ✅ | ✅ |
-| Find tracks that match the master player's BPM and key, and keep following it | ✅ | ⏳ |
-| Library opens by itself when you plug in a stick, unless a track is loaded | ✅ | ⏳ |
+| Find tracks that match the master player's BPM and key, and keep following it | ✅ | ✅ |
+| Library opens by itself when you plug in a stick, unless a track is loaded | ✅ | ✅ |
 
 ### Settings, sticks and files
 
 | Feature | Works in the emulator | Works on the real device |
 |---|:---:|:---:|
 | Touch buttons that light up under your finger | ✅ | ✅ |
-| exFAT sticks, with hot cues and memory points saved to them | ✅ | ⏳ |
+| exFAT sticks, with hot cues and memory points saved to them | ✅ | ✅ |
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ✅ |
-| Nearly all the settings of UTILITY on that page, under three tabs | ✅ | ⏳ |
+| Nearly all the settings of UTILITY on that page, under three tabs | ✅ | ✅ |
 | A menu under the three lines at the top right, like on the CDJ-1500X: UTILITY, LINK, REKORDBOX and LOAD PREVIOUS TRACK | ✅ | ✅ |
 | Light theme: light panels and lists, for daylight. The waveforms stay on black | ✅ | ✅ |
 | The USB icon in the colour you gave your stick in rekordbox | ✅ | ✅ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ✅ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ✅ |
-| Your own start-up picture, up to 800 × 356 | ✅ | ⏳ |
+| Your own start-up picture, up to 800 × 356 | ✅ | ✅ |
 | A way back at any time: hold SHORTCUT while the player starts, and the original screens stay until you switch it off | ✅ | ⏳ |
-| A way back for good: the official 1.45 update installs over this one like any other, even after an installation that was cut short | ✅ | ⏳ |
-| More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ⏳ |
-| If this firmware ever makes a mistake, the music plays on: the player goes back to the original screens by itself instead of freezing | ✅ | ⏳ |
-| Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ⏳ |
+| A way back for good: the official 1.45 update installs over this one like any other, even after an installation that was cut short | ✅ | ✅ |
+| More WAV files: the "extensible" kind that many programs write, and the player normally refuses | ✅ | ✅ |
+| If this firmware ever makes a mistake, the music plays on: the player goes back to the original screens by itself instead of freezing | ✅ | ✅ |
+| Damaged rekordbox files on a stick can no longer freeze the player: the track plays, without its waveform or cues | ✅ | ✅ |
 | A rare hiccup after which the player refuses every track, or stays at "Now loading", until you switch it off is caught: the track loads | ✅ | ⏳ |
-| Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ⏳ |
-| **An update you can install** | ⬜ | ⬜ |
+| Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ✅ |
+| **An update you can install** | ✅ | ✅ |
 
 The three lines at the top right open a small menu, like on the CDJ-1500X: UTILITY, LINK for the stick in another player, REKORDBOX for a computer, and LOAD PREVIOUS TRACK. The track stays in view behind it. TAG LIST is at the top of the lists. In a list, hold them for the original's own menu: sorting, deleting a playlist or a history, the colour of the stick. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
