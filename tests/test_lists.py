@@ -14,8 +14,8 @@ from test_screen import lamp
 
 MASTER = 0x0E341408                                     # who else is the tempo master, 0 nobody
 TOTAL, TOP, POPUP, KIND, KEYBOARD = 0x0DA77DE8, 0x0DA77DEC, 0x0DA77D90, 0x0DA77D94, 0x0DA77DB0
-ARTIST, ALBUM, SONGS, KEYS, PLAYLIST, HISTORY, SEARCH = 0x81, 0x82, 0x83, 0x8B, 0x84, 0x95, 0x91       # the categories of this stick, in order
-CATEGORIES = [ARTIST, ALBUM, SONGS, KEYS, PLAYLIST, HISTORY, SEARCH]
+ARTIST, ALBUM, SONGS, KEYS, PLAYLIST, HISTORY, SEARCH = 0x81, 0x82, 0x83, 0x8B, 0x84, 0x95, 0x91       # the categories of this stick
+CATEGORIES, MATCHING = [PLAYLIST, ARTIST, SONGS, SEARCH, ALBUM, KEYS, HISTORY], 0xAA             # the first four are put there by us; the stick has ARTIST, ALBUM, TRACK, KEY, PLAYLIST, HISTORY, SEARCH
 H_NOTE, FOLDER, KEY, PERSON, USB, TICK, RATING = 0x2F, 0x35, 0x0F, 0x07, 0x54, 0x5E, 0x3B
 TITLES = ["Glass Harbour", "Midnight Drive", "Night Bus", "Slow Burner With A Rather Long Title"]
 ON_STICK = {"Glass Harbour": ("134.0", "8A"), "Midnight Drive": ("128.0", "F#m"), "Night Bus": ("140.0", "12B"), "Slow Burner With A Rather Long Title": ("122.0", "Eb")}
@@ -187,7 +187,10 @@ def turn(player, n):
 def test_the_first_level(browse, look):
     """the categories are the list then, and what is in the one the cursor is on is seen beside them"""
     turn(browse, -10)
-    browse.wait(lambda: cursor(browse) == 0 and "Test Artist One" in [text(browse, r, 1) for r in range(1, 4)], "ARTIST", 5)
+    browse.wait(lambda: cursor(browse) == 0, "the first category", 5)
+    assert [browse.u16(CELL + 0x220 * r - 0x14) for r in range(1, 8)] == CATEGORIES         # the firmware's own list is in this order: so the selector is too
+    turn(browse, 1)
+    browse.wait(lambda: cursor(browse) == 1 and "Test Artist One" in [text(browse, r, 1) for r in range(1, 4)], "ARTIST", 5)
     artists = [text(browse, r, 1) for r in range(1, 4)]
     assert set(artists) == {"Test Artist One", *coverstick.ARTIST.values()}
     shows(browse, look.categories(CATEGORIES, ARTIST, True), look.list_title("USB", USB), look.list_head("Artist"), look.list_bar(0, 0),
@@ -525,7 +528,7 @@ def test_it_closes(card, how):
         open_card(card)
 
 
-def test_a_finger_on_it(card):
+def test_a_finger_on_it(card, look):
     """the first touch chooses, the second opens, as a push of the selector does"""
     card.touch(*line(2), 120)
     card.wait(lambda: cursor(card) == 1, "the artist's line", 3)
@@ -535,6 +538,20 @@ def test_a_finger_on_it(card):
     assert card.u32(MODEW) == 4 and cursor(card) == 1
     card.touch(*line(2), 120)
     card.wait(lambda: card.u32(MODEW) == 2 and name(card) == "Test Artist One", "the artist's albums", 5)
+    time.sleep(.6)
+    shows(card, look.categories(CATEGORIES, ARTIST), look.list_title("Test Artist One", PERSON, above="ARTIST"))
+    first_level(card)                                       # ARTIST is the firmware's first line now, PLAYLIST above it: the column begins with that one all the same
+    time.sleep(.6)
+    assert card.u32(TOP) == CATEGORIES.index(ARTIST) == 1
+    shows(card, look.categories(CATEGORIES, ARTIST, True))
+    for by, at in ((6, 7), (-4, 3)):                        # further down it goes with the cursor, and back
+        turn(card, by)
+        card.wait(lambda: cursor(card) == at, "the cursor there", 4)
+        time.sleep(.6)
+        seen = CATEGORIES if at < 7 else [*CATEGORIES, MATCHING][1:]
+        shows(card, look.categories(seen, [*CATEGORIES, MATCHING][at], True))
+    open_tracks(card)
+    shows(card, look.categories(CATEGORIES, SONGS))
 
 
 def test_the_stars(card, look):
@@ -762,7 +779,7 @@ def test_search(browse, look):
     browse.touch(*category(SEARCH), 150)
     browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)
     time.sleep(1)
-    shows(browse, look.categories(CATEGORIES[2:], SEARCH, rows=5), look.list_bar(0, 0, 5))
+    shows(browse, look.categories(CATEGORIES[:5], SEARCH, rows=5), look.list_bar(0, 0, 5))
     keyboard = browse.screen()[325:]
     typed([N, I, G, H], 2)
     shows(browse, look.list_title("NIGH|", SEARCH), look.list_head("Results   1 / 2", *columns), look.list_bar(0, 2, 5), *found("Midnight Drive", "Night Bus", at="Midnight Drive"))
@@ -797,8 +814,8 @@ def test_search(browse, look):
 
 
 def test_out_of_a_search(browse, look, layout):
-    """by a category, by BACK and by the buttons at the top. The third place has the fifth category there"""
-    for spot, there in ((category(CATEGORIES[2]), lambda: browse.u32(MODEW) == 2 and browse.u32(KEYBOARD) != 1), (BACK, lambda: browse.u32(KEYBOARD) != 1), (WAVEFORM, lambda: browse.u32(MODEW) == 1)):
+    """by a category, by BACK and by the buttons at the top"""
+    for spot, there in ((category(PLAYLIST), lambda: browse.u32(MODEW) == 2 and browse.u32(KEYBOARD) != 1), (BACK, lambda: browse.u32(KEYBOARD) != 1), (WAVEFORM, lambda: browse.u32(MODEW) == 1)):
         browse.wait(lambda: browse.u32(MODEW) == 2, "a list", 4)
         browse.touch(*category(SEARCH), 150)
         browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)

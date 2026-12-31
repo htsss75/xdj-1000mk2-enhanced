@@ -147,6 +147,7 @@ The right-hand column is what I saw on a real XDJ-1000MK2 with the first version
 | New look for the track lists | ✅ | ✅ |
 | Scroll with a finger, or jump with the bar at the side | ✅ | ✅ |
 | Artists, albums, tracks, keys, playlists and more one touch away from any list | ✅ | ✅ |
+| Playlists, artists, tracks and search always come first there, then the rest in the order you gave your stick in rekordbox | ✅ | ⏳ |
 | Tap a track to choose it, tap it again to load it | ✅ | ✅ |
 | Whole covers next to the tracks, instead of a slice | ✅ | ✅ |
 | BPM and key in columns of their own, in every list of tracks | ✅ | ✅ |

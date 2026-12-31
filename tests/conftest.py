@@ -306,12 +306,13 @@ class Deck:
 
         if not (self.u32(MODEW) == 2 and self.title() == "USB"):        # a list was open: it is there already, BROWSE closes it
             press("0x13:0x04", lambda: self.title() == "USB", "list of the stick", 5)
-        for _ in range(12):                                 # to ALBUM, the second one. While the list fills, turns are lost
-            if self.chosen() == [2] and (time.sleep(.5) or self.chosen() == [2]):
+        for _ in range(16):                                 # to ALBUM: the original has it elsewhere than we. While the list fills, turns are lost
+            at, album = self.chosen(), [r for r in range(1, 8) if self.u16(CELL + 0x220 * r - 0x14) == 0x82]
+            if at and at == album and (time.sleep(.5) or self.chosen() == at):
                 break
-            if self.chosen() == [1]:
-                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:1:0:rot", ("127.0.0.1", self.d.KEYPORT))
-            time.sleep(1)
+            if at and album:
+                socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"0x0e:%d:0:rot" % (1 if at < album else 255), ("127.0.0.1", self.d.KEYPORT))
+            time.sleep(.6)
         press("0x11:0x01", lambda: self.title() == "\u3010ALBUM\u3011", "albums")
         press("0x11:0x01", lambda: self.title() == "Lab Tests", "tracks")
         press("0x11:0x01", lambda: self.u32(MODEW) == 1, "track")

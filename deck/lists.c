@@ -40,6 +40,10 @@
 #define PIC_PLAIN    0x63u
 #define PIC_BEFORE   0x24u
 #define PIC_SEARCH   0x91u
+#define PIC_ARTIST   7u             /* one of them, */
+#define PIC_ALBUM    2u
+#define PIC_ARTISTS  0x81u          /* and the category */
+#define PIC_ALBUMS   0x82u
 #define TYPED 41u                   /* a field_t's src for a text that may be cut */
 
 #define FUNNEL 714                  /* on the right of the list's name, from here on: TRACK FILTER, when it can be used */
@@ -62,6 +66,7 @@ static struct {
     u8 cats[LINES];                 /* the categories that were seen last, 0 none */
     u8 chosen;                      /* the one it is in */
     u8 first;                       /* it is the level of the categories itself */
+    u8 leads;                       /* the picture of the line chosen on INFO of the loaded track, until it is known where that led */
     u8 tracks;
     u8 sorting;                     /* a window is over it: SORT, or another one of its menu */
     u8 past;                        /* the tracks that were loaded before: the window over the playing screen, as a list */
@@ -499,6 +504,32 @@ static void title_step(void)
     if (seen.title != h) { seen.title = h; title_paint(); }
 }
 
+/* Playlists, artists, tracks and SEARCH come first (the user's wish), then the others as rekordbox has put them on the stick. The firmware
+ * asks its database for one category after the other and makes the first level of the list of them. Here all are taken at once and
+ * handed on in our order: so the column, the list and the selector go the same way, for a linked player that looks at this stick
+ * as well. The names' numbers are the same on every stick. Nothing is written to it */
+#define NEXT_CATEGORY ((u32 (*)(u32, u32, u16 *, u16 *))0x09366A22u)    /* (is it the first, stick, what it leads to, its name's number): 0 = there is one */
+u32 ui_category(u32 first, u32 stick, u16 *what, u16 *name)
+{
+    static const u8 FIRST[] = {17, 2, 4, 20};       /* PLAYLIST, ARTIST, TRACK, SEARCH */
+    static struct { u16 what, name; u32 rank; } all[40];
+    static u32 count, next, ours;
+    if (first) {
+        ours = ui_on == 1u;
+        count = next = 0;
+        for (u16 w, n; ours && count < sizeof all / sizeof *all && !NEXT_CATEGORY(!count, stick, &w, &n); count++) {
+            u32 rank = 0, i = count;
+            while (rank < sizeof FIRST && FIRST[rank] != n) rank++;
+            for (; i && all[i - 1u].rank > rank; i--) all[i] = all[i - 1u];
+            all[i].what = w; all[i].name = n; all[i].rank = rank;
+        }
+    }
+    if (!ours) return NEXT_CATEGORY(first, stick, what, name);
+    if (next >= count) return ~0u;
+    *what = all[next].what; *name = all[next++].name;
+    return 0;
+}
+
 static void cat_paint(u32 i, u32 number, u32 how)       /* how: 0, 1 it is in it, 2 the cursor is on it */
 {
     const lists_t *g = lists();
@@ -677,6 +708,31 @@ static void card_art(void)
 }
 
 
+/* Which of the categories the column shows. The firmware's own seven lines are not always the first ones: when INFO leads to an
+ * artist, ARTIST is the first line and what stands above it is gone. So all that were seen are kept, by their place, and the
+ * column begins with the first one, or as far down as the chosen one needs */
+static void cats_look(u32 top, u32 line, u32 total)
+{
+    static struct { u8 is[40]; u32 total, other; } cats;
+    u32 n = sizeof cats.is, from = top, same = total == cats.total, now[LINES];
+    for (u32 r = 0; r < LINES; r++) {                       /* 0: not there, or its line is still the one of the list before */
+        now[r] = r < total ? picture_no(0, r + 1u) : 0;
+        if (now[r] && category(now[r]) && top + r < n && cats.is[top + r] && cats.is[top + r] != now[r]) same = 0;
+    }
+    cats.other = same ? 0 : cats.other + 1u;
+    if (!same) {                                            /* another stick, if it stays like that: while the lines move, some may be new and some not */
+        if (cats.other < 3u && seen.cats[0]) return;
+        for (u32 i = 0; i < n; i++) cats.is[i] = 0;
+        cats.total = total;
+    }
+    for (u32 r = 0; r < LINES; r++) if (now[r] && category(now[r]) && top + r < n) cats.is[top + r] = (u8)now[r];
+    if (line && total <= n && top + line <= total) {
+        from = top + line > LINES ? top + line - LINES : 0;
+        for (u32 i = from; i < from + LINES && i < total; i++) if (!cats.is[i]) { from = top; break; }         /* not seen yet */
+    }
+    for (u32 r = 0; r < LINES; r++) seen.cats[r] = from == top ? (u8)now[r] : from + r < total ? cats.is[from + r] : 0;
+}
+
 static void lists_paint(void)
 {
     u32 past = (u32)earlier(), total = past ? line_count() : R32(TOTAL), top = past ? line_top() : R32(TOP), line = chosen_line(past), first = first_level(), side = first | past, how = own(OWN_KEY), keys = (u32)typing(), rows = rows_seen(), columns = first ? NO_COLUMN : right_column(), info = !first && info_open(), card = (u32)card_open();
@@ -689,8 +745,15 @@ static void lists_paint(void)
     if (!first && driving()) return;
     if (!info && seen.info) { seen.info = 0; seen.head = 0; for (u32 r = 0; r <= LINES; r++) seen.line[r] = 0; }
     if (first) {
-        for (u32 r = 1; r <= LINES; r++) seen.cats[r - 1u] = r <= total ? (u8)picture_no(0, r) : 0;
-        if (line) seen.chosen = seen.cats[line - 1u];
+        cats_look(top, line, total);
+        if (line) seen.chosen = (u8)picture_no(0, line);
+    }
+    if (card) { if (line) seen.leads = (u8)picture_no(0, line); }
+    else if (first || R32(MODEW) != 2u) seen.leads = 0;
+    else if (seen.leads && picture_no(0, 0) && !source_level()) {       /* 0: the lines are empty while it goes from one to the other */
+        u32 is = picture_no(0, 0);                      /* the artist or the album of the loaded track was pushed: that is another category, and the first level was not seen on the way */
+        if (is == seen.leads && (is == PIC_ARTIST || is == PIC_ALBUM)) seen.chosen = is == PIC_ARTIST ? PIC_ARTISTS : PIC_ALBUMS;
+        seen.leads = 0;
     }
     if (keys) seen.chosen = PIC_SEARCH;
     seen.shift = 0;
