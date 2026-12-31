@@ -6,7 +6,7 @@
 
 **See more.** The look of a CDJ-1500X: three-colour waveforms across the whole screen, the other player's above yours.<br>
 **Mix more.** Key sync, key shift, eight big hot cue pads, and lists that keep only what goes with the track playing.<br>
-**Worry less.** exFAT sticks, faults of the original firmware repaired, and 36 % less work for the processor while you play.
+**Worry less.** exFAT sticks, faults of the original firmware repaired, and 44 % less work for the processor while you play.
 
 Same buttons, same rekordbox sticks.
 
@@ -73,7 +73,6 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 
 - **See the sound, not just the volume.** Bass is blue, mids are orange, highs are white. You see the kick, the bassline and the breakdown coming.
 - **Or in the colours you are used to.** 3-band, RGB or plain blue: choose on the settings page, even while the track plays.
-- **It glides.** 30 pictures a second instead of 20. When the player is busy with something else, the screen goes back to 20 by itself and leaves it the time.
 - **A waveform as wide as the screen.** The boxes around it are gone, and the playhead stands a quarter of the way in, as on the CDJ-1500X: three quarters of the screen are music that is still to come.
 - **The whole track at a glance.** The overview at the bottom uses the same colours, darkens what you have already played and shows your hot cues with their letters.
 - **Everything about the track in one place.** Cover, title, length, BPM and key sit together at the top.
@@ -99,7 +98,6 @@ The right-hand column is what I saw on a real XDJ-1000MK2. The version of today 
 |---|:---:|:---:|
 | CDJ-1500X-style deck screen | ✅ | ✅  |
 | 3-band waveform (bass, mids, highs), full width, at all five zoom levels | ✅ | ✅  |
-| 30 pictures a second instead of 20 | ✅ | ⏳ |
 | Playhead at a quarter of the waveform, to see more of what is coming | ✅ | ✅ |
 | 3-band overview of the whole track | ✅ | ✅ |
 | Waveform colours: 3BAND, RGB or BLUE, your choice | ✅ | ✅ |
@@ -189,18 +187,18 @@ The three lines at the top right open a small menu, like on the CDJ-1500X: UTILI
 
 The XDJ-1000MK2 dates from 2016, and a player has to last a whole night. So the new screens have to be lighter than the ones they replace, and every feature is measured before it stays.
 
-This is how much work the player's processor has to do in a second, compared with the original firmware on the same tracks. Ours draws 30 pictures in that second, the original 20:
+This is how much work the player's processor has to do, compared with the original firmware on the same tracks:
 
 | What you are doing | Original | Enhanced | |
 |---|:---:|:---:|:---:|
-| Playing a track | 100 % | 64 % | **36 % less** |
-| PERFORM page | 100 % | 72 % | **28 % less** |
+| Playing a track | 100 % | 56 % | **44 % less** |
+| PERFORM page | 100 % | 64 % | **36 % less** |
 | Loading the next track | 100 % | 68 % | **32 % less** |
-| Looking at a list | 100 % | 72 % | **28 % less** |
-| Scrolling fast through a list | 100 % | 84 % | **16 % less** |
-| Reading the details of a track in a list | 100 % | 62 % | **38 % less** |
+| Looking at a list | 100 % | 69 % | **31 % less** |
+| Scrolling fast through a list | 100 % | 81 % | **19 % less** |
+| Reading the details of a track in a list | 100 % | 60 % | **40 % less** |
 
-**Why it is lighter.** The original draws its whole waveform again for every picture, and all its buttons and labels too, even when nothing has moved. This one only draws what has changed. That pays for the three colours, the covers, the second waveform, and for half as many pictures again.
+**Why it is lighter.** The original draws its whole waveform again for every picture, and all its buttons and labels too, even when nothing has moved. This one only draws what has changed. That pays for the three colours, the covers and the second waveform.
 
 **What costs the most.** Scrolling fast through a list, because every new line brings its cover and its texts. Then opening a list, and loading a track. All three last only a moment.
 
@@ -208,7 +206,7 @@ This is how much work the player's processor has to do in a second, compared wit
 
 **A long night.** With the first version, two players ran for two hours each without a pause, one with an ordinary stick and one with exFAT: about 1,500 tracks loaded on each, 750 an hour, with lists, loops, pages and settings in between. No error, no freeze, and no memory lost that could be measured.
 
-These numbers come from the emulator. It counts the work precisely, but it cannot say how fast a real player gets through it. Should a picture take too long there, the screen goes back to 20 a second by itself. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#cost).
+These numbers come from the emulator. It counts the work precisely, but it cannot say how fast a real player gets through it. The details are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#cost).
 
 ## Installation
 
@@ -237,7 +235,7 @@ No. A player with this screen shows the 3-band waveform of a track on another li
 Only if you ask for another key. Then the player works as it does with MASTER TEMPO on: the tempo slider no longer moves the key. Without a key shift the sound is left as it is; the rest is the screen, and which USB sticks the player can read.
 
 **Will it slow down my player?**<br>
-It shouldn't. In the emulator, every screen measured takes less work than the original one, and the deck screen 36 % less: see [Performance](#performance).
+It shouldn't. In the emulator, every screen measured takes less work than the original one, and the deck screen 44 % less: see [Performance](#performance).
 
 **Does it work on other players?**<br>
 No, only on the XDJ-1000MK2 with firmware 1.45.

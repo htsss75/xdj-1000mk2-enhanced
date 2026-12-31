@@ -167,7 +167,6 @@ static u32 screen(void) { return screen_now(); }
 static int typing(void) { return R32(KEYBOARD) == 1u && R32(MODEW) == 2u; }        /* SEARCH: the keyboard is the firmware's, what is above it ours */
 static int active(void) { return screen() == 1u; }
 static int passing(void);           /* the playing screen is only on the way from a list to INFO, or back */
-#include "pace.c"
 
 /* ------------------------------------------------------------- painting -- */
 /* a part of a packed picture. map: other colours for its greys (red as much as blue), by their green in the dark theme, or 0 */
@@ -596,8 +595,8 @@ static u32 moves;                   /* the track does */
 static u32 near_end(u32 len, u32 pos)
 {
     static u32 was, moved;
-    if (pos != was) { was = pos; moved = ticks; }
-    moves = ticks - moved < 12u;
+    if (pos != was) { was = pos; moved = ui_count[0]; }
+    moves = ui_count[0] - moved < 12u;
     u32 left = len > pos ? len - pos : 0;
     if (!len || left > WARNING) return 0;
     return moves && left >> 8 & 1u ? 2 : 1;
@@ -634,7 +633,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
         stale = held;                       /* a button of the other screen */
         lists_renew();
         cover.drawn = !cover.there;
-        settled = ticks + SETTLE;     /* for some pictures the texts are still those of the other screen */
+        settled = ui_count[0] + SETTLE;     /* for some pictures the texts are still those of the other screen */
         painted = what;
         ui_count[1]++;
     }
@@ -644,7 +643,7 @@ static void paint(u32 view)          /* the playing screen or the lists: 0, 1 */
     if (view) filter_look();
     if (hid != hidden) { hid = hidden; cover.drawn = 0; refresh(TITLE_X, 0, TITLE_X + 2, 30); }
     lamps();                                /* before the values: some stand on a lamp */
-    int now = (int)(settled - ticks) > 0;
+    int now = (int)(settled - ui_count[0]) > 0;
     const field_t *d = fields_at(V->fields, V->nf);
     for (u32 i = 0; i < V->nf && i < MAXF; i++, d++) {
         if (covered(d->y0)) continue;

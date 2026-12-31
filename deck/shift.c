@@ -46,9 +46,9 @@ static void shift_frame(void)
     u32 ask = shift.ask, track = R32(TRACKID), who = shift.open ? mate.who : 0;
     int n = shifted(), to = 0;
     shift.ask = 0;
-    int other = shift.track == track && wave.sum != shift.sum && ticks - shift.since > 300u;     /* sooner, its waveform may still be the one before's */
+    int other = shift.track == track && wave.sum != shift.sum && ui_count[0] - shift.since > 300u;     /* sooner, its waveform may still be the one before's */
     shift.sum = wave.sum;
-    if (shift.track != track || other) { shift.n = 0; shift.track = track; shift.synced = 0; shift.since = ticks; n = 0; }
+    if (shift.track != track || other) { shift.n = 0; shift.track = track; shift.synced = 0; shift.since = ui_count[0]; n = 0; }
     if (ask == S_OPEN) shift.open = !shift.open;
     if (!shift.open || !track) { shift.can = 0; return; }
     if (ask == S_DOWN && n > -FURTHEST) shift.n = n - 1;

@@ -277,7 +277,7 @@ def test_the_table_is_not_looked_at_while_it_is_made(track, layout, stick):
     busy, table, first = track.ours("remark"), track.u32(MARKS), max(track.u32(WAVEPOS) - 1500, 0)
     rows = track.bytes(table + 12 * first, 12 * 4500)
     was = [track.screen()[y0:y1, x0:x1] for x0, y0, x1, y1 in (layout.wave, BOTTOM)]
-    now = lambda: struct.pack("<I", track.u32(track.ours("ticks")))
+    now = lambda: struct.pack("<I", track.count("frames"))
 
     def made():
         track.d.write(busy, bytes(4) + now() + struct.pack("<I", track.u32(busy + 8) + 1))

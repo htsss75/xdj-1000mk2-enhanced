@@ -33,9 +33,9 @@
 static u32 keep(u32 bytes)
 {
     static u32 refused;
-    if (refused && ticks - refused < 120u) return 0;
+    if (refused && ui_count[0] - refused < 120u) return 0;
     u32 m = ((u32 (*)(u32))MALLOC)(bytes);
-    refused = m ? 0 : ticks | 1u;
+    refused = m ? 0 : ui_count[0] | 1u;
     return m;
 }
 
@@ -182,10 +182,10 @@ static int wave_soon(int overview)
 {
     static u32 was;
     u32 now = R32(LENMS) != 0, t;
-    if (now != was) wave.since = ticks;
+    if (now != was) wave.since = ui_count[0];
     was = now;
     if (overview && !now) return 1;
-    t = ticks - wave.since;
+    t = ui_count[0] - wave.since;
     return !wave.kind && (t < 4u || (t < 120u && (wave.id ? link.busy : (u32)overview)));
 }
 
@@ -201,14 +201,14 @@ static void wave_track(void)
     int same = id == wave.id && len == wave.len && from == wave.from;
     if (same && !news && want == wave.want) {
         if (!id) return;
-        int hues = wave.hues && R32(wave.hues) == TAG('P', 'W', 'V', '5'), wait = ui_count[0] & 15u || ticks - wave.since > 240u;
+        int hues = wave.hues && R32(wave.hues) == TAG('P', 'W', 'V', '5'), wait = ui_count[0] & 15u || ui_count[0] - wave.since > 240u;
         if (wave.hues && !hues) wave.nhue = wave.hues = 0;
         if (wave.kind == BLUE) {            /* for want of something better? For a while that may still come */
             if ((want == AS_BLUE && hues) || wait) return;
         } else if (wave.kind && R32(wave.section) == (wave.kind == BANDS ? TAG('P', 'W', 'V', '7') : TAG('P', 'W', 'V', '5')) && (hues || wait)) return;
     }
     if (!same) {
-        wave.serial++; wave.since = ticks;
+        wave.serial++; wave.since = ui_count[0];
         if (id) { u32 sum = n; for (u32 i = 0; i < 64u; i++) sum = sum * 33u ^ R32((p + (n >> 6) * i) & ~3u); wave.sum = sum | 1u; }
     }
     u32 kind = wave.kind, had = wave.section, hues = wave.hues;
@@ -487,14 +487,14 @@ static u32 changed(int a, int b, int *lo, int *hi)
 static struct { volatile u32 busy, since, done; } remark;
 int ui_marks(u32 a, u32 b, u32 c, u32 d)
 {
-    remark.since = ticks;
+    remark.since = ui_count[0];
     remark.busy = 1;
     int r = ((int (*)(u32, u32, u32, u32))REMARK)(a, b, c, d);
     remark.done++;
     remark.busy = 0;
     return r;
 }
-static int remarking(void) { return remark.busy && ticks - remark.since < 60u; }      /* it never takes that long */
+static int remarking(void) { return remark.busy && ui_count[0] - remark.since < 60u; }      /* it never takes that long */
 
 /* Once that is done, everything is compared. Without it, it may be another change, so look all the same: where the playhead
  * is in every picture, the rest a part per picture. When something changed, everything, and only that is drawn again */

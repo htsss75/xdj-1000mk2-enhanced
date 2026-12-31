@@ -39,8 +39,6 @@ _ui_head:
         .long   _ui_taken               /* plain C, in place of what asks whether the sound processor has taken a command, see sound.c */
         .long   _ui_stopped             /* how often that had to help */
         .long   _ui_marks               /* plain C, in place of what fills the table of cues and loops, see wave.c */
-        .long   _ui_time                /* plain C, in place of what tells the time before and after a picture, see pace.c */
-        .long   _ui_passed              /* plain C, in place of what tells the screen's timers how long a picture was */
         .long   _ui_category            /* plain C, in place of what reads a stick's categories one by one, see lists.c */
 
         .macro  hook name, func, stock, done

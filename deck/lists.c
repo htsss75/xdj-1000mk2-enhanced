@@ -86,7 +86,7 @@ static struct {
 /* The chosen line's text, if it is too long for its column, goes to and fro as on the original: it waits, moves on
  * until its end is seen, waits, and starts again. A step in every sixth picture, and only
  * the rows with letters and the letters that are seen */
-#define ROLL_WAIT 80u               /* ticks */
+#define ROLL_WAIT 80u               /* pictures */
 #define ROLL_STEP 4
 static struct {
     u8 line, f;                     /* 0: none */
@@ -339,10 +339,8 @@ static int text_wide(u32 f, const char *s)
 }
 static void roll_step(u32 side)
 {
-    static u32 was;
-    u32 now = ticks;
-    if (!roll.line || now == was || now % 6u || now - roll.since < ROLL_WAIT) return;
-    was = now;
+    u32 now = ui_count[0];
+    if (!roll.line || now % 6u || now - roll.since < ROLL_WAIT) return;
     if (roll.at >= roll.over) { seen.line[roll.line] = 0; roll.line = 0; return; }     /* it was at its end for a while: paint it as it was */
     char s[100], *from = s, *to;
     *letters((const volatile u16 *)(TEXT(side, roll.line) + 2u), 90, s) = 0;
@@ -386,7 +384,7 @@ static void line_paint(u32 r, u32 side, u32 columns)
     int over = chosen ? text_wide(g->letters, s) - (right - 2 - text) : 0;
     if (over > 0) {
         roll.line = (u8)r; roll.f = g->letters; roll.x = (s16)text; roll.y = (s16)y; roll.end = (s16)(right - 2); roll.base = (s16)base;
-        roll.ink = (u16)ink; roll.back = (u16)back; roll.over = over; roll.at = 0; roll.since = ticks;
+        roll.ink = (u16)ink; roll.back = (u16)back; roll.over = over; roll.at = 0; roll.since = ui_count[0];
     }
     if (seen.card && chosen && rating()) {          /* room for how that is done */
         right -= 150;

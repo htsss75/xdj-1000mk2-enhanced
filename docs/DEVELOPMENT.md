@@ -56,8 +56,6 @@ The firmware draws its screens with command lists for the SH7724's 2D engine. A 
 
 [deck/wave.c](../deck/wave.c) draws that waveform into a ring: each picture adds the few columns that scroll into view, and the 2D engine does the rest. [deck/over.c](../deck/over.c) paints the overview, and after that only the columns that changed: two or three times a second those under the playhead, and those of a cue when it is set or deleted.
 
-**The pace.** The firmware draws 20 pictures a second: it sleeps until 50 ms are over since it began one, and the display, with 60 of its own a second, shows each three times. [deck/pace.c](../deck/pace.c) makes that two times, 30 a second, wherever the screen is ours. The loop asks for the time before and after each picture, and these questions go through us: we wait until the display has taken the picture, then so long that the next one is ready 7 ms before it is due, and say that the 50 ms are over. A picture that takes more than 17 ms brings the old pace back for the next 40. What blinks, moves or goes away by itself was counted in pictures. The firmware's timers get the time that has really passed, and ours count ticks, 20 a second at either pace. The firmware's own screens stay at 20.
-
 Its scales were measured on AlphaTheta's own pictures of the CDJ-1500X screen and on the `.2EX` files of 300 real tracks. Published notes on these files give the bands as mid, high, low. They are low, mid, high, and `tools/bands.py` shows it by comparing them with the sound of the tracks on any rekordbox stick.
 
 RGB is `PWV5`, one colour a column. BLUE is the firmware's own copy of `PWV3` in the firmware's own shades. For the overviews of both we read the table the firmware makes for its own, which has a colour and a height for a front and a back layer. The display leaves out pixels of the colour `0xF81F`, so whatever takes its colour from a track goes through `opaque()`.
@@ -187,17 +185,6 @@ The player dates from 2016, so every feature is measured. Per picture, on the sa
 | The first level of a stick | 5.8 | 3.1 | 37,000 |
 | INFO about the chosen track | 6.1 | 3.7 | 60,000 |
 | The eight seconds after the next track is called, on average | 5.2 | 3.4 | 74,000 |
-
-These pictures were 50 ms apart. At 30 a second a picture costs less, as what goes on in the background is spread over more of them, and what counts is the second. In millions of instructions, both on the same track and stick:
-
-| A second of | Original, 20 pictures | This one, 30 pictures |
-|---|---|---|
-| Playing | 111 | 71 |
-| PERFORM | 99 | 71 |
-| The eight seconds after the next track is called | 104 | 68 to 73 |
-| A list of tracks that stands still | 108 | 77 |
-| A list of tracks, scrolled by five lines a second | 113 | 88 to 95 |
-| INFO about the chosen track | 118 | 73 |
 
 What happens once costs once, spread over a few pictures, on top of that: 3 million for a new track, 2.4 for SHORTCUT, 1.6 for the pads, 6.6 for a list that opens (its seven lines, covers and bars), about 1 for each step in a list.
 

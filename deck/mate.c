@@ -23,6 +23,7 @@
 #define PITCH1   0x8Cu              /* 0x100000 = as recorded */
 #define ITSBPM   0x90u              /* u16, its track's own, x100; 0xFFFF none */
 #define BEATNO   0xA0u              /* from the start of the track, 1.. */
+#define CLOCK    0x0CFCCED8u        /* ms since power-on */
 #define HEARD    0x0948E630u        /* (packet): another player's beat has come */
 #define SEND     0x0944675Eu        /* (mailbox, message) */
 #define GRID     0x092ACC1Au        /* (player, track, 0, &size, &data): < 0 failed; data to be freed: 28 bytes, the second word the number of beats, then beat_t */
@@ -113,7 +114,7 @@ static int link_send(u32 question, u32 what, u32 source, u32 id)
 
 static void mate_ask(void)
 {
-    mate.asked = ticks;
+    mate.asked = ui_count[0];
     link_send(QUESTION, mate.look, mate.source, mate.id);
 }
 
@@ -169,7 +170,7 @@ static void mate_track(void)
         mate.who = who; mate.source = source; mate.id = id; partner.known = 0;
     } else if (look == mate.look) {
         /* while that player loads the track it may not have all of the files yet; or there is no better one */
-        if (!id || mate.rank >= best || mate.tries >= (mate.rank ? 2u : 5u) || ticks - mate.asked < 200u) return;
+        if (!id || mate.rank >= best || mate.tries >= (mate.rank ? 2u : 5u) || ui_count[0] - mate.asked < 200u) return;
         mate.tries++;
         mate_ask();
         return;
