@@ -33,7 +33,7 @@ def test_only_the_start_up_changes():
     for a, b in known:
         left &= (changed < a) | (changed >= b)
     assert len(changed) > 30000 and not left.any()
-    assert new[bootscreen.AFTER:] == b"Ver 1.45 Enhanced\0Ver %s E2" + bytes(12) + bytes(25), "all that comes after the end"
+    assert new[bootscreen.AFTER:] == b"Ver 1.45 Enhanced\0Ver %s E3" + bytes(12) + bytes(25), "all that comes after the end"
     assert new[0x700:0x7A0] == old[0x700:0x7A0], "the number itself, which the other players are told, stays"
     for p, (_, light) in zip(places, bootscreen.LOGO):
         was, now = (np.frombuffer(b, "<u2", 60000, p) for b in (old, new))
@@ -76,8 +76,9 @@ def test_power_on_with_it(start, tmp_path):
     subprocess.run([sys.executable, os.path.join(ROOT, "tools", "bootscreen.py"), MAIN, main, mine], check=True)
     want = np.zeros((480, 800), np.uint16)
     want[40:396] = np.frombuffer(open(main, "rb").read()[-2 * 800 * 356:], "<u2").reshape(356, 800)
-    deck.start("", {"DECK_MAIN": main})
+    deck.start("", {"DECK_MAIN": main}, " -S")            # the start-up screen is over in three seconds: it waits for us
     try:
+        deck.Qmp().hmp("cont")
         t, seen = time.time(), False
         while time.time() - t < 40:
             a = np.asarray(deck.shot(os.path.join(deck.RUN, "boot.png")).convert("RGB"), np.uint16)
@@ -106,8 +107,9 @@ def test_power_on(start, built, tmp_path):
     def shot():
         return np.asarray(deck.shot(os.path.join(deck.RUN, "boot.png")).convert("RGB"), np.uint16)
 
-    deck.start("", {"DECK_MAIN": main})
+    deck.start("", {"DECK_MAIN": main}, " -S")            # the start-up screen is over in three seconds: it waits for us
     try:
+        deck.Qmp().hmp("cont")
         t, a = time.time(), np.zeros((480, 800, 3), np.uint16)
         while time.time() - t < 40 and not a[:80].any():            # nothing is there before the playing screen
             a = shot()
@@ -134,6 +136,6 @@ def test_power_on(start, built, tmp_path):
             time.sleep(.2)
         time.sleep(.5)
         y, x = np.nonzero(shot()[290:308, 520:770].max(2) < 60)     # dark on the chosen line
-        assert 105 < x.max() - x.min() < 130, "Ver 1.45 E2"         # without the E2 it is 86 wide
+        assert 105 < x.max() - x.min() < 130, "Ver 1.45 E3"         # without the E3 it is 86 wide
     finally:
         deck.stop()

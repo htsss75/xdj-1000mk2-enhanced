@@ -94,7 +94,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 
 ✅ works · ⚠️ to be fixed · ⏳ not tried yet · ⬜ not done yet
 
-The right-hand column is what I saw on a real XDJ-1000MK2 with the first version, E1. What had to be fixed there (⚠️) has been changed in the second one, E2, and waits to be seen on the player again.
+The right-hand column is what I saw on a real XDJ-1000MK2 with the first version, E1. What had to be fixed there (⚠️) has been changed since, and waits to be seen on the player again. The version of today is E3.
 
 ### Deck screen
 
@@ -197,10 +197,10 @@ This is how much work the player's processor has to do in a second, compared wit
 | What you are doing | Original | Enhanced | |
 |---|:---:|:---:|:---:|
 | Playing a track | 100 % | 64 % | **36 % less** |
-| PERFORM page | 100 % | 71 % | **29 % less** |
-| Loading the next track | 100 % | 66 % | **34 % less** |
+| PERFORM page | 100 % | 72 % | **28 % less** |
+| Loading the next track | 100 % | 68 % | **32 % less** |
 | Looking at a list | 100 % | 72 % | **28 % less** |
-| Scrolling fast through a list | 100 % | 78 % | **22 % less** |
+| Scrolling fast through a list | 100 % | 84 % | **16 % less** |
 | Reading the details of a track in a list | 100 % | 62 % | **38 % less** |
 
 **Why it is lighter.** The original draws its whole waveform again for every picture, and all its buttons and labels too, even when nothing has moved. This one only draws what has changed. That pays for the three colours, the covers, the second waveform, and for half as many pictures again.
