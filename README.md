@@ -84,14 +84,14 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Touch "BPM" or "Key" above a list to sort it by that. Search results look the same, right above the keyboard.
 - **Only the tracks that fit.** One touch, and a list keeps what goes with the BPM and key of the master player. When the next track comes in, the list follows. Or filter by rating, colour, or a BPM and key of your own.
 - **Loops without looking for a pad.** Hold TAG TRACK and turn the rotary selector: the length changes, even while the loop runs. A push starts it, another one ends it.
-- **Your settings, one press away.** Nearly all of UTILITY and a few new ones, under three tabs: PLAY, DISPLAY and PLAYER. They open with the player's SHORTCUT button, while the track keeps playing below, and the player remembers them. Tired of the next track starting by itself? Set PLAY MODE to SINGLE.
+- **Your settings, one press away.** Nearly all of UTILITY and a few new ones, under three tabs: PLAY, DISPLAY and PLAYER. They open with the player's SHORTCUT button or with UTILITY in the menu, while the track keeps playing below, and the player remembers them. Tired of the next track starting by itself? Set PLAY MODE to SINGLE.
 - **No new habits to learn.** Play, cue, loops, sync and hot cues work as they always have. Only MEMORY and DELETE left this screen, to make room for the waveform: they are on the PERFORM page, one tap away.
 
 ## What works today
 
 ✅ works · ⚠️ to be fixed · ⏳ not tried yet · ⬜ not done yet
 
-The right-hand column is what I saw on a real XDJ-1000MK2 with the first version, E1. What had to be fixed there (⚠️) has been changed since, and waits to be seen on the player again. The version of today is E3.
+The right-hand column is what I saw on a real XDJ-1000MK2. The version of today is E3.
 
 ### Deck screen
 
@@ -183,7 +183,7 @@ The right-hand column is what I saw on a real XDJ-1000MK2 with the first version
 | Clear reasons when a track won't load, or when an emergency loop starts | ✅ | ✅ |
 | **An update you can install** | ✅ | ✅ |
 
-The three lines at the top right open a small menu, like on the CDJ-1500X: UTILITY, LINK for the stick in another player, REKORDBOX for a computer, and LOAD PREVIOUS TRACK. The track stays in view behind it. TAG LIST is at the top of the lists. In a list, hold them for the original's own menu: sorting, deleting a playlist or a history, the colour of the stick. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard and UTILITY are still the original ones. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
+The three lines at the top right open a small menu, like on the CDJ-1500X: UTILITY for the settings, LINK for the stick in another player, REKORDBOX for a computer, and LOAD PREVIOUS TRACK. The track stays in view behind it. TAG LIST is at the top of the lists. In a list, hold them for the original's own menu: sorting, deleting a playlist or a history, the colour of the stick. Its lines do what they say at the first tap; only the one that deletes everything asks for a second. The search keyboard is still the original one, and so is the screen for the few settings left, such as the language and the version: the settings page has a button for it, under PLAYER. One small change: INFO opens when you lift your finger, because holding it opens the page about the linked players.
 
 ## Performance
 

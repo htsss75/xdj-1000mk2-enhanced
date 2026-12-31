@@ -198,6 +198,15 @@ class Deck:
             time.sleep(.3)
         self.touch(*spot, ms)
 
+    def utility(self, layout):
+        """the original's screen of that name: by the line of the menu, which opens our page of settings, and the button there"""
+        from layout import UTILITY
+        self.menu(UTILITY)
+        self.wait(lambda: self.u32(self.u32(0x0A000028)) == 1, "the page of settings", 3)
+        time.sleep(.3)
+        self.choose(layout, "utility", 1)
+        self.wait(lambda: self.u32(MODEW) == 6, "UTILITY", 4)
+
     def menu(self, line):
         """a line of the menu under the three lines"""
         from layout import MENU

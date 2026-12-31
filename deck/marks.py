@@ -202,11 +202,11 @@ def cube(p):
 
 FIRMWARE = os.path.join(os.environ.get("ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "work", "cdj-nxs2-qemu", "extract", "xdj1000mk2", "main_unpacked.bin")
-LOGO = 0xE5F070, (72, 100), (24, 29, 49, 60)            # the original's button for rekordbox: where its picture is in there, how large, and the logo in it
+LOGO = 0xE5F070, (72, 100), (24, 29, 51, 60)            # the original's button for rekordbox: where its picture is in there, how large, and the logo in it
 
 
 def logo():
-    """rekordbox's, how much of each pixel it covers, 25 x 31. It does not come with this: it is taken from the firmware one has. None without that"""
+    """rekordbox's, how much of each pixel it covers, 25 x 31 with nothing left and right of it. It does not come with this: it is taken from the firmware one has. None without that"""
     if not os.path.exists(FIRMWARE):
         return None
     at, (w, h), box = LOGO
@@ -216,7 +216,7 @@ def logo():
     im = Image.new("L", (w, h))
     im.putdata([min(max((r - 6) * 255 // 25, 0), 255) for r in red])
     im = im.crop(box)
-    assert im.getpixel((12, 13)) == 255 and im.getpixel((0, 0)) == im.getpixel((24, 30)) == 0, "not the firmware 1.45"
+    assert im.getpixel((13, 13)) == 255 and im.getbbox() == (1, 0, 26, 31), "not the firmware 1.45"
     return im
 
 
@@ -254,6 +254,22 @@ def back(p):
 
 def funnel(p):
     p.line((2.6, 3.4), (17.4, 3.4), (11.6, 10.6), (11.6, 16.8), (8.4, 14.6), (8.4, 10.6), (2.6, 3.4), width=1.7)
+
+
+def decks(p):
+    """two players and the cable between them: LINK"""
+    for x in (.8, 11.4):
+        p.box(x, 3.4, x + 7.8, 14, 1.2, 1.5)
+        p.ring(x + 3.9, 9.6, 2.5, 1.4)
+        p.line((x + 2.6, 5.7), (x + 5.2, 5.7), width=.9)
+    p.line((4.7, 14), (4.7, 17.4), (15.3, 17.4), (15.3, 14), width=1.5)
+
+
+def before(p):
+    """a clock that goes back: the tracks loaded before"""
+    p.d.arc(p.at(3, 2.6, 17.8, 17.4), 205, 150, fill=255, width=round(1.8 * p.k))
+    p.shape((.6, 5.2), (1.6, 11.4), (7.4, 8.8))
+    p.line((10.6, 5.8), (10.6, 10.4), (13.8, 12.2), width=1.6)
 
 
 ICONS = [note, play, tick, person, disc, sharp, playlist, history, folder, matching, search, star, calendar, clock, bpm, tag, label, colour,

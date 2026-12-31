@@ -133,11 +133,16 @@ def test_a_finger_on_a_line(player, layout):
 
 
 def test_the_track_goes_on(player, layout):
-    """into UTILITY and back"""
+    """into UTILITY, which is our page of settings, from there into the original's, and back"""
     plays(player)
     open_it(player, layout)
     player.touch(*UTILITY, 100)
-    player.wait(lambda: player.u32(MODEW) == 6, "UTILITY", 2)
+    player.wait(lambda: player.u32(player.u32(PAGE)) == 1, "the page of settings", 2)
+    time.sleep(1.2)
+    assert player.u32(MODEW) == 1 and player.u32(player.u32(PAGE)) == 1 and moves(player)
+    player.touch(*CLOSE)
+    closes(player, layout, "the page of settings")
+    player.utility(layout)
     time.sleep(1.2)                                     # MENU is let go by now, and did nothing more
     assert player.u32(MODEW) == 6 and moves(player)
     player.touch(567, 37, 150)
@@ -206,7 +211,7 @@ def test_held_over_a_list(browse, look):                # noqa: F811
 
 @pytest.mark.parametrize("where", ["first level", "tracks", "tag list", "info", "search"])
 def test_the_lines_from_everywhere(browse, look, where):        # noqa: F811
-    """UTILITY, and back to where it was opened; the tracks loaded before, on the playing screen"""
+    """UTILITY, our page and the original's, and back to where it was opened; the tracks loaded before, on the playing screen"""
     def go():
         if where == "tracks":
             open_tracks(browse)
@@ -225,7 +230,16 @@ def test_the_lines_from_everywhere(browse, look, where):        # noqa: F811
     was = browse.u32(MODEW)
     open_it(browse, look)
     browse.touch(*UTILITY, 150)
-    browse.wait(lambda: browse.u32(MODEW) == 6, "UTILITY", 3)
+    browse.wait(lambda: browse.u32(browse.u32(PAGE)) == 1, "the page of settings", 4)
+    if where == "search":                               # there is no room for it over the keyboard
+        was = 1
+    time.sleep(.8)
+    assert browse.u32(MODEW) == was and browse.u32(browse.u32(PAGE)) == 1
+    browse.touch(*CLOSE)
+    browse.wait(lambda: not browse.u32(browse.u32(PAGE)), "no page", 3)
+    time.sleep(.5)
+    assert browse.u32(MODEW) == was and is_closed(browse, look)
+    browse.utility(look)
     time.sleep(.8)
     browse.touch(567, 37, 150)
     browse.wait(lambda: browse.u32(MODEW) == was, "the list again", 4)

@@ -4,8 +4,10 @@
  * touch on the cross or beside it, with BACK, when the selector is turned or pushed, and when another screen comes.
  * A line does what it says when the finger leaves it; one that slides off it first does nothing.
  *
- * All lines are the firmware's own buttons, pressed as a finger would:
- *  - UTILITY is its MENU held. It opens after a third of a second: until then the line stays lit;
+ * UTILITY is our page of settings, the one of the SHORTCUT button. There is no room for it over the search keyboard: from there it
+ * opens on the playing screen. That page has a button for the original's UTILITY, which is its MENU held.
+ *
+ * The other lines are the firmware's own buttons, pressed as a finger would:
  *  - LINK and REKORDBOX are the buttons of that name, which open the lists of that source;
  *  - LOAD PREVIOUS TRACK is a touch on MENU, on the playing screen only: from a list the way leads there first.
  *
@@ -25,6 +27,7 @@
 #define M_PREVIOUS  4u
 #define M_THEIRS    5u              /* the original's menu of a list */
 #define M_INFO      6u              /* no line of it: INFO of the loaded track, from a list */
+#define M_THE_REST  7u              /* nor this: the original's UTILITY, from our page */
 #define IN_UTILITY  6u              /* MODEW */
 #define SHORT_WAY   3000u           /* ms: if it is not done by then it will not be */
 #define LIT         0x1BBDu         /* a line with a finger on it */
@@ -100,7 +103,7 @@ static void info_back(u32 now)      /* with every report of the panel */
     menu.pressed = now ? now : 1;                           /* once: BROWSE that is held is SEARCH */
 }
 
-static void page_utility(void) { page_want = 0; menu_choose(M_UTILITY); }       /* a button on SHORTCUT */
+static void page_utility(void) { page_want = 0; menu_choose(M_THE_REST); }       /* a button on SHORTCUT */
 
 static void menu_step(u32 now)      /* with every report of the panel */
 {
@@ -109,7 +112,10 @@ static void menu_step(u32 now)      /* with every report of the panel */
     if (now - menu.since > SHORT_WAY || m == IN_UTILITY) { menu.does = menu_want = 0; return; }
     if (pen) return;                                        /* the finger is still there */
     if (!now) now = 1;
-    if (menu.does == M_INFO && m == 4u) {
+    if (menu.does == M_UTILITY && !shown_keys) {
+        page_want = 1;
+        menu.does = menu_want = 0;
+    } else if (menu.does == M_INFO && m == 4u) {
         menu.does = 0;
         menu.there = now;
     } else if (menu.does == M_THEIRS) {
@@ -120,7 +126,7 @@ static void menu_step(u32 now)      /* with every report of the panel */
         drive.to = -1; way.what = order.what = 0;           /* no other way any more */
         way.far = 1;
         menu.does = menu_want = 0;
-    } else if (menu.does == M_UTILITY) {
+    } else if (menu.does == M_THE_REST) {
         if (menu.pressed) return;
         press_at(MENU_X, MENU_Y, now);
         press.lasts = 1000;                                 /* it is let go when that screen comes */
@@ -130,6 +136,8 @@ static void menu_step(u32 now)      /* with every report of the panel */
         if (menu.left && now - menu.left < 700u) return;
         if (m - 2u < 3u) press_at(m == 2u ? BROWSE_X : m == 3u ? TAGS_X : INFO_X, INFO_Y, now);
         menu.left = now;
+    } else if (menu.does == M_UTILITY) {
+        return;                                             /* the keyboard is gone with the next picture: then see above */
     } else if (window()) {
         menu.does = menu_want = 0;
     } else if (now - menu.there > (menu.does == M_INFO ? SETTLES : 250u) && (!menu.pressed || now - menu.pressed > 1000u)) {

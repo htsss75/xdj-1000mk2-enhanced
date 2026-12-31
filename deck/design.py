@@ -340,7 +340,7 @@ class Screen:
 # The three lines at the top right open a menu that hangs under them, as on the 1500X: they turn into a cross in a square as high as
 # the bar, and it is one piece with the lines below. Sizes from a photo of one, but for the lines: 10 mm high here, for a finger.
 SQUARE = 744, 1, 796, 52                        # last pixels inside, its frame included; the row under it is the menu's
-DROP = 571, 53, 796, 265
+DROP = 561, 53, 796, 265
 MENU = "UTILITY", "LINK", "REKORDBOX", "LOAD PREVIOUS TRACK"        # what a finger touches of it: 1 to 4, see menu.c; 0 the square
 RIM = Tone((184, 184, 184))
 
@@ -368,10 +368,10 @@ def gear(s, x, y, col=WHITE):
     s.put(col, (x - n // 2, y - n // 2), marks.narrow(m).resize((n, n), Image.BOX))
 
 
-def logo(s, x, y, col=WHITE):
-    """rekordbox's, as large as the gear"""
-    n = 26
-    s.put(col, (x - n // 2, y - n // 2), marks.drawn(marks.rekordbox, n))
+def sign(s, x, y, draw, col=WHITE):
+    """a picture of marks.py as large as the gear, its middle at x, y"""
+    n = 26 if draw is marks.rekordbox else 24
+    s.put(col, (x - n // 2, y - n // 2), marks.drawn(draw, n))
 
 
 def build_menu():
@@ -391,10 +391,11 @@ def build_menu():
         top = y0 + 1 + i * high
         p.box(x0 + 1, top, x1 - 1, top + high - 2, BUTTON)
         middle = top + (high - 1) // 2
-        icon = {"UTILITY": gear, "REKORDBOX": logo}.get(name)
-        if icon:
-            icon(p, x0 + 24, middle)
-        p.text(x0 + (47 if icon else 15), middle + 5, name, "medium", 14.5, WHITE, 0, 0.25)
+        if name == "UTILITY":
+            gear(p, x0 + 24, middle)
+        else:
+            sign(p, x0 + 24, middle, {"LINK": marks.decks, "REKORDBOX": marks.rekordbox, "LOAD PREVIOUS TRACK": marks.before}[name])
+        p.text(x0 + 47, middle + 5, name, "medium", 14.5, WHITE, 0, 0.25)
         p.touch((x0 + 1, top, x1 - 1, top + high - 2), menu=i + 1, area=(x0, top - (i > 0), W, top + high - 1 + 4 * (i == len(MENU) - 1)))
     return p
 
@@ -442,15 +443,17 @@ def corner(s):
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
     s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
-    s.box(22, 11, 32, 25, None, WHITE, 1)                       # a stick
-    s.box(23, 12, 31, 24, USB)
-    s.box(20, 20, 34, 37, WHITE, None, 2)
-    s.box(24, 14, 25, 16, WHITE)
-    s.box(29, 14, 30, 16, WHITE)
-    def where(name):
-        s.box(10, 39, 43, 50, USB)
-        s.text(27, 48, name, "regular", 10, WHITE, 1, 0.3)
-    s.lamp("over link", (10, 39, 43, 50), lambda: where("USB"), lambda: where("LINK"))
+    def stick():
+        s.box(22, 11, 32, 25, None, WHITE, 1)
+        s.box(23, 12, 31, 24, USB)
+        s.box(20, 20, 34, 37, WHITE, None, 2)
+        s.box(24, 14, 25, 16, WHITE)
+        s.box(29, 14, 30, 16, WHITE)
+        s.text(27, 48, "USB", "regular", 10, WHITE, 1, 0.3)
+    def others():
+        sign(s, 27, 24, marks.decks)
+        s.text(27, 48, "LINK", "regular", 10, WHITE, 1, 0.3)
+    s.lamp("over link", (14, 11, 43, 50), stick, others)
     s.night = False
     s.touch((0, 0, 53, 52), (51, 262), grow=0)
 

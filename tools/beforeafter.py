@@ -332,7 +332,16 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
                 deck.touch(27, 26, 150)
                 time.sleep(1)
                 continue
-            until(lambda: tryui.original(*spot, ms), lambda: not closed(), name)        # UTILITY is the original's on ours too
+            if build and name == "utility":     # that line of the menu opens our page of settings
+                deck.touch(770, 26, 150)
+                time.sleep(.8)
+                deck.touch(680, 80, 150)
+                time.sleep(1.5)
+                shot(name)
+                deck.touch(27, 26, 150)
+                time.sleep(1)
+                continue
+            until(lambda: tryui.original(*spot, ms), lambda: not closed(), name)
             time.sleep(1.5)
             shot(name)
             if name == "perform":

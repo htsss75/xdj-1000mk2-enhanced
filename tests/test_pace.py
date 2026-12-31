@@ -4,7 +4,7 @@ import time
 import pytest
 
 from conftest import MODEW
-from layout import MENU, PERFORM, UTILITY
+from layout import PERFORM
 from test_lists import first_level
 
 CLOCK = 0x0CFCCED8                              # ms since power-on: the emulator's own time, whatever the computer it runs on is busy with
@@ -34,11 +34,8 @@ def test_thirty_on_our_screens(start):
         assert 28 < pictures < 31 and ticks == pytest.approx(20, abs=.8), name
 
 
-def test_twenty_on_the_firmwares(player):
-    player.touch(*MENU, 100)
-    time.sleep(.3)
-    player.touch(*UTILITY, 100)
-    player.wait(lambda: player.u32(MODEW) == 6, "UTILITY", 2)
+def test_twenty_on_the_firmwares(player, layout):
+    player.utility(layout)
     time.sleep(1.5)
     pictures, ticks = pace(player)
     player.touch(567, 37)                       # where the original leads back to the playing screen

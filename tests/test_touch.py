@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 from conftest import LENMS, MODEW, POSMS
-from layout import BROWSE, INFO, LINK, MENU, Layout, OVER, OVER_WIDTH, REKORDBOX, UTILITY
+from layout import BROWSE, INFO, LINK, Layout, OVER, OVER_WIDTH, REKORDBOX
 
 POPUP, MARKS = 0x0DA77D90, 0x0DA7B920 + 0x2EE10
 SOUND = 0x0B5DF804                                      # the position the sound is at, ms: after CALL it comes a second behind the screen's
@@ -70,9 +70,7 @@ def test_the_other_lines_of_the_menu(player, layout, built):
     assert np.array_equal(player.screen()[rows, columns], title)
     home(player)
     player.wait(lambda: not (player.screen() != layout.background)[layout.still()].any(), "our screen again", 4)
-    player.touch(*MENU)
-    player.touch(*UTILITY)
-    player.wait(lambda: mode(player) == 6, "UTILITY", 4)
+    player.utility(layout)
 
 
 @pytest.mark.parametrize("spot,at,presses", [((701, 362), SYNC, 2), ((37, 460), SLIP, 2), ((565, 362), MT, 2),
