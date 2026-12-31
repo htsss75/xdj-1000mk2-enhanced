@@ -90,7 +90,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 
 ✅ works · ⚠️ to be fixed · ⏳ not tried yet · ⬜ not done yet
 
-The right-hand column is what I saw on a real XDJ-1000MK2. The version of today is E3.
+The right-hand column is what I saw on a real XDJ-1000MK2. The version of today is E4.
 
 ### Deck screen
 

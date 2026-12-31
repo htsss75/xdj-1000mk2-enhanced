@@ -55,7 +55,7 @@ The patcher takes the official 1.45 only, and checks its own result: you get the
 
 If it says `Connect USB storage device into top USB port.` and stays there, pull the stick out, wait five seconds and put it back in. Still nothing? Check the name of the file, that it is not in a folder, and that the stick is FAT32.
 
-The number is 1.46 only there: the player takes an update when its number is higher. Afterwards the start-up screen says **Ver 1.45 Enhanced**, and the original's UTILITY shows **1.45 E3** in its last line (the player's SHORTCUT button, PLAYER, UTILITY): Pioneer DJ's 1.45, and the third version of Enhanced.
+The number is 1.46 only there: the player takes an update when its number is higher. Afterwards the start-up screen says **Ver 1.45 Enhanced**, and the original's UTILITY shows **1.45 E4** in its last line (the player's SHORTCUT button, PLAYER, UTILITY): Pioneer DJ's 1.45, and the fourth version of Enhanced.
 
 ### The first minutes
 

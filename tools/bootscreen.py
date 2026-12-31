@@ -26,7 +26,7 @@ TEXT = 160, 320, 640, 342                   # and the box of the version under i
 OWN, OWN_AT, OWN_TEXT = (800, 356), (0, 40), (160, 424, 640, 446)       # the same with a picture of one's own
 CENTRED = 3
 
-SHOWN, UTILITY = b"Ver 1.45 Enhanced\0", b"Ver %s E3" + bytes(12)           # %s is the number, 1.45. Room for what rescue.c adds
+SHOWN, UTILITY = b"Ver 1.45 Enhanced\0", b"Ver %s E4" + bytes(12)           # %s is the number, 1.45. Room for what rescue.c adds
 # the start-up goes through six steps: which element, its picture, x, y, how many ms
 STEPS = 0x15F5E38
 OLD = (2, 549, 100, 116, 100, 0), (2, 550, 100, 116, 100, 0), (2, 551, 100, 116, 500, 0), \
