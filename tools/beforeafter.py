@@ -161,7 +161,11 @@ def run(build, out, folder, covers, exfat, demo, broken, parts, light):
         play(True)                              # needle search is refused while waiting at a cue point
         time.sleep(.8)
         play(False)
-        n = deck.peek(WAVE_LEN)[0]
+        end = time.time() + 20                  # with several emulators at work the track may still be loading
+        while not (n := deck.peek(WAVE_LEN)[0]):
+            if time.time() > end:
+                sys.exit("no track is loaded")
+            time.sleep(.2)
         until(lambda: tryui.original(round(116 + 504 * part), 440), lambda: abs(deck.peek(WAVEPOS)[0] / n - part) < .03, "needle search")
         old = set(np.nonzero(marks() & 4)[0])
 
