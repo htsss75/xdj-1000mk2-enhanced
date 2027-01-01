@@ -449,10 +449,10 @@ def corner(s):
         s.box(20, 20, 34, 37, WHITE, None, 2)
         s.box(24, 14, 25, 16, WHITE)
         s.box(29, 14, 30, 16, WHITE)
-        s.text(27, 48, "USB", "regular", 10, WHITE, 1, 0.3)
+        s.text(27, 47, "USB", "regular", 10, WHITE, 1, 0.3)
     def others():
         sign(s, 27, 24, marks.decks)
-        s.text(27, 48, "LINK", "regular", 10, WHITE, 1, 0.3)
+        s.text(27, 47, "LINK", "regular", 10, WHITE, 1, 0.3)
     s.lamp("over link", (14, 11, 43, 50), stick, others)
     s.night = False
     s.touch((0, 0, 53, 52), (51, 262), grow=0)
@@ -475,8 +475,9 @@ def build():
     corner(s)
     s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
     note(s, 77, 34, NOTHING)
-    s.lamp("tagged", (106, 11, 119, 26), lambda: note(s, 107, 26), lambda: tick(s, 107, 26))      # it is in the tag list
-    s.live("title", 124, 26, (122, 4, 516, 32), *LETTERS[:2], track=LETTERS[2])
+    # capitals of the title begin where the cover does, and what is under it ends with it, as on the 1500X
+    s.lamp("tagged", (106, 5, 119, 20), lambda: note(s, 107, 20), lambda: tick(s, 107, 20))       # it is in the tag list
+    s.live("title", 124, 20, (122, 0, 516, 30), *LETTERS[:2], track=LETTERS[2])
     s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
     s.box(163, 38, 163, 45, LINE_GREY)
     s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
@@ -513,23 +514,23 @@ def build():
         s.touch((45, 70, 80, 104), (748, 264), area=(44, 57, 91, 112))
         s.lamp("looping", (6, 56, 80, 104), lambda: call(False), lambda: call(True))
     def leader(who):                                            # which player, or what, is the tempo master
-        s.box(92, 63, 106, 77, ORANGE, None, 1)
+        s.box(100, 63, 114, 77, ORANGE, None, 1)
         if who == "mixer":                                      # three faders
-            for x, y in ((95, 71), (99, 66), (103, 69)):
+            for x, y in ((103, 71), (107, 66), (111, 69)):
                 s.box(x, 65, x, 75, BLACK)
                 s.box(x - 1, y, x + 1, y + 1, BLACK)
         else:
-            s.text(99.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
+            s.text(107.5, 75, "R" if who == "rekordbox" else str(who), "bold", 13, BLACK, 1)
     for who in (1, 2, 3, 4, "mixer", "rekordbox"):
-        s.lamp(f"master is {who}", (92, 63, 106, 77), lambda: None, lambda: leader(who))
+        s.lamp(f"master is {who}", (100, 63, 114, 77), lambda: None, lambda: leader(who))
     def seen(who):                                              # whose waveform it is, when that is not the master
-        s.box(92, 63, 106, 77, BLACK, EDGE, 1)
-        s.text(99.5, 75, str(who), "bold", 13, WHITE, 1)
+        s.box(100, 63, 114, 77, BLACK, EDGE, 1)
+        s.text(107.5, 75, str(who), "bold", 13, WHITE, 1)
     for who in (1, 2, 3, 4):
-        s.lamp(f"shows {who}", (92, 63, 106, 77), lambda: None, lambda: seen(who))
+        s.lamp(f"shows {who}", (100, 63, 114, 77), lambda: None, lambda: seen(who))
     for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
-        s.live(name, 111, y, (110, y - 15, 148, y + 2), "regular", 18, col)
-        s.live(label, 150, y, (150, y - 15, 194, y + 2), "regular", 9.8, col)
+        s.live(name, 119, y, (118, y - 15, 156, y + 2), "regular", 18, col)
+        s.live(label, 158, y, (158, y - 15, 194, y + 2), "regular", 9.8, col)
     for i in range(4):                                          # the beats of the bar: the master's, ours
         x = 200 + 101 * i
         for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
