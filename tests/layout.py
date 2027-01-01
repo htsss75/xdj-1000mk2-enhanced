@@ -97,8 +97,8 @@ class Layout:
         self.wave, self.mate = tuple(wave), struct.unpack_from("<4h", b, 104)
         info, cards, *pads, tones, letters, lists, conditions, values, menu = struct.unpack_from("<11I", b, 112)
         self.tones = dict(zip("body ink panel button line dim frame orange nothing pad".split(), struct.unpack_from("<10H", b, tones + 20 * light)))
-        n, npairs, at = struct.unpack_from("<2HI", b, letters)         # the letters beyond ASCII, which only the first font has
-        self.more, self.plain = letters + 8, b[letters + 8 + 1024:letters + 8 + 1152]
+        n, npairs, at = struct.unpack_from("<2HI", b, letters)         # the letters beyond ASCII, which only the first two fonts have
+        self.more, self.plain = (letters + 8, struct.unpack_from("<I", b, 172)[0]), b[letters + 8 + 1024:letters + 8 + 1152]
         self.table = dict(struct.iter_unpack("<2H", b[letters + 8 + 1152:letters + 8 + 1152 + 4 * n]))
         self.lists = lists
         self.fields, self.lamps = self._fields(fields, nf), self._lamps(lamps, nl)
@@ -178,17 +178,17 @@ class Layout:
         return out
 
     def _glyph(self, font, ch):
-        """(where its shapes are, width, height, dx, dy, how far it is to the next in 1/64 px)"""
+        """(where its shapes are, width, height, dx, dy, how far it is to the next in 1/64 px, the plain letter that is drawn as well or None, is there only one shape)"""
         at, code = self.fonts + font * (8 + 96 * 8), ord(ch)
         if code > 127:
             code = self.table.get(code, 63)
         head = at + 8 + (code - 32) * 8
-        if code > 127 and not font:
-            head = self.more + (code - 128) * 8
+        if code > 127 and font < 2:
+            head = self.more[font] + (code - 128) * 8
         elif code > 127:
             head = at + 8 + (self.plain[code - 128] - 32) * 8
         bits, w, h, dx, dy, adv = struct.unpack_from("<HBBbbH", self.b, head)
-        return struct.unpack_from("<I", self.b, at)[0] + bits * 4, w, h, dx, dy, adv
+        return struct.unpack_from("<I", self.b, at)[0] + bits * 4, w, h, dx, dy, adv & 0x3FFF, chr(self.plain[code - 128]) if adv & 0x8000 else None, bool(adv & 0x4000)
 
     def _steps(self, font, s):
         """how far it is from each letter to the next, in 1/64 px"""
@@ -228,14 +228,15 @@ class Layout:
         words = struct.unpack_from("<I", self.b, self.fonts + f["font"] * (8 + 96 * 8) + 4)[0]       # its letters stand at quarters of a pixel, and have a shape for each
         ink = np.zeros(out.shape, np.uint8)
         for c, step in zip(s, steps):
-            bits, w, h, dx, dy, _ = self._glyph(f["font"], c)
-            left, quarter = divmod((x + 8) // 16, 4) if words else ((x + 32) // 64, 0)
-            bits += quarter * (-(-w * h // 8) * 4)
-            for p in range(w * h):
-                byte = self.b[bits + (p >> 1)]
-                xx, yy = left + dx + p % w - x0, f["y"] + dy + p // w - y0
-                if 0 <= xx < x1 - x0 and 0 <= yy < y1 - y0:
-                    ink[yy, xx] = max(ink[yy, xx], byte >> 4 if p & 1 else byte & 15)
+            while c:
+                bits, w, h, dx, dy, _, c, once = self._glyph(f["font"], c)
+                left, quarter = divmod((x + 8) // 16, 4) if words and not once else ((x + 32) // 64, 0)
+                bits += quarter * (-(-w * h // 8) * 4)
+                for p in range(w * h):
+                    byte = self.b[bits + (p >> 1)]
+                    xx, yy = left + dx + p % w - x0, f["y"] + dy + p // w - y0
+                    if 0 <= xx < x1 - x0 and 0 <= yy < y1 - y0:
+                        ink[yy, xx] = max(ink[yy, xx], byte >> 4 if p & 1 else byte & 15)
             x += step
         for yy, xx in zip(*ink.nonzero()):
             out[yy, xx] = mix(int(out[yy, xx]), colour or f["col"], int(ink[yy, xx]))

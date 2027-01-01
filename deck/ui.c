@@ -106,9 +106,13 @@ typedef struct {
     u32 info, cards, pads[3], tones, letters, lists, filter, filters, menu;
     s16 drop[4];                    /* where that menu hangs */
     u32 tabs[2];                    /* SHORTCUT's other two; the first is page */
+    u32 titles;                     /* the second font's letters beyond ASCII, as letters_t's head */
 } blob_t;
 typedef struct { u8 src, font, align, pad; s16 x, y, x0, y0, x1, y1; u16 col, back; } field_t;
 typedef struct { u16 bits; u8 w, h; s8 dx, dy; u16 adv; } glyph_t;            /* adv in 1/64 px, as all that has to do with where letters stand */
+#define ADDED 0x8000u               /* in adv: an accent only, the plain letter is drawn as well, */
+#define ONCE  0x4000u               /* and one shape, for whole pixels. See design.py */
+#define ADV(g) ((int)((g)->adv & 0x3FFFu))
 typedef struct { u16 which, x, y, w, h, n; u32 lit; } lamp_t;                /* n: how many colours */
 typedef struct { u16 band[8], beat, bar, looped, over[3], step[5], on; u16 weight[2][3], colour[3], rows, most, head;
                u16 stored, cue, memory[9], its, ours, pad2; u8 shape[10][169]; } look_t;
@@ -227,8 +231,9 @@ static u32 font(int i) { return BLOB + B->fonts + (u32)i * (8u + 96u * 8u); }
 static const letters_t *beyond(void) { return (const letters_t *)(BLOB + B->letters); }
 static const glyph_t *glyph(u32 f, u8 c)
 {
-    if (c > 127u) {                 /* beyond ASCII: the first font has shapes for them, the others show a plain letter */
+    if (c > 127u) {                 /* beyond ASCII: the first two fonts have shapes for them, the others show a plain letter */
         if (f == font(0)) return &beyond()->head[c - 128u];
+        if (f == font(1)) return (const glyph_t *)(BLOB + B->titles) + (c - 128u);
         c = beyond()->plain[c - 128u];
     }
     return (const glyph_t *)(f + 8u + (u32)((c < 32 ? '?' : c) - 32) * 8u);
@@ -240,7 +245,7 @@ static const glyph_t *glyph(u32 f, u8 c)
 static int step(u32 f, const char *s)       /* from this letter to the next */
 {
     u32 a = (u8)s[0], b = (u8)s[1], t = R32(f + 4u);
-    int w = glyph(f, (u8)a)->adv;
+    int w = ADV(glyph(f, (u8)a));
     if (!t || !b) return w;
     if (a > 127u) a = beyond()->plain[a - 128u];
     if (b > 127u) b = beyond()->plain[b - 128u];
@@ -420,7 +425,7 @@ static void value(int src, const now_t *n, char *o)
  * goes out as finished pixels: nothing is read back from the picture, and no
  * pixel is written twice. The box is one colour and starts and ends on an even
  * column (design.py sees to that) */
-#define MOST_LETTERS 104u
+#define MOST_LETTERS 160u          /* accents count */
 static void field(const field_t *d, char *s)
 {
     static u32 line[800 / 4];
@@ -432,16 +437,19 @@ static void field(const field_t *d, char *s)
     for (k = 0; s[k]; k++) w += step(f, s + k);
     if ((d->src == 1 || d->src == 41 || d->src == 42) && w > room) {     /* a long title or artist: cut, with three dots */
         int e = glyph(f, 127)->adv;
-        for (w = 0, k = 0; w + glyph(f, (u8)s[k])->adv + e <= room; k++) w += step(f, s + k);
+        for (w = 0, k = 0; w + ADV(glyph(f, (u8)s[k])) + e <= room; k++) w += step(f, s + k);
         s[k] = 127; s[k + 1] = 0;
     }
     int x = (d->x - d->x0) * 64 + (d->align == 0 ? d->pad : d->align == 1 ? -(w / 2) : -w);
-    for (; *s && n < MOST_LETTERS; x += step(f, s), s++) {
-        const glyph_t *g = glyph(f, (u8)*s);
-        int q = words ? (x + 8) >> 4 : (x + 32) >> 6 << 2, at = (q >> 2) + g->dx;      /* in quarters */
-        if (!g->w || at >= wide || at + g->w <= 0) continue;
-        put[n].bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u + (u32)(q & 3) * ((g->w * g->h + 7u) >> 3 << 2));
-        put[n].at = (s16)at; put[n].y = (s16)(d->y + g->dy); put[n].w = g->w; put[n++].h = g->h;
+    for (; *s && n + 2u <= MOST_LETTERS; x += step(f, s), s++) {
+        for (u32 c = (u8)*s; c; ) {
+            const glyph_t *g = glyph(f, (u8)c);
+            int q = words && !(g->adv & ONCE) ? (x + 8) >> 4 : (x + 32) >> 6 << 2, at = (q >> 2) + g->dx;      /* in quarters */
+            c = g->adv & ADDED ? beyond()->plain[c - 128u] : 0;
+            if (!g->w || at >= wide || at + g->w <= 0) continue;
+            put[n].bits = (const u8 *)(BLOB + R32(f) + g->bits * 4u + (u32)(q & 3) * ((g->w * g->h + 7u) >> 3 << 2));
+            put[n].at = (s16)at; put[n].y = (s16)(d->y + g->dy); put[n].w = g->w; put[n++].h = g->h;
+        }
     }
     u16 col = tone(d->src, d->col);
     for (k = 0; k < 16; k++) ink[k] = mix(d->back, col, (u32)k);

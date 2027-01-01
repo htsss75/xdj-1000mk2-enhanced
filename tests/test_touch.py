@@ -109,7 +109,8 @@ def test_memory_call_delete(player):
     time.sleep(1)
     assert player.u32(POSMS) > here + 200
     player.touch(*CALL_BACK)
-    player.wait(lambda: player.u32(POSMS) == here and abs(player.u32(SOUND) - here) < 10, "the point called")
+    # CUE goes on to find the exact place for some three seconds, 1 to 5 ms further: the point has that one, perhaps not "here" yet
+    player.wait(lambda: all(abs(player.u32(a) - here) < 10 for a in (POSMS, SOUND)), "the point called")
     for _ in range(2):                                  # the first DELETE after CALL does nothing: the firmware's own way
         time.sleep(.5)
         player.original(*DELETE)

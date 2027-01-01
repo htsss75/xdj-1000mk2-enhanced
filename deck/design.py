@@ -19,14 +19,15 @@ File, little endian (read by ui.c):
   u32 fonts, count; s16 waveform box x0 y0 x1 y1
   u32 waveform look, page of settings; s16 the other player's box x0 y0 x1 y1
   u32 page about the other players, its cards; the three pages of pads, with loops and twice with jumps; the tones; the letters
-  beyond ASCII; the lists; the page TRACK FILTER, its values and lamps
+  beyond ASCII; the lists; the page TRACK FILTER, its values and lamps; the menu, s16 its box; the other two pages of settings;
+  the second font's heads for 128..255
   All that has colours has them twice: for the dark theme, then for the light one.
   picture: u32 its colours, row[480] (from the picture's start), rows of {u8 run, u8 number of the colour}; u16 colours[2][256]
   tones  : what the code paints with by itself, see tones()
   field  : u8 source, font, align (0 left 1 centre 2 right), pad; s16 x, baseline,
            box x0 y0 x1 y1 (x even); u16 colour, colour behind it. All of them for one theme, then all for the other
-  font   : u32 glyphs (from the file's start), then the 96 glyph heads
-           {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u8 advance, pad}; 4-bit alpha
+  font   : u32 glyphs, kerning or 0 (from the file's start), then the 96 glyph heads
+           {u16 bits (/4 bytes), u8 w, h, s8 dx, dy, u16 advance in 1/64 px, for letters beyond ASCII with ADDED or ONCE}; 4-bit alpha
   lamp   : u16 which, x, y, w, h, n; u32 lit picture (from the file's start): u16 colours[2][n], {u8 pixels, u8 colour}, row after
            row, w*h pixels. The unlit look is part of the picture.
   button : s16 touch area x0 y0 x1 y1, box x0 y0 x1 y1, x, y; u16 wide; u8 kind, byte,
@@ -400,8 +401,8 @@ def build_menu():
     return p
 
 
-def note(s, x, y, col=WHITE):
-    """quaver, x = left edge, y = bottom"""
+def note(s, x, y, col=WHITE, high=14):
+    """quaver, x = left edge, y = bottom; as high as letters whose capitals are"""
     d = 4
     im = Image.new("L", (12 * d * 2, 16 * d * 2), 0)
     p = ImageDraw.Draw(im)
@@ -409,12 +410,14 @@ def note(s, x, y, col=WHITE):
     p.ellipse((0, 10.5 * k, 5 * k, 14.5 * k), fill=255)
     p.rectangle((3.8 * k, 1 * k, 5 * k, 12.5 * k), fill=255)
     p.polygon([(4.2 * k, 1 * k), (9.4 * k, 5.2 * k), (8.4 * k, 9 * k), (7.6 * k, 9 * k), (7.6 * k, 6 * k), (4.2 * k, 4.4 * k)], fill=255)
-    s.put(col, (x, y - 15), im.resize((12, 16), Image.LANCZOS))
+    w, h = round(12 * high / 14), round(16 * high / 14)
+    s.put(col, (x, y - h + 1), im.resize((w, h), Image.LANCZOS))
 
 
-def tick(s, x, y, col=WHITE):
+def tick(s, x, y, col=WHITE, high=14):
     """in the note's place"""
-    s.poly([(x + dx, y - 15 + dy) for dx, dy in ((0, 9), (2, 7), (4.6, 9.9), (10.4, 3), (12.2, 4.8), (4.7, 13.7))], col)
+    k = high / 14
+    s.poly([(x + dx * k, y - 15 * k + dy * k) for dx, dy in ((0, 9), (2, 7), (4.6, 9.9), (10.4, 3), (12.2, 4.8), (4.7, 13.7))], col)
 
 
 def eye(s, x, y, open_):
@@ -470,20 +473,20 @@ def tempo_range(s, box):
 
 def build():
     s = Screen()
-    s.fonts = [LETTERS]
+    s.fonts = [LETTERS, TITLE]
     # ---- top bar
     corner(s)
     s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
     note(s, 77, 34, NOTHING)
     # capitals of the title begin where the cover does, and what is under it ends with it, as on the 1500X
-    s.lamp("tagged", (106, 5, 119, 20), lambda: note(s, 107, 20), lambda: tick(s, 107, 20))       # it is in the tag list
-    s.live("title", 124, 20, (122, 0, 516, 30), *LETTERS[:2], track=LETTERS[2])
-    s.live("length", 116, 47, (114, 34, 160, 51), "regular", 14)
-    s.box(163, 38, 163, 45, LINE_GREY)
-    s.live("bpm", 202, 47, (174, 34, 202, 51), "regular", 14, align=2)
-    s.live("bpm10", 202, 47, (202, 34, 222, 51), "regular", 14)
-    s.lamp("with key", (228, 38, 229, 45), lambda: None, lambda: s.box(228, 38, 228, 45, LINE_GREY))
-    s.live("key", 242, 47, (240, 34, 310, 51), "regular", 14)
+    s.lamp("tagged", (106, 4, 121, 22), lambda: note(s, 106, 22, high=16), lambda: tick(s, 106, 22, high=16))       # it is in the tag list
+    s.live("title", 125, 22, (122, 0, 516, 32), *TITLE[:2], track=TITLE[2])
+    s.live("length", 116, 47, (114, 32, 166, 51), "regular", 16)
+    s.box(170, 37, 170, 45, LINE_GREY)
+    s.live("bpm", 210, 47, (176, 32, 210, 51), "regular", 16, align=2)
+    s.live("bpm10", 210, 47, (210, 32, 232, 51), "regular", 16)
+    s.lamp("with key", (236, 37, 237, 45), lambda: None, lambda: s.box(236, 37, 236, 45, LINE_GREY))
+    s.live("key", 250, 47, (248, 32, 334, 51), "regular", 16)
     s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
     s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
     x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
@@ -566,7 +569,7 @@ def build():
         s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
         for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
             s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
-    s.touch((240, 34, 309, 50), shift=1, area=(224, 14, 375, 57))
+    s.touch((248, 34, 333, 50), shift=1, area=(232, 14, 400, 57))
     with s.inside(SIDES, -ENDS):
         for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
             s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
@@ -637,7 +640,8 @@ def build():
 
 
 # BROWSE and TAG LIST: seven lines, as many as the firmware's list has, 7.5 mm high. The strip under them is as high as the overview
-LETTERS = "title", 20, 0.5                        # the font of titles, the first: it has more than ASCII, see marks.py
+LETTERS = "title", 20, 0.5                        # the font of titles in lists, the first: it has more than ASCII, see marks.py
+TITLE = "title", 23, 0.5                          # that of the loaded track, the second: it has the same letters
 LISTS = dict(y=120, high=39, x=72, end=776,     # the lines: first row, how high, columns
              art=72, icon=116, text=142, base=26,                       # in a line: cover (38 x 38), small picture, text, baseline
              bpm=604, bpm_end=676, key=688, key_text=700,               # the lines left of the BPM and of the key, where one ends and the other starts
@@ -747,17 +751,45 @@ def pack_lists(fonts, at):
     return out
 
 
-def pack_letters(face, size, track, base, at):
-    """the letters beyond ASCII. base: how many bytes of shapes the first font has already. (the block, those shapes)"""
+ADDED, ONCE = 0x8000, 0x4000        # with a letter's width: these shapes are only what it has more than the plain one, which is drawn as well; there is one shape, for whole pixels
+
+
+def added(face, size, ch, track, at, own):
+    """like glyph(), but of a letter with an accent only that, if the rest is the plain letter, and of a sign one shape: a third of the bytes.
+    Two of the 15 greys more or less at the edge of a stroke are the same to the eye"""
+    head, whole = glyph(face, size, ch, track, at, own)
+    if ch in marks.SIGNS:
+        return head[:6] + struct.pack("<H", struct.unpack_from("<H", head, 6)[0] | ONCE), whole[:len(whole) // 4]
+    plain, shade = chr(marks.plain(ch)), lambda im: im.point([(v * 15 + 127) // 255 for v in range(256)])
+    a, b = reach(face, size, ch, own), reach(face, size, plain)
+    x0, y0, x1, y1 = (math.floor(min(a[0], b[0])), math.floor(min(a[1], b[1])), math.ceil(max(a[2], b[2]) + 3 / 4), math.ceil(max(a[3], b[3])))
+    pairs = [[shade(ink(x1 - x0, y1 - y0, face, size, [(q / 4 - x0, -y0, c)], f)) for c, f in ((ch, own), (plain, None))] for q in range(4)]
+    if any(ImageChops.subtract(less, more).getextrema()[1] > 2 for more, less in pairs):      # the plain one has something this one has not
+        return head, whole
+    boxes = [v for v in (ImageChops.subtract(more, less, 1, -1).getbbox() for more, less in pairs) if v]
+    left, top, right, low = min(v[0] for v in boxes), min(v[1] for v in boxes), max(v[2] for v in boxes), max(v[3] for v in boxes)
+    shapes = b"".join(packed(more.crop((left, top, right, low)).tobytes()) for more, _ in pairs)
+    if len(shapes) >= len(whole):
+        return head, whole
+    return struct.pack("<HBBbbH", at // 4, right - left, low - top, x0 + left, y0 + top, struct.unpack_from("<H", head, 6)[0] | ADDED), shapes
+
+
+def more_letters(face, size, track, base):
+    """(heads, shapes) of the letters beyond ASCII. base: how many bytes of shapes this font has already"""
     size, heads, bits = rows_high(face, size), b"", b""
     own = font(face, size * SHARP)
     for ch in marks.MORE:
-        head, b = glyph(face, size, ch, track, base + len(bits), marks.letter_font(ch, size * SHARP, own))
+        head, b = added(face, size, ch, track, base + len(bits), marks.letter_font(ch, size * SHARP, own))
         heads, bits = heads + head, bits + b
+    return heads + bytes(8 * (128 - len(marks.MORE))), bits
+
+
+def pack_letters(heads, at):
+    """the letters beyond ASCII. heads: of those of the first font"""
     n = 128 - len(marks.MORE)
     table, pairs = marks.table(), marks.pairs()
-    out = heads + bytes(8 * n) + bytes(map(marks.plain, marks.MORE)) + b"?" * n + b"".join(struct.pack("<2H", *t) for t in table)
-    return struct.pack("<2HI", len(table), len(pairs), at + 8 + len(out)) + out + b"".join(struct.pack("<H2B", *t) for t in pairs), bits
+    out = heads + bytes(map(marks.plain, marks.MORE)) + b"?" * n + b"".join(struct.pack("<2H", *t) for t in table)
+    return struct.pack("<2HI", len(table), len(pairs), at + 8 + len(out)) + out + b"".join(struct.pack("<H2B", *t) for t in pairs)
 
 
 RAINBOW = [(231, 30, 30), (243, 112, 33), (222, 222, 50), (108, 186, 69), (40, 167, 74), (72, 184, 170), (30, 98, 173), (30, 45, 110),
@@ -1168,7 +1200,12 @@ def picture(p, high=H):
 
 def coverage(im):
     """4 bits a pixel, a whole number of 32-bit words"""
-    a = [(v * 15 + 127) // 255 for v in im.tobytes()]
+    return packed([(v * 15 + 127) // 255 for v in im.tobytes()])
+
+
+def packed(a):
+    """values 0..15, two in a byte"""
+    a = list(a)
     a += [0] * (len(a) & 1)
     b = bytes(a[i] | a[i + 1] << 4 for i in range(0, len(a), 2))
     return b + bytes(-len(b) % 4)
@@ -1237,7 +1274,7 @@ def glyphs(face, size, track, numbers, words):
     return heads, bits
 
 
-HEAD = 172
+HEAD = 176
 
 
 def shapes():
@@ -1328,19 +1365,25 @@ def pack(s, p, k, pads, v, t, m):
     screens = [struct.pack("<7I4h", add(picture(q)), add(pack_fields(q.fields, q.img, q.day)), len(q.fields), add(pack_lamps(q.lamps, here())), len(q.lamps),
                            add(pack_hits(q)), len(q.hits), *q.over) for q in (s, v)]
     words = {f[1] for f in s.fields + k.fields + [k.nobody] + v.fields + t.fields if f[0] not in map(SOURCES.get, ONLY_NUMBERS)}
-    words |= set(map(s.fonts.index, (LETTERS, HEADS, LABELS, SMALL, LARGE, BIG)))
-    fine = set(map(s.fonts.index, (LETTERS, HEADS, LABELS))) | {f[1] for f in s.fields if f[0] in map(SOURCES.get, ("barslabel", "masterlabel", "slider", "apart"))}
+    words |= set(map(s.fonts.index, (LETTERS, TITLE, HEADS, LABELS, SMALL, LARGE, BIG)))
+    fine = set(map(s.fonts.index, (LETTERS, TITLE, HEADS, LABELS))) | {f[1] for f in s.fields if f[0] in map(SOURCES.get, ("barslabel", "masterlabel", "slider", "apart"))}
     sets = [glyphs(*f, i not in words, i in fine) for i, f in enumerate(s.fonts)]
-    at_letters = here()
-    more, shapes_ = pack_letters(*LETTERS, len(sets[0][1]), at_letters)
-    add(more)
-    sets[0] = sets[0][0], sets[0][1] + shapes_
-    pairs = [add(kerning(face, rows_high(face, size))) if i in fine else 0 for i, (face, size, _) in enumerate(s.fonts)]
+    beyond = []
+    for i, f in enumerate((LETTERS, TITLE)):
+        heads, more = more_letters(*f, len(sets[i][1]))
+        beyond.append(heads)
+        sets[i] = sets[i][0], sets[i][1] + more
+    at_letters = add(pack_letters(beyond[0], here()))
+    at_titles = add(beyond[1])
+    tables = {}                                                 # two fonts of one size that differ only in the space between letters have the same, and the same shapes
+    pairs = [tables.get(f) or tables.setdefault(f, add(kerning(*f))) if i in fine else 0 for i, f in enumerate((face, rows_high(face, size)) for face, size, _ in s.fonts)]
     at_bits = here() + len(sets) * (8 + 96 * 8)
-    fo, bits = b"", b""
+    fo, bits, known = b"", b"", {}
     for (heads, b), pair in zip(sets, pairs):
-        fo += struct.pack("<2I", at_bits + len(bits), pair) + heads
-        bits += b
+        if b not in known:
+            known[b] = at_bits + len(bits)
+            bits += b
+        fo += struct.pack("<2I", known[b], pair) + heads
     at_fonts = add(fo + bits)
     at_look, (at_page, *at_tabs), at_info, at_cards = add(look()), [add(pack_page(q, here())) for q in p], add(pack_page(k, here())), add(pack_cards(k, here()))
     pages, at_each = pack_pads(pads, here())
@@ -1348,9 +1391,9 @@ def pack(s, p, k, pads, v, t, m):
     at_lists = add(pack_lists(s.fonts, here()))
     at_filter, at_filters = add(pack_page(t, here(), FILTER_ROWS)), add(pack_filter(t, here()))
     at_tones, at_menu = add(tones()), add(pack_page(m, here(), DROP[3] + 1))
-    out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h11I4h2I", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
+    out[:HEAD] = struct.pack("<2I36s36s2I4h2I4h11I4h3I", 0x31304B44, len(out), *screens, at_fonts, len(sets), *s.wave, at_look, at_page, *s.mate, at_info, at_cards,
                              *at_each, at_tones, at_letters, at_lists, at_filter, at_filters, at_menu,
-                             *DROP[:2], DROP[2] + 1, DROP[3] + 1, *at_tabs)
+                             *DROP[:2], DROP[2] + 1, DROP[3] + 1, *at_tabs, at_titles)
     return bytes(out)
 
 

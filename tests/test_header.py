@@ -9,7 +9,7 @@ import time
 import coverstick
 import numpy as np
 import pytest
-from conftest import BPM100, LENMS, MODEW, ROOT
+from conftest import BPM100, LENMS, MODEW, ROOT, TITLE
 from layout import EYE, LAMPS
 from make_test_tracks import TRACKS
 from PIL import Image
@@ -165,6 +165,20 @@ def test_key_as_on_the_stick_and_in_both_notations(deck2, layout):
                 assert lamp(deck2.screen(), layout, "with key")
     finally:
         set_key(deck2, AUTO)
+
+
+def test_titles_with_accents_and_signs_and_a_long_one(deck2, layout):
+    """an accent is a shape of its own, drawn over the plain letter"""
+    title = deck2.title()
+    bare, dressed = (layout.text("title", s)[1] for s in ("ECOUTE", "\u00c9COUTE"))
+    top = layout.fields[1][0]["y"] - 16 - layout.fields[1][0]["box"][1]            # where capitals begin
+    assert (bare[top:] == dressed[top:]).mean() > .99 and (bare[:top] != dressed[:top]).any()
+    for text in ("\u00c9l\u00e9phant \u00c7a \u00c9t\u00e9 O\u00f9 \u00c0\u00ff \u017d", "\u00c5ngl\u00e5s \u2605 \u00d8re \u00c6sir \u2665 na\u00efve", "\u00e9" * 60,
+                 "Above The Cloud (Original Mix) feat. Somebody Else And More"):
+        raw = (text + "\0\0").encode("utf-16-le")           # the firmware writes its own again for every picture
+        words = {TITLE + i: struct.unpack_from("<I", raw, i)[0] for i in range(0, len(raw) - 3, 4)}
+        assert deck2.hold(words, lambda s: shows(s, layout, "title", text)), text
+    deck2.wait(lambda: shows(deck2.screen(), layout, "title", title), title, 4)
 
 
 def test_covers_change_with_the_track(covers, layout):
