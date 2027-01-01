@@ -145,7 +145,7 @@ static u32 painted, last[MAXF], shown[2];  /* shown: one bit per lit lamp */
 static u32 over_shown;              /* the track whose overview is on the picture */
 static u32 settled;                 /* until this picture the header's texts may still change */
 #define SETTLE 60u
-#define TITLE_X 122                 /* a column of the title's box, see design.py */
+#define TITLE_X 126                 /* a column of the title's box, see design.py */
 static u16 *const L = (u16 *)(UILAYER | 0xA0000000u);
 #define PADS 3u
 #define FILTER 8u
@@ -195,7 +195,7 @@ static void rows(u32 pic, int x0, int y0, int x1, int y1, const u16 *map) { move
 #define ICON_W 54                   /* the stick at the top left, */
 #define ICON_H 53
 #define NUMBERED 14                 /* the square in its corner, */
-#define ICON_BLUE 12u               /* and how green its blue is, see design.py */
+#define ICON_BLUE 10u               /* and how green its blue is, see design.py */
 static u32 tinted;                  /* the colour it has, see lists.c; 0: that of the picture, perhaps not everywhere */
 static void picture(int x0, int y0, int x1, int y1)
 {

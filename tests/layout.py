@@ -464,7 +464,7 @@ class Layout:
         out = self.background[14:53, :54].copy()
         for j, i in np.ndindex(out.shape):
             green = int(out[j, i]) >> 5 & 63
-            out[j, i] = out[j, i] if not colour else TINT[colour] if green <= 12 else mix(TINT[colour], 0xFFFF, (green - 12) * 15 // 51)
+            out[j, i] = out[j, i] if not colour else TINT[colour] if green <= 10 else mix(TINT[colour], 0xFFFF, (green - 10) * 15 // 53)
         return slice(14, 53), slice(0, 54), out
 
     def reason(self, said, why):

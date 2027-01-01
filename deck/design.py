@@ -75,7 +75,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CABIN, HEROS, HEROS_BOLD = (os.path.join(HERE, "fonts", f) for f in ("Cabin-VF.ttf", "texgyreheros-regular.otf", "texgyreheros-bold.otf"))
 NUMBERS = "0123456789+-:%."
 # the file, and how much each edge of a stroke is moved outwards, of the size: it has neither a light one nor one between regular and bold
-FACE = {"title": (CABIN, 0), "light": (HEROS, -0.0075), "regular": (HEROS, 0), "medium": (HEROS, 0.014), "bold": (HEROS_BOLD, 0)}
+FACE = {"title": (CABIN, 0), "light": (HEROS, -0.0075), "regular": (HEROS, 0), "counter": (HEROS, 0), "medium": (HEROS, 0.014), "bold": (HEROS_BOLD, 0)}
 CAPITAL = 0.729                                 # Heros' capitals, of the size
 WIDE = {"title": 0.96 / marks.PIXEL}            # letters are drawn so wide, so that they look on the display as they do on the 1500X's: it has Cabin a little narrower,
 HEROS_WIDE = 1.02 / marks.PIXEL                 # and these a little wider
@@ -102,7 +102,7 @@ EDGE, LINE_GREY = Tone((120, 120, 120)), Tone((70, 70, 70))
 NOCOVER, NOTHING = Tone((58, 58, 58)), Tone((160, 160, 160))                # where a cover would be, and the note on it
 FRAME = Tone((225, 225, 225))                   # around the tempo range, and switches
 FLAT = Tone((34, 34, 34))                       # a button that does nothing now
-USB, BLUE, ORANGE, SKY = (12, 51, 95), (21, 117, 240), (247, 134, 41), (75, 151, 216)
+USB, BLUE, ORANGE, SKY = (34, 42, 124), (21, 117, 240), (247, 134, 41), (75, 151, 216)
 REDFILL, REDEDGE, ORANGERED = (142, 49, 23), (212, 71, 40), (232, 84, 52)
 RED, AMBER = (240, 56, 48), (190, 88, 14)
 RANGE_GREEN, RANGE_RED, RANGE_WIDE = Tone((96, 232, 56), (0, 140, 20)), Tone((255, 88, 56), (212, 40, 12)), (240, 96, 60)
@@ -114,7 +114,7 @@ SOURCES = {"title": 1, "remain": 2, "ms": 3, "length": 4, "bpm": 5, "bpm10": 6, 
            "bars": 14, "masterbars": 15, "barslabel": 16, "masterlabel": 17, "key": 18, "source": 19, "beatvalue": 20, "slider": 21, "apart": 22, "shift": 23,
            "its number": 40, "its title": 41, "its artist": 42, "its bpm": 43, "its bpm10": 44, "its key": 45, "nobody": 46,     # on a card
            "filter bpm": 50, "filter range": 51, "filter key": 52, "filter keys": 53, "filter count": 54}
-ONLY_NUMBERS = "remain", "ms", "length", "bpm", "bpm10", "tempo", "player", "track", "playbpm", "playbpm10", "source", "its number", "its bpm", "its bpm10", "filter bpm"
+ONLY_NUMBERS = "remain", "ms", "length", "bpm", "bpm10", "tempo", "player", "track", "playbpm", "playbpm10", "bars", "masterbars", "source", "its number", "its bpm", "its bpm10", "filter bpm"
 WORDS = "title", "its title", "its artist"      # letters that reach further down than numbers
 # the 3-band waveform, from pictures of a 1500X: bands lie over each other and mix
 BANDS = [BLACK, (0, 85, 225), (252, 160, 8), (178, 102, 10), WHITE, (215, 222, 252), (252, 238, 205), (246, 234, 216)]
@@ -446,17 +446,22 @@ def corner(s):
     s.box(0, 0, 53, 52, USB)
     s.box(0, 0, 13, 13, BLACK)
     s.live("source", 7, 11, (1, 1, 13, 13), "bold", 12, WHITE, 1)               # the player whose stick it is
+    # as on the 1500X, but for its sign for ejecting: a finger here opens the list, and it is a key of the player that ejects
+    def sixteen():
+        """steps from the ground to white are enough: a screen has 256 colours"""
+        for im in (s.img, s.day):
+            part = im.crop((14, 11, 44, 47))
+            at = part.getchannel("G").point(lambda g: round((g - USB[1]) * 15 / (255 - USB[1])) * 17 if g > USB[1] else 0)
+            im.paste(Image.composite(Image.new("RGB", part.size, ON), Image.new("RGB", part.size, USB), at), (14, 11))
     def stick():
-        s.box(22, 11, 32, 25, None, WHITE, 1)
-        s.box(23, 12, 31, 24, USB)
-        s.box(20, 20, 34, 37, WHITE, None, 2)
-        s.box(24, 14, 25, 16, WHITE)
-        s.box(29, 14, 30, 16, WHITE)
-        s.text(27, 47, "USB", "regular", 10, WHITE, 1, 0.3)
+        s.put(WHITE, (17, 13), marks.drawn(marks.stick, 20))
+        s.text(27, 43, "USB", "regular", 10, WHITE, 1, 0.3)
+        sixteen()
     def others():
         sign(s, 27, 24, marks.decks)
-        s.text(27, 47, "LINK", "regular", 10, WHITE, 1, 0.3)
-    s.lamp("over link", (14, 11, 43, 50), stick, others)
+        s.text(27, 43, "LINK", "regular", 10, WHITE, 1, 0.3)
+        sixteen()
+    s.lamp("over link", (14, 11, 43, 46), stick, others)
     s.night = False
     s.touch((0, 0, 53, 52), (51, 262), grow=0)
 
@@ -478,15 +483,15 @@ def build():
     corner(s)
     s.box(62, 6, 101, 46, NOCOVER)                              # for a track without a cover: cover.c draws it here
     note(s, 77, 34, NOTHING)
-    # capitals of the title begin where the cover does, and what is under it ends with it, as on the 1500X
-    s.lamp("tagged", (106, 4, 121, 22), lambda: note(s, 106, 22, high=16), lambda: tick(s, 106, 22, high=16))       # it is in the tag list
-    s.live("title", 125, 22, (122, 0, 516, 32), *TITLE[:2], track=TITLE[2])
-    s.live("length", 116, 47, (114, 32, 166, 51), "regular", 16)
-    s.box(170, 37, 170, 45, LINE_GREY)
-    s.live("bpm", 210, 47, (176, 32, 210, 51), "regular", 16, align=2)
-    s.live("bpm10", 210, 47, (210, 32, 232, 51), "regular", 16)
-    s.lamp("with key", (236, 37, 237, 45), lambda: None, lambda: s.box(236, 37, 236, 45, LINE_GREY))
-    s.live("key", 250, 47, (248, 32, 334, 51), "regular", 16)
+    # where the title and what is under it stand beside the cover is measured on a picture of the 1500X; that ends with the cover
+    s.lamp("tagged", (110, 8, 125, 25), lambda: note(s, 111, 24, high=14), lambda: tick(s, 111, 24, high=14))       # it is in the tag list
+    s.live("title", 129, 25, (126, 2, 516, 34), *TITLE[:2], track=TITLE[2])
+    s.live("length", 119, 47, (118, 34, 164, 52), "regular", 15)
+    s.box(168, 38, 168, 44, EDGE)
+    s.live("bpm", 206, 47, (172, 34, 206, 52), "regular", 15, align=2)
+    s.live("bpm10", 206, 47, (206, 34, 230, 52), "regular", 15)
+    s.lamp("with key", (232, 38, 233, 44), lambda: None, lambda: s.box(232, 38, 232, 44, EDGE))
+    s.live("key", 246, 47, (244, 34, 330, 52), "regular", 15)
     s.lamp("title hidden", (488, 33, 509, 46), lambda: eye(s, 498, 39, True), lambda: eye(s, 498, 39, False))
     s.touch((488, 33, 509, 46), eye=True, area=(452, 14, 517, 57))
     x, w = 519, 72                                              # what is not needed while one plays is in the menu, or on the lists' screen
@@ -532,7 +537,7 @@ def build():
     for who in (1, 2, 3, 4):
         s.lamp(f"shows {who}", (100, 63, 114, 77), lambda: None, lambda: seen(who))
     for y, name, label, col in ((77, "masterbars", "masterlabel", ORANGE), (99, "bars", "barslabel", SKY)):
-        s.live(name, 119, y, (118, y - 15, 156, y + 2), "regular", 18, col)
+        s.live(name, 119, y, (118, y - 15, 156, y + 2), "counter", 18, col)
         s.live(label, 158, y, (158, y - 15, 194, y + 2), "regular", 9.8, col)
     for i in range(4):                                          # the beats of the bar: the master's, ours
         x = 200 + 101 * i
@@ -569,7 +574,7 @@ def build():
         s.live("shift", 132, 329, (110, 315, 154, 333), "regular", 14, WHITE, 1)
         for name, look in (("none", dict(fill=FLAT, col=DIM)), ("off", {}), ("on", dict(fill=BLUE))):
             s.lamp(f"key sync {name}", (6, 313, 69, 334), lambda: None, lambda: s.button(6, 313, 69, 334, ["KEY SYNC"], 9.5, track=0.2, **look))
-    s.touch((248, 34, 333, 50), shift=1, area=(232, 14, 400, 57))
+    s.touch((244, 34, 329, 50), shift=1, area=(228, 14, 400, 57))
     with s.inside(SIDES, -ENDS):
         for what, x0, x1, left, right in ((4, 6, 69, 0, 71), (2, 73, 108, 71, 113), (5, 110, 153, 113, 152), (3, 155, 190, 152, 214)):
             s.touch((x0, 313, x1, 334), shift=what, area=(left, 284, right, 337))
@@ -1269,6 +1274,10 @@ def glyphs(face, size, track, numbers, words):
             x0, y0, x1, y1 = math.floor(x0 + shift), math.floor(y0), math.ceil(x1 + shift), math.ceil(y1)
             w, h = (0, 0) if ch == " " or numbers and ch not in NUMBERS + "/" else (x1 - x0, y1 - y0)
             b = coverage(ink(w, h, face, size, [(shift - x0, -y0, ch)])) if w else b""
+            if face == "counter" and ch == "-":                 # where no number is: a dash for each digit, nearly as wide, as on the 1500X
+                adv, h, y0 = round(digit + track), 2, -7
+                w, x0 = adv - 2, 1
+                b = packed([15] * (w * h))
             head = struct.pack("<HBBbbH", len(bits) // 4, w, h, x0, y0, adv * 64)
         heads, bits = heads + head, bits + b
     return heads, bits

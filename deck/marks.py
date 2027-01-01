@@ -183,6 +183,19 @@ def usb(p):
     p.box(7.2, 2.4, 12.8, 7.8, .6)
 
 
+def stick(p):
+    """the same for the top of the screen, as the 1500X has it there: filled, with USB's sign on it"""
+    p.box(5.7, .6, 14.3, 7.6, .7, 1.3)
+    p.box(4.1, 6.2, 15.9, 19.8, .9, fill=255)
+    p.line((10, 17.2), (10, 9.4), width=.8, fill=0)
+    p.shape((8.6, 10), (11.4, 10), (10, 7.6), fill=0)
+    p.dot(10, 17.3, 1.2, 0)
+    p.line((10, 16), (7.5, 14), (7.5, 12.6), width=.8, fill=0)
+    p.dot(7.5, 12.4, 1, 0)
+    p.line((10, 14.8), (12.5, 12.8), (12.5, 11.6), width=.8, fill=0)
+    p.box(11.6, 10.3, 13.4, 12.1, 0, fill=0)
+
+
 def player(n):
     """a player's number"""
     def draw(p):
