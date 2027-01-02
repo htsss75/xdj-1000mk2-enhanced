@@ -15,6 +15,7 @@ from conftest import LENMS, MODEW, POSMS, ROOT, STICK, TRACK, Deck, analyses
 from layout import BANDS, BLUE, INFO, KEY, KEY_DOWN, KEY_SYNC, LIGHT, LINK, MENU, ORANGE, PLAYHEAD, RGB, SPLIT, near, written
 from test_analysis import HEAP_FREE
 from make_test_tracks import TRACKS as ALL
+from test_counters import MASTERCOUNT, OTHER, WHITE, count
 from test_header import COVER, PLAYBPM, has_cover
 from test_keyshift import key_sync
 from test_menu import around, is_open
@@ -384,6 +385,16 @@ def test_the_other_players_waveform(linked, layout, other):
     assert around(one, layout, s)
     one.touch(*MENU, 150)
     one.wait(lambda: not (one.screen() != s).any(), "no menu", 3)
+
+
+def test_a_mixer_counts_for_a_player(linked, layout):
+    """"Bars P2" is longer than "Bars": its waveform begins after it. The test before has left it there, and both stopped"""
+    x0, y0, _, y1 = layout.mate
+    s = linked.screen()
+    assert s[y0:y1, x0:x0 + 12].any()
+    assert linked.hold({MASTER: 5, OTHER: 2, MASTERCOUNT: 77}, lambda t: count(t, layout, 77, WHITE, "master", " P2") and
+                       np.array_equal(t[y0:y1, x0 + 12:], s[y0:y1, x0 + 12:]))
+    linked.wait(lambda: np.array_equal(linked.screen()[y0:y1, x0:], s[y0:y1, x0:]), "all of it again", 4)
 
 
 def test_the_other_player_plays(linked, layout, other):

@@ -130,7 +130,7 @@ MEMORY = [(255, 0, 0), (255, 0, 160), (255, 0, 0), (255, 140, 0), (255, 235, 0),
 STEP = (6.4, 3.2, 1.6, 0.8, 0.4)                # entries per column, widest view first; 1.6 is one per column there
 WAVE_ROWS, WAVE_HEIGHT = 0.578, 75                # rows per value, rows at most above and under the middle line
 WAVE = 113, 303                                 # its rows
-PLAYHEAD = 200                                  # its right one of two columns: a quarter of the music that is seen is over, as on the 1500X
+PLAYHEAD = 216                                  # its right one of two columns: a good quarter of the music that is seen is over, about as on the 1500X
 OVER_ROWS = 0.83                                # 46 rows are free for the bands
 OVER = [OVER_ROWS * w for w in (0.49, 0.32, 0.25)]
 # without a .2EX file: PWV4's values against PWV6's and PWV5's against PWV7's, on the same tracks
@@ -543,7 +543,7 @@ def build():
         s.live(name, 119, y, (118, y - 15, 156, y + 2), "counter", 18, col)
         s.live(label, 158, y, (158, y - 15, 194, y + 2), "regular", 9.8, col)
     for i in range(4):                                          # the beats of the bar: the master's, ours
-        x = 200 + 101 * i
+        x = PLAYHEAD + 101 * i
         for y, dim in ((63, (104, 56, 18)), (85, (28, 60, 92))):
             s.box(x, y, x + 96, y + 14, (8, 10, 10), dim, 2)
         edge = RED if not i else ORANGE
@@ -642,7 +642,7 @@ def build():
     # ---- the whole track. Its last columns on the right are out of reach of the original's needle search
     s.box(68, 393, W - 1, H - 1, BLACK)
     s.wave, s.over = (0, WAVE[0], W, WAVE[1]), (76, 394, 784, 474)
-    s.mate = 196, 57, 800, 105                                  # another player's waveform, over the beats of the bar
+    s.mate = 184, 57, 800, 105                                  # another player's waveform, over the beats of the bar. It begins right after "Bars", see lane_copy()
     s.touch((76, 398, 777, 468), strip=(116, 440, 500), area=(70, 390, W, H))
     return s
 

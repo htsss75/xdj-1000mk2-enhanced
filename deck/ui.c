@@ -258,6 +258,8 @@ static int step(u32 f, const char *s)       /* from this letter to the next */
 #include "key.c"
 enum { OWN_KEY, OWN_WAVE, OWN_PHASE, OWN_VINYL, OWN_TIMES, OWN_ARTISTS, OWN_THEME };
 static u32 own(u32 which);          /* settings of ours, see page.c: how the key is written, the waveform's colours, how the other player is shown, the instant release, two more columns in lists */
+/* a mixer or rekordbox is the tempo master: the player it counts for, which then stands after "Bars" */
+static u32 counts_for(void) { u32 n = R32(MASTER) >= 5u ? R32(MCOUNTOF) : 0; return n < 10u ? n : 0; }
 static struct { u32 who, known; int ms; } partner;     /* see mate.c. Whose waveform or beats are seen, 0: nobody's; our beat so much after its beat, known for so many pictures */
 static char *two(char *o, u32 v) { *o++ = (char)('0' + v / 10u % 10u); *o++ = (char)('0' + v % 10u); return o; }
 static char *num(char *o, u32 v) { if (v > 9u) o = num(o, v / 10u); *o++ = (char)('0' + v % 10u); return o; }
@@ -335,7 +337,7 @@ static u32 key(int src, const now_t *n)
     case 14: v = R32(COUNT) << 1 | (R32(NEEDLED) == 1); break;
     case 15: v = R32(MCOUNT) << 1 | (R32(MASTER) >= 5u); break;
     case 16: v = tone(src, 0); break;
-    case 17: v = tone(src, 0) | (R32(MASTER) >= 5u ? R32(MCOUNTOF) << 16 : 0); break;
+    case 17: v = tone(src, 0) | counts_for() << 16; break;
     case 18:
         v = own(OWN_KEY) | (u32)(shifted() + 16) << 2;
         for (u32 i = 0, c; i < 11u && (c = R16(KEYTEXT + 2u * i)); i++) v = v * 33u ^ c;
@@ -399,7 +401,7 @@ static void value(int src, const now_t *n, char *o)
     }
     case 16: case 17:
         *o++ = 'B'; *o++ = 'a'; *o++ = 'r'; *o++ = 's';
-        if (src == 17 && R32(MASTER) >= 5u && R32(MCOUNTOF) - 1u < 9u) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + R32(MCOUNTOF)); }
+        if (src == 17) { u32 p = counts_for(); if (p) { *o++ = ' '; *o++ = 'P'; *o++ = (char)('0' + p); } }
         break;
     case 18: o = key_text((const volatile u16 *)KEYTEXT, o, own(OWN_KEY), shifted()); break;
     case 23: if (shift.open) o = semitones(o, shifted()); break;

@@ -15,7 +15,7 @@ ORANGE = 0xF425
 SOON = 0xE9C6                                   # red: the last four bars, the last 30 seconds
 EYE = 480, 42
 KEY, KEY_SYNC, KEY_DOWN, KEY_ZERO, KEY_UP = (278, 42), (46, 317), (99, 317), (140, 317), (180, 317)     # the key, and the buttons it opens
-PLAYHEAD = 200                                  # a quarter of what is seen is over: the right one of its two columns
+PLAYHEAD = 216                                  # a good quarter of what is seen is over: the right one of its two columns
 STEM = [110, 111, 112, 303, 304, 305], slice(PLAYHEAD - 1, PLAYHEAD + 1)        # its ends above and under the waveform
 LAMPS = {"quantize": 1, "slip": 2, "sync": 3, "mt": 4, "autocue": 5, "looping": 6, "master": 7, "autohot": 8, "autohot on": 9,
          "master is 1": 10, "master is 2": 11, "master is 3": 12, "master is 4": 13, "master is mixer": 14, "master is rekordbox": 15,
