@@ -217,10 +217,19 @@ static void order_next(u32 step, u32 now) { order.step = (u8)step; order.at = no
 
 static void order_start(u32 what, u32 now)
 {
-    if (order.what || way.what || window() || !(seen.columns & BPM_KEY) || seen.info || seen.card || R32(MODEW) != 2u || typing()) return;
-    order.what = (u8)(ordered_by() == what ? PIC_AS_IT_WAS : what);
+    if (order.what || way.what || !can_order(seen.columns)) return;
+    int is = ordered_by() == what;
+    if (is && !order_chosen()) return;                          /* it is as it comes */
+    order.what = (u8)(is ? PIC_AS_IT_WAS : what == PIC_TRACKS ? PIC_ALPHABET : what);
     order.since = now; drive.to = -1;
     order_next(TO_ASK, now);
+}
+
+static int opens_sort(u32 r)        /* a playlist's menu has a line for it among others. It says so in every language, and only another window opens: nothing is done yet */
+{
+    u32 no = picture_no(1, r), at = TEXT(1, r) + 2u;
+    if (R16(at) == 0x3010u) at += 2u;                           /* a bracket */
+    return no == PIC_SORT || (no == PIC_MORE && R16(at) == 'S' && R16(at + 2u) == 'O' && R16(at + 4u) == 'R' && R16(at + 6u) == 'T' && (!R16(at + 8u) || R16(at + 8u) == 0x3011u));
 }
 
 static void order_step(u32 now)
@@ -242,9 +251,9 @@ static void order_step(u32 now)
         return;
     }
     if (!there || drive.to >= 0) return;
-    u32 sort = picture_no(1, 0) == PIC_SORT, line = sort ? order.what : PIC_SORT;
+    u32 sort = picture_no(1, 0) == PIC_SORT;
     for (u32 r = 1; r <= LINES && r <= TOTALOF(1); r++)
-        if (picture_no(1, r) == line) { drive_to((int)(TOPOF(1) + r) - 1, 1); order_next(sort ? TO_LINE : TO_SORT, now); return; }
+        if (sort ? picture_no(1, r) == order.what : opens_sort(r)) { drive_to((int)(TOPOF(1) + r) - 1, 1); order_next(sort ? TO_LINE : TO_SORT, now); return; }
     if (order.looked > 4u) { order.since = now - GIVE_UP; return; }             /* this stick does not sort by it */
     if (!order.looked++) drive_to(0, 0);                        /* from the top, and on by what is seen at once */
     else drive_to((int)TOPOF(1) + 2 * (int)LINES - 1, 0);

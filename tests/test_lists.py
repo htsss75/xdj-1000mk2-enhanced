@@ -638,24 +638,45 @@ def test_a_category_from_anywhere(browse, look):
 BY_BPM = sorted(TITLES, key=lambda t: float(ON_STICK[t][0]))
 
 
+def sorted_by_finger(browse, look, x):
+    """a touch on a column's name. Did that open the original's window? It is never seen"""
+    browse.touch(x, 108, 120)
+    t, opened = time.time(), False
+    while time.time() - t < 2.5:
+        s, opened = browse.screen(), opened or bool(browse.bytes(POPUP, 1)[0] & 8)
+        for r in (0, 1):
+            y, over, picture = look.window_line(r, *(("SORT",) if not r else ("DEFAULT",)))
+            assert not np.array_equal(s[y, over], picture), "the window is seen"
+    assert not browse.bytes(POPUP, 1)[0] & 8
+    return opened
+
+
 def test_a_finger_on_a_columns_name(browse, look):
-    """the list is sorted by it, and touched again it is as it was. The original's window for that is used and never seen"""
+    """the list is sorted by it, and touched again it is as it was: all tracks by their names. The original's window for that is used and never seen"""
     open_tracks(browse)
     no_panel(browse)
     orders = {}
-    for x, by in ((650, "BPM"), (740, "Key"), (740, None), (740, "Key"), (650, "BPM"), (650, None)):
-        browse.touch(x, 108, 120)
-        t, opened = time.time(), False
-        while time.time() - t < 2.5:
-            s, opened = browse.screen(), opened or bool(browse.bytes(POPUP, 1)[0] & 8)
-            for r in (0, 1):
-                y, over, picture = look.window_line(r, *(("SORT",) if not r else ("DEFAULT",)))
-                assert not np.array_equal(s[y, over], picture), "the window is seen"
-        assert opened and not browse.bytes(POPUP, 1)[0] & 8
+    for x, by in ((110, None), (650, "BPM"), (740, "Key"), (740, None), (740, "Key"), (650, "BPM"), (650, None), (740, "Key"), (110, "Track"), (110, None)):
+        assert sorted_by_finger(browse, look, x) == (x != 110 or len(orders) > 1)          # at first there is nothing to do
         titles, at = [text(browse, r) for r in range(1, 5)], cursor(browse)
         assert sorted(titles) == sorted(TITLES) and orders.setdefault(by, titles) == titles
-        shows(browse, look.list_head(f"Track   {at + 1} / 4", "bpm", by=by), *tracks(browse, look, at + 1, titles=titles))
-    assert orders[None] == TITLES and orders["BPM"] == BY_BPM != orders["Key"]
+        shows(browse, look.list_head(f"Track   {at + 1} / 4", "bpm", by=by or "Track"), *tracks(browse, look, at + 1, titles=titles))
+    assert orders[None] == orders["Track"] == TITLES and orders["BPM"] == BY_BPM != orders["Key"]
+
+
+def test_a_finger_on_a_columns_name_in_a_playlist(browse, look):
+    """it has an order of its own, no name is blue then. And its menu has a line for the window"""
+    browse.touch(*category(PLAYLIST), 150)
+    browse.wait(lambda: name(browse) == "PLAYLIST" and browse.chosen(), "the playlists", 6)
+    time.sleep(.5)
+    browse.touch(*line(1), 120)
+    browse.wait(lambda: name(browse) != "PLAYLIST" and browse.u32(KIND) == 3 and browse.chosen(), "one of them", 5)
+    time.sleep(.5)
+    for x, by in ((None, None), (110, "Track"), (110, None), (650, "BPM"), (740, "Key"), (110, "Track"), (650, "BPM"), (650, None)):
+        assert not x or sorted_by_finger(browse, look, x)
+        titles = [text(browse, r) for r in range(1, 5)]
+        assert bool(text(browse, 0, 1)) == bool(by) and (titles == BY_BPM if by == "BPM" else by == "Key" or titles == TITLES)
+        shows(browse, look.list_head(f"Track   {cursor(browse) + 1} / 4", "bpm", by=by))
 
 
 def test_no_order_where_there_is_none(browse):
@@ -704,7 +725,7 @@ def test_tag_list(browse, look):
     browse.touch(*TAG_LIST, 150)
     browse.wait(lambda: browse.u32(MODEW) == 3 and browse.u32(TOTAL) == 1 and text(browse, 1) == TITLES[1], "the tag list", 5)
     time.sleep(.5)
-    shows(browse, look.list_title("TAG LIST", TICK), look.categories(CATEGORIES), look.list_head("Track   1 / 1", "bpm"), *tracks(browse, look, 1, titles=TITLES[1:2]))
+    shows(browse, look.list_title("TAG LIST", TICK), look.categories(CATEGORIES), look.list_head("Track   1 / 1", "bpm", sorts=False), *tracks(browse, look, 1, titles=TITLES[1:2]))
     s = browse.screen()
     assert lamp(s, look, "tag list") and not lamp(s, look, "browsing")
     browse.d.key("0x13:0x08:1600")                                              # held, it takes the track out
@@ -774,7 +795,7 @@ def test_search(browse, look):
             time.sleep(.6)
         browse.wait(lambda: browse.u32(TOTAL) == n, f"{n} results", 5)
         time.sleep(.5)
-    columns = "all", ("Artist", "BPM", "Key")
+    columns = "all", ("Artist", "BPM", "Key"), None, False, False            # no column sorts what was found
     N, I, G, H, A, CLEAR = (466, 438), (532, 350), (367, 394), (433, 394), (103, 394), (737, 394)
     browse.touch(*category(SEARCH), 150)
     browse.wait(lambda: browse.u32(KEYBOARD) == 1, "the keyboard", 6)

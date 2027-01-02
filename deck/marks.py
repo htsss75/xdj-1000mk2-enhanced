@@ -258,6 +258,11 @@ def up(p):
     p.shape((3, 14.6), (17, 14.6), (10, 4.6))
 
 
+def arrow(p):
+    """beside a column's name, on the line its letters stand on: the list can be sorted by it"""
+    p.shape((5.4, 15), (14.6, 15), (10, 6.4))
+
+
 def back(p):
     p.line((6.6, 3.4), (2.8, 7), (6.6, 10.6), width=1.8)
     p.line((3.2, 7), (12.6, 7), width=1.8)
@@ -266,7 +271,7 @@ def back(p):
 
 
 def funnel(p):
-    p.line((2.6, 3.4), (17.4, 3.4), (11.6, 10.6), (11.6, 16.8), (8.4, 14.6), (8.4, 10.6), (2.6, 3.4), width=1.7)
+    p.shape((2.6, 2.6), (17.4, 2.6), (11, 10.4), (11, 18), (9, 16.4), (9, 10.4))
 
 
 def decks(p):
@@ -286,7 +291,7 @@ def before(p):
 
 
 ICONS = [note, play, tick, person, disc, sharp, playlist, history, folder, matching, search, star, calendar, clock, bpm, tag, label, colour,
-         pencil, file, usb, *PLAYERS, rekordbox, bank, quality, up, back]
+         pencil, file, usb, *PLAYERS, rekordbox, bank, quality, up, back, arrow]
 CATEGORY = 1                                            # a line of the first level of a stick
 # number: picture, name of a column of such lines, name in the left column if it is a category
 MARKS = {
@@ -304,6 +309,7 @@ MARKS = {
     0x8C: (calendar, "Date added", "DATE"), 0x8E: (colour, "Color", "COLOR"), 0x90: (folder, "Folder", "FOLDER"), 0x91: (search, "Search", "SEARCH"),
     0x92: (clock, "Time", "TIME"), 0x93: (quality, "Bitrate", "BITRATE"), 0x94: (file, "File name", "FILE"), 0x95: (history, "History", "HISTORY"),
     0x98: (bank, "Bank", "BANK"), 0xAA: (matching, "Matching", "MATCHING"),
+    0xF0: (arrow, ""),                                  # ours: the firmware has none so high
 }
 
 

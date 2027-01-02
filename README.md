@@ -80,7 +80,7 @@ This F#m track now plays in Em, to go with the Am track on the other player. The
 - **Mix in key.** Touch the key to move your track by semitones, without touching its tempo. Or tap KEY SYNC, and it takes the smallest step that fits the track on the other player.
 - **Know when to mix.** The countdown to your next memory point turns red for the last four bars. Touch the overview while a track plays, and it counts the bars to that place instead, in green.
 - **Pads made for fingers.** Tap PERFORM for all eight hot cues in their rekordbox colours, with loops or beat jumps below. The waveform, the time and the tempo stay where they are, and the pads are bigger than the original buttons.
-- **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Touch "BPM" or "Key" above a list to sort it by that. Search results look the same, right above the keyboard.
+- **Browse with your finger.** Drag a list to scroll through it, or slide along the bar at its side to jump to the other end. Taller rows, covers you can recognise, and artists, albums, keys and playlists one touch away wherever you are. Touch "Track", "BPM" or "Key" above a list to sort it by that. A small arrow shows what can be touched, in blue what the list is sorted by. Search results look the same, right above the keyboard.
 - **Only the tracks that fit.** One touch, and a list keeps what goes with the BPM and key of the master player. When the next track comes in, the list follows. Or filter by rating, colour, or a BPM and key of your own.
 - **Loops without looking for a pad.** Hold TAG TRACK and turn the rotary selector: the length changes, even while the loop runs. A push starts it, another one ends it.
 - **Your settings, one press away.** Nearly all of UTILITY and a few new ones, under three tabs: PLAY, DISPLAY and PLAYER. They open with the player's SHORTCUT button or with UTILITY in the menu, while the track keeps playing below, and the player remembers them. Tired of the next track starting by itself? Set PLAY MODE to SINGLE.
@@ -147,7 +147,7 @@ The right-hand column is what I saw on a real XDJ-1000MK2. The version of today 
 | Whole covers next to the tracks, instead of a slice | ✅ | ✅ |
 | BPM and key in columns of their own, in every list of tracks | ✅ | ✅ |
 | Keys that match the track you are playing, in green | ✅ | ✅ |
-| Touch "BPM" or "Key" above a list to sort by it, touch it again to go back | ✅ | ⏳ |
+| Touch "Track", "BPM" or "Key" above a list to sort by it, touch it again to go back | ✅ | ⏳ |
 | Artist and length of the tracks as extra columns, if you want them | ✅ | ✅ |
 | Search results in the same look, with artist, BPM and key | ✅ | ✅ |
 | The tracks you loaded before, one tap away on the deck screen | ✅ | ✅ |
@@ -167,7 +167,7 @@ The right-hand column is what I saw on a real XDJ-1000MK2. The version of today 
 | SHORTCUT, a quick settings page like on the CDJ-1500X, on the player's own SHORTCUT button. Hold it for the original page | ✅ | ✅ |
 | Nearly all the settings of UTILITY on that page, under three tabs | ✅ | ✅ |
 | A menu under the three lines at the top right, like on the CDJ-1500X: UTILITY, LINK, REKORDBOX and LOAD PREVIOUS TRACK | ✅ | ✅ |
-| Light theme: light panels and lists, for daylight. The waveforms stay on black | ✅ | ✅ |
+| Light theme in the CDJ-1500X's own colours, white and beige, for daylight. The waveforms stay on black | ✅ | ✅ |
 | The USB icon in the colour you gave your stick in rekordbox | ✅ | ✅ |
 | Tap the time to see what is left or what has played, the tempo for its range, the key to change it | ✅ | ✅ |
 | A cleaner start-up screen: the logo in white, alone in the middle | ✅ | ✅ |

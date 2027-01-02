@@ -31,7 +31,10 @@
 #define PIC_BPMS     0x85u          /* sorted by them */
 #define PIC_TIMES    0x92u
 #define PIC_KEYS     0x8Bu
+#define PIC_TRACKS   0x83u          /* by their names, and the category of all of them */
 #define PIC_AS_IT_WAS 0xA1u         /* DEFAULT in SORT */
+#define PIC_ALPHABET 0xA2u          /* the line there for PIC_TRACKS */
+#define PIC_ARROW    0xF0u          /* ours */
 #define PIC_SORT     0xA6u          /* that window, and the line that opens it in the menu of some lists */
 #define PIC_MORE     1u             /* in a window: a push opens another one */
 #define PIC_CANCEL   0x9Eu
@@ -54,7 +57,7 @@
 typedef struct { s16 y, high, x, end, art, icon, text, base, bpm, bpm_end, key, key_text, wide, wide_text, less, less_text, time, time_end, bar, bar_wide, head, head_high, head_base,
                  title, title_base, title_end, crumb_base, under_base, cats_end, sort, cats_x, mark, cats[8];
                  u8 letters, heads, labels, small, large, big, pad[2];
-                 u16 odd, even, lit, open, white, green, grey, hair, panel, thumb, soft, played, sorted, nocover, nonote, body, on, on_green, on_played, on_grey, nmarks, hole;      /* white: letters. on...: on the lit line */
+                 u16 odd, even, lit, open, white, green, grey, hair, panel, thumb, soft, played, sorted, nocover, nonote, body, on, on_green, on_played, on_grey, band, names, box, boxes, nmarks, hole;      /* white: letters. on...: on the lit line. band: under the columns' names. box: a category, boxes: between two */
                  u32 marks; } lists_t;
 typedef struct { u8 number, letter, category, pad; char name[16], label[12]; } mark_name_t;
 static const lists_t *lists(void) { return (const lists_t *)(BLOB + B->lists) + light; }
@@ -238,10 +241,11 @@ static int bpm_and_key(u32 at, char *bpm, u16 *key)
 
 static u32 driving(void);           /* a finger's way to another list is not over: what is on the way there is not shown */
 static u32 ordering(void);          /* a finger is on a column's name: what the list is going to be sorted by */
-static u32 ordered_by(void)         /* what it is sorted by, if that was chosen */
+static int order_chosen(void) { return R16(TEXT(1, 0) + 2u) != 0; }
+static u32 ordered_by(void)         /* what it is sorted by, if that was chosen. All tracks of a stick are by their names as they come */
 {
-    u32 to = ordering();
-    return to ? to : R16(TEXT(1, 0) + 2u) ? picture_no(1, 0) : 0;
+    u32 to = ordering(), by = !to ? order_chosen() ? picture_no(1, 0) : 0 : to == PIC_ALPHABET ? PIC_TRACKS : to == PIC_AS_IT_WAS ? 0 : to;
+    return by ? by : picture_no(0, 0) == PIC_TRACKS ? PIC_TRACKS : 0;
 }
 
 enum { NO_COLUMN = 0, BPM_KEY = 1, WORDS = 2, TIMES = 4, ARTISTS = 8 };       /* WORDS: the firmware's text, what the list is sorted by. The last two if they are wanted, see page.c */
@@ -379,7 +383,7 @@ static void line_paint(u32 r, u32 side, u32 columns)
     int wide = glyph(font(g->small), 32)->adv >> 6;
     fill(icon, y, icon + wide, y + g->mark - 21, back); fill(icon, y + g->mark + 1, icon + wide, e, back);
     if (tracks && !mark_name(no)) no = 4;
-    say_icon(g->small, loaded ? PIC_LOADED : no, icon, y + g->mark, y + g->mark - 21, y + g->mark + 1, loaded || no == PIC_GOES ? green : dim ? g->grey : on ? g->on : chosen ? g->white : g->soft, back);
+    say_icon(g->small, loaded ? PIC_LOADED : no, icon, y + g->mark, y + g->mark - 21, y + g->mark + 1, loaded || no == PIC_GOES ? green : dim ? g->grey : on ? g->on : g->white, back);
     fill(icon + wide, y, text, e, back);
     int over = chosen ? text_wide(g->letters, s) - (right - 2 - text) : 0;
     if (over > 0) {
@@ -406,41 +410,64 @@ static void line_paint(u32 r, u32 side, u32 columns)
     cells_paint(r, columns, ink, back);
 }
 
+static int can_order(u32 columns)   /* a finger on a column's name sorts this list */
+{
+    return columns & BPM_KEY && !window() && !seen.info && !seen.card && !seen.past && R32(MODEW) == 2u && !typing();
+}
+
+/* a column's name, from x0 on: it starts at x, or ends there. With an arrow if a finger can have the list sorted by it, or if
+ * it is. How far that is painted */
+static int name_paint(const char *name, int ends, int x, int x0, int x1, int is, int can)
+{
+    const lists_t *g = lists();
+    int y = g->head, e = y + g->head_high, base = y + g->head_base, at = x1;
+    u32 ink = is ? g->sorted : g->names;
+    char s[40];
+    *add_text(s, name) = 0;
+    if (is | can) {                                             /* five of its picture's 20 columns are free at each side */
+        at = (ends ? x - 14 : x + text_wide(g->heads, s) + 2) & ~1;
+        say_icon(g->small, PIC_ARROW, at, base + 6, y, e, ink, g->band);
+        if (ends) x = at - 1;
+    }
+    say(g->heads, ends ? 2 : 0, x, base, x0, y, at, e, ink, g->band, s);
+    return is | can ? at + 20 : x1;
+}
+
 /* the names over the columns, and where in the list the cursor is */
 static void head_paint(u32 columns, u32 line, u32 total)
 {
     const lists_t *g = lists();
     const mark_name_t *m = mark_name(picture_no(seen.first | seen.past, 1));
     char s[100], *o = s;
-    int y = g->head, e = y + g->head_high, base = y + g->head_base, right = columns ? column_at(columns) : seen.info ? g->sort - 2 : g->end;
+    int y = g->head, e = y + g->head_high, base = y + g->head_base, right = columns ? column_at(columns) : seen.info ? g->sort - 2 : g->end, x = g->x, can = can_order(columns);
+    u32 by = ordered_by();
     if (typing()) { if (total) o = add_text(o, total == 1u ? "Result" : "Results"); }
-    else if (m && total) o = add_text(o, m->name);
+    else if (m && total) {
+        if (can && !seen.first) x = name_paint(m->name, 0, x + 12, x, right, by == PIC_TRACKS, 1);
+        else o = add_text(o, m->name);
+    }
     if (seen.past && !total) o = add_text(o, "No other track yet");
     else if (!total && filter_button() == 2u) o = add_text(o, "No track matches the filter");
-    if (total && !seen.first) { o = add_text(o, "   "); o = num(o, line); o = add_text(o, " / "); o = num(o, total); }
+    if (total && !seen.first) { if (x == g->x) o = add_text(o, "   "); o = num(o, line); o = add_text(o, " / "); o = num(o, total); }
     *o = 0;
-    say(g->heads, 0, g->x + 12, base, g->x, y, right, e, g->white, g->panel, s);
+    say(g->heads, 0, x == g->x ? x + 12 : x + 8, base, x, y, right, e, g->names, g->band, s);
     if (columns == NO_COLUMN) return;
-    u32 by = ordered_by();
     if (columns & (WORDS | ARTISTS)) {
-        int all = columns & BPM_KEY, to = !all ? g->end : columns & TIMES ? g->time : g->bpm;
-        fill(right, y, right + 2, e, g->hair);
-        m = columns & WORDS ? mark_name(by) : 0;
-        *add_text(s, m ? m->name : columns & WORDS ? "" : "Artist") = 0;
-        say(g->heads, 0, all ? g->less_text : g->wide_text, base, right + 2, y, to, e, columns & WORDS ? g->sorted : g->white, g->panel, s);
+        int all = columns & BPM_KEY, to = !all ? g->end : columns & TIMES ? g->time : g->bpm, is = (columns & WORDS) != 0;
+        fill(right, y, right + 2, e, g->body);
+        m = is ? mark_name(by) : 0;
+        x = name_paint(m ? m->name : is ? "" : "Artist", 0, all ? g->less_text : g->wide_text, right + 2, to, m != 0, 0);
+        fill(x, y, to, e, g->band);
         if (!all) return;
     }
     if (columns & TIMES) {
-        fill(g->time, y, g->time + 2, e, g->hair);
-        *add_text(s, "Time") = 0;
-        say(g->heads, 2, g->time_end, base, g->time + 2, y, g->bpm, e, g->white, g->panel, s);
+        fill(g->time, y, g->time + 2, e, g->body);
+        name_paint("Time", 1, g->time_end, g->time + 2, g->bpm, 0, 0);
     }
-    fill(g->bpm, y, g->bpm + 2, e, g->hair);
-    *add_text(s, "BPM") = 0;
-    say(g->heads, 2, g->bpm_end, base, g->bpm + 2, y, g->key, e, by == PIC_BPMS ? g->sorted : g->white, g->panel, s);
-    fill(g->key, y, g->key + 2, e, g->hair);
-    *add_text(s, "Key") = 0;
-    say(g->heads, 0, g->key_text, base, g->key + 2, y, g->end, e, by == PIC_KEYS ? g->sorted : g->white, g->panel, s);
+    fill(g->bpm, y, g->bpm + 2, e, g->body);
+    fill(name_paint("BPM", 1, g->bpm_end, g->bpm + 2, g->key, by == PIC_BPMS, can), y, g->key, e, g->band);
+    fill(g->key, y, g->key + 2, e, g->body);
+    fill(name_paint("Key", 0, g->key_text, g->key + 2, g->end, by == PIC_KEYS, can), y, g->end, e, g->band);
 }
 
 /* the colour that was chosen for the stick the list is on, in rekordbox or in the menu of its first level: the ground of the
@@ -532,10 +559,10 @@ static void cat_paint(u32 i, u32 number, u32 how)       /* how: 0, 1 it is in it
 {
     const lists_t *g = lists();
     int y = g->cats[i], e = g->cats[i + 1u] - 1, x0 = g->cats_x, x = g->cats_end, w = glyph(font(g->large), 32)->adv >> 6, l = (x0 + x - w) / 2 & ~1;
-    u32 back = how == 2u ? g->lit : how ? g->open : g->panel, ink = how == 2u ? g->on : how ? g->green : g->grey;
+    u32 back = how == 2u ? g->lit : how ? g->open : g->box, ink = how == 2u ? g->on : how ? g->green : g->grey;
     const mark_name_t *m = number ? mark_name(number) : 0;
-    fill(x0, e, x, e + 1, g->body);
-    if (!m) { fill(x0, y, x, e, g->panel); return; }
+    fill(x0, e, x, e + 1, g->boxes);
+    if (!m) { fill(x0, y, x, e, g->box); return; }
     fill(x0, y, x, y + 2, back);                            /* six rows free above the picture, six between it and its name, five under that */
     fill(x0, y + 2, l, y + 28, back); fill(l + w, y + 2, x, y + 28, back);
     say_icon(g->large, number, l, y + 27, y + 2, y + 28, ink, back);
@@ -576,7 +603,7 @@ static void sort_paint(void)
         if (seen.sort[r] == h) continue;
         seen.sort[r] = h;
         int y = r ? g->y + (int)(r - 1u) * g->high : g->head, y1 = r ? y + g->high : g->y;
-        u32 back = !r ? g->open : chosen ? g->lit : g->panel;
+        u32 back = !r ? g->band : chosen ? g->lit : g->panel;
         *letters((const volatile u16 *)(t + 2u), 60, s) = 0;
         fill(x - 2, y, x, y1, g->body);
         if (!r) { say(g->heads, 0, x + 14, y + g->head_base + 1, x, y, e, y1, g->white, back, s); continue; }
@@ -616,7 +643,7 @@ static void info_paint(u32 line)
         seen.sort[r] = h;
         int y = r ? g->y + (int)(r - 1u) * g->high : g->head, y1 = r ? y + g->high : g->y, end = r > 1u && r < 5u ? ax - 9 : e;
         fill(x - 2, y, x, y1, g->body);
-        if (!r) { *add_text(s, "INFO") = 0; say(g->heads, 0, x + 14, y + g->head_base, x, y, e, y1, g->white, g->open, s); continue; }
+        if (!r) { *add_text(s, "INFO") = 0; say(g->heads, 0, x + 14, y + g->head_base, x, y, e, y1, g->white, g->band, s); continue; }
         fill(x, y, x + 14, y1, g->panel);
         fill(x + 14, y, x + 34, y + g->mark - 21, g->panel); fill(x + 14, y + g->mark + 1, x + 34, y1, g->panel);
         fill(x + 34, y, text, y1, g->panel);
@@ -648,9 +675,9 @@ static void card_head(void)
     char s[64];
     int y = g->head, e = y + g->head_high, base = y + g->head_base;
     *add_text(s, "INFO") = 0;
-    say(g->heads, 0, g->x + 12, base, g->x, y, CARD_END, e, g->white, g->panel, s);
+    say(g->heads, 0, g->x + 12, base, g->x, y, CARD_END, e, g->names, g->band, s);
     *letters((const volatile u16 *)(TEXT(1, 0) + 2u), 40, s) = 0;       /* TRACK 002/014 */
-    say(g->heads, 2, g->end - 8, base, CARD_END, y, g->end, e, g->grey, g->panel, s);
+    say(g->heads, 2, g->end - 8, base, CARD_END, y, g->end, e, g->names, g->band, s);
 }
 
 static u32 between(u32 a, u32 b) { return (a & b) + (((a ^ b) & 0xF7DEu) >> 1); }
@@ -773,7 +800,7 @@ static void lists_paint(void)
     if (info && !seen.info) info_paint(line);           /* first: the lines are shorter then */
     title_step();
     u32 h;
-    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ ordered_by()) << 1 | 1u;
+    h = ((((top + line) * 33u ^ total) * 33u ^ (keys ? 0 : picture_no(first, 1))) * 33u ^ ordered_by()) << 2 | (u32)can_order(columns) << 1 | 1u;
     if (card) h = sum_text(0, TEXT(1, 0)) << 1 | 1u;
     if (seen.head != h) { seen.head = h; if (card) card_head(); else head_paint(columns, top + line, total); }
     h = first ? 1u : (((top + seen.from) * 4099u ^ total) * 33u) << 1 | 1u;
