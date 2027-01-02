@@ -33,7 +33,7 @@ def test_only_the_start_up_changes():
     for a, b in known:
         left &= (changed < a) | (changed >= b)
     assert len(changed) > 30000 and not left.any()
-    assert new[bootscreen.AFTER:] == b"Ver 1.45 Enhanced\0Ver %s E4" + bytes(12) + bytes(25), "all that comes after the end"
+    assert new[bootscreen.AFTER:] == b"Ver 1.45 Enhanced\0Ver %s E5" + bytes(12) + bytes(25), "all that comes after the end"
     assert new[0x700:0x7A0] == old[0x700:0x7A0], "the number itself, which the other players are told, stays"
     for p, (_, light) in zip(places, bootscreen.LOGO):
         was, now = (np.frombuffer(b, "<u2", 60000, p) for b in (old, new))
@@ -136,6 +136,6 @@ def test_power_on(start, built, tmp_path):
             time.sleep(.2)
         time.sleep(.5)
         y, x = np.nonzero(shot()[290:308, 520:770].max(2) < 60)     # dark on the chosen line
-        assert 105 < x.max() - x.min() < 130, "Ver 1.45 E4"         # without the E4 it is 86 wide
+        assert 105 < x.max() - x.min() < 130, "Ver 1.45 E5"         # without the E5 it is 86 wide
     finally:
         deck.stop()
